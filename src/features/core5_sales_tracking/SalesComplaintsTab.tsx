@@ -30,6 +30,15 @@ import {
 } from '../../services/salesService';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
 import { useRBAC } from '../../hooks/useRBAC';
+import {
+  EXCEL_CELL,
+  ExcelColumn,
+  ExcelSpreadsheetTable,
+  ExcelViewToggle,
+  ExcelWorksheetShell,
+  TableViewStyle,
+  exportExcelCsv,
+} from '../../components/shared/ExcelDataKit';
 
 const todayStr = () => new Date().toISOString().split('T')[0];
 
@@ -73,12 +82,14 @@ export const SalesComplaintsTab: React.FC = () => {
   const canCorrective =
     isSuperAdmin || isExecutive || userDivision === 'PRODUKSI_QC' || userDivision === 'SALES' || userDivision === 'FINANCE';
 
+  const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [custFilter, setCustFilter] = useState('ALL');
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingNumber, setEditingNumber] = useState<string>('');
   const [draft, setDraft] = useState<SalesComplaintPayload>(emptyDraft);
   const [uploading, setUploading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SalesComplaintRecord | null>(null);
@@ -109,6 +120,7 @@ export const SalesComplaintsTab: React.FC = () => {
   });
   const complaints = res?.data || [];
   const totalPages = res?.meta?.totalPages || res?.meta?.total_pages || 1;
+  const totalItems = res?.meta?.totalItems ?? res?.meta?.total;
 
   const { data: customers = [] } = useQuery({
     queryKey: ['salesDropdownCustomers'],
@@ -142,6 +154,7 @@ export const SalesComplaintsTab: React.FC = () => {
       invalidate();
       setFormOpen(false);
       setEditingId(null);
+      setEditingNumber('');
       setDraft(emptyDraft());
     },
     onError: (err) => toast.error(extractSalesErrorMessage(err, 'Gagal menyimpan tiket E-Complaint')),
@@ -213,6 +226,44 @@ export const SalesComplaintsTab: React.FC = () => {
     }
   };
 
+  const openEditForm = (c: SalesComplaintRecord) => {
+    setEditingId(c.id);
+    setEditingNumber(c.complaintNumber);
+    setDraft({
+      customerId: c.customerId,
+      itemId: c.itemId || '',
+      complaintDate: c.complaintDate,
+      complaintType: c.complaintType,
+      proposedSolution: c.proposedSolution,
+      description: c.description,
+      symptom: c.symptom || '',
+      discoveredWhere: c.discoveredWhere || '',
+      rejectQty: c.rejectQty,
+      percentReject: c.percentReject ?? undefined,
+      evidencePhotoUrl: c.evidencePhotoUrl || '',
+      priority: c.priority,
+      assignedDepartment: c.assignedDepartment || '',
+      dispositionNotes: c.dispositionNotes || '',
+    });
+    setFormOpen(true);
+  };
+
+  const openDispositionModal = (c: SalesComplaintRecord) => {
+    setDispTarget(c);
+    setDispDept(c.assignedDepartment || 'PRODUKSI_QC');
+    setDispPriority(c.priority || 'HIGH');
+    setDispStatus(c.status === 'OPEN' ? 'IN_INVESTIGATION' : c.status);
+    setDispNotes(c.dispositionNotes || '');
+  };
+
+  const openCorrectiveModal = (c: SalesComplaintRecord) => {
+    setCorrTarget(c);
+    setRootCause(c.rootCause || '');
+    setCorrectiveAction(c.correctiveAction || '');
+    setPreventiveAction(c.preventiveAction || '');
+    setCorrStatus('APPROVED_RMA');
+  };
+
   const priorityTone = (p: string) => {
     if (p === 'CRITICAL') return 'bg-rose-600 text-white';
     if (p === 'HIGH') return 'bg-orange-100 text-orange-800';
@@ -227,10 +278,525 @@ export const SalesComplaintsTab: React.FC = () => {
     return 'bg-amber-100 text-amber-800';
   };
 
+  const totalRejectQty = complaints.reduce((sum, c) => sum + (Number(c.rejectQty) || 0), 0);
+
+  const excelColumns: ExcelColumn<SalesComplaintRecord>[] = [
+    {
+      key: 'complaintNumber',
+      header: 'No. Tiket',
+      mono: true,
+      minWidth: 'min-w-[150px]',
+      getValue: (c) => c.complaintNumber,
+    },
+    {
+      key: 'complaintDate',
+      header: 'Tanggal',
+      mono: true,
+      minWidth: 'min-w-[110px]',
+      getValue: (c) => c.complaintDate,
+    },
+    {
+      key: 'priority',
+      header: 'Prioritas',
+      align: 'center',
+      getValue: (c) => c.priority,
+      render: (c) => (
+        <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black ${priorityTone(c.priority)}`}>
+          {c.priority}
+        </span>
+      ),
+    },
+    {
+      key: 'customerName',
+      header: 'Customer',
+      minWidth: 'min-w-[190px]',
+      getValue: (c) => c.customerName,
+    },
+    {
+      key: 'itemName',
+      header: 'Produk',
+      minWidth: 'min-w-[180px]',
+      getValue: (c) => c.itemName || '-',
+    },
+    {
+      key: 'complaintType',
+      header: 'Tipe Keluhan',
+      minWidth: 'min-w-[140px]',
+      getValue: (c) => c.complaintType,
+    },
+    {
+      key: 'proposedSolution',
+      header: 'Usulan Solusi',
+      minWidth: 'min-w-[140px]',
+      getValue: (c) => c.proposedSolution,
+    },
+    {
+      key: 'rejectQty',
+      header: 'Qty Reject',
+      align: 'right',
+      mono: true,
+      getValue: (c) => c.rejectQty,
+      footer: totalRejectQty,
+    },
+    {
+      key: 'percentReject',
+      header: '% Reject',
+      align: 'right',
+      mono: true,
+      getValue: (c) => (c.percentReject != null ? `${c.percentReject}%` : '-'),
+    },
+    {
+      key: 'symptom',
+      header: 'Gejala / Symptom',
+      minWidth: 'min-w-[170px]',
+      getValue: (c) => c.symptom || '-',
+    },
+    {
+      key: 'discoveredWhere',
+      header: 'Lokasi Temuan',
+      minWidth: 'min-w-[150px]',
+      getValue: (c) => c.discoveredWhere || '-',
+    },
+    {
+      key: 'description',
+      header: 'Deskripsi Keluhan',
+      minWidth: 'min-w-[240px]',
+      getValue: (c) => c.description,
+      render: (c) => <span className="block max-w-[280px] truncate" title={c.description}>{c.description}</span>,
+    },
+    {
+      key: 'evidencePhotoUrl',
+      header: 'Bukti Foto',
+      align: 'center',
+      getValue: (c) => (c.evidencePhotoUrl ? resolveSalesFileUrl(c.evidencePhotoUrl) || c.evidencePhotoUrl : '-'),
+      render: (c) =>
+        c.evidencePhotoUrl ? (
+          <a
+            href={resolveSalesFileUrl(c.evidencePhotoUrl) || '#'}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1 text-blue-600 font-bold hover:underline"
+          >
+            <ExternalLink className="w-3 h-3" /> Lihat
+          </a>
+        ) : (
+          <span className="text-slate-400">-</span>
+        ),
+    },
+    {
+      key: 'assignedDepartment',
+      header: 'Disposisi Divisi (6.6.1)',
+      minWidth: 'min-w-[165px]',
+      getValue: (c) => c.assignedDepartment || '-',
+      render: (c) => (
+        <div className="inline-flex items-center gap-2">
+          {c.assignedDepartment ? (
+            <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+              → {c.assignedDepartment}
+            </span>
+          ) : (
+            <span className="text-slate-400 italic text-xs">Belum</span>
+          )}
+          {canDispose && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openDispositionModal(c);
+              }}
+              className="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer"
+            >
+              Disposisi
+            </button>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'dispositionNotes',
+      header: 'Catatan Disposisi',
+      minWidth: 'min-w-[180px]',
+      getValue: (c) => c.dispositionNotes || '-',
+    },
+    {
+      key: 'rootCause',
+      header: 'Root Cause (6.6.2)',
+      minWidth: 'min-w-[180px]',
+      getValue: (c) => c.rootCause || '-',
+    },
+    {
+      key: 'correctiveAction',
+      header: 'Corrective Action',
+      minWidth: 'min-w-[200px]',
+      getValue: (c) => c.correctiveAction || '-',
+      render: (c) => (
+        <div className="inline-flex items-center gap-2">
+          <span className="max-w-[180px] truncate" title={c.correctiveAction || ''}>
+            {c.correctiveAction || '-'}
+          </span>
+          {canCorrective && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openCorrectiveModal(c);
+              }}
+              className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer shrink-0"
+            >
+              Input CA
+            </button>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'preventiveAction',
+      header: 'Preventive Action',
+      minWidth: 'min-w-[180px]',
+      getValue: (c) => c.preventiveAction || '-',
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      align: 'center',
+      minWidth: 'min-w-[130px]',
+      getValue: (c) => c.status,
+      render: (c) => (
+        <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${statusTone(c.status)}`}>
+          {c.status}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Aksi',
+      align: 'right',
+      getValue: () => '',
+      render: (c) => (
+        <div className="inline-flex items-center gap-1">
+          {canCreateEdit && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openEditForm(c);
+              }}
+              className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 cursor-pointer"
+              title="Edit Tiket"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+          )}
+          {canCreateEdit && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDeleteTarget(c);
+              }}
+              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+              title="Batalkan Tiket"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const handleExportCsv = () => {
+    exportExcelCsv(
+      'sales-e-complaints',
+      excelColumns.filter((c) => c.key !== 'actions'),
+      complaints
+    );
+  };
+
+  if (formOpen) {
+    return (
+      <form
+        id="sales-complaint-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!draft.customerId || !draft.description.trim()) {
+            toast.error('Customer dan Deskripsi Klaim wajib diisi');
+            return;
+          }
+          saveMut.mutate();
+        }}
+      >
+        <ExcelWorksheetShell
+          onBack={() => {
+            setFormOpen(false);
+            setEditingId(null);
+            setEditingNumber('');
+          }}
+          backLabel="Kembali ke Daftar E-Complaint"
+          docTitle={editingId ? editingNumber || 'Edit E-Complaint' : 'Tiket E-Complaint Baru'}
+          badge={
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">
+              {editingId ? 'MODE EDIT' : '6.6.1 TIKET BARU'}
+            </span>
+          }
+          formCode="FORM SALES 6.6.1 — E-COMPLAINT & KLAIM KETIDAKSESUAIAN"
+          sheetTitle={
+            editingId
+              ? 'Edit Tiket E-Complaint'
+              : 'Formulir Digital Klaim Ketidaksesuaian Barang / E-Complaint (6.6.1)'
+          }
+          modeHint="Worksheet Input Standar Excel"
+          actions={
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setFormOpen(false);
+                  setEditingId(null);
+                  setEditingNumber('');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>Batal</span>
+              </button>
+              <button
+                type="submit"
+                disabled={saveMut.isPending}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {saveMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>Kirim E-Complaint</span>
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-2">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              A. Identitas Customer, Produk &amp; Klasifikasi Klaim
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse table-fixed min-w-[680px]">
+                <tbody>
+                  <tr>
+                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Customer *</td>
+                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
+                      <select
+                        required
+                        disabled={Boolean(editingId)}
+                        value={draft.customerId}
+                        onChange={(e) => setDraft({ ...draft, customerId: e.target.value })}
+                        className={`${EXCEL_CELL.input} font-semibold disabled:bg-slate-100 disabled:text-slate-600`}
+                      >
+                        <option value="">-- Pilih Customer --</option>
+                        {customers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Produk Terkait</td>
+                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
+                      <select
+                        value={draft.itemId || ''}
+                        onChange={(e) => setDraft({ ...draft, itemId: e.target.value })}
+                        className={EXCEL_CELL.input}
+                      >
+                        <option value="">-- Pilih Produk --</option>
+                        {items.map((it) => (
+                          <option key={it.id} value={it.id}>
+                            [{it.code}] {it.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className={EXCEL_CELL.label}>Tanggal Komplain</td>
+                    <td className={EXCEL_CELL.value}>
+                      <input
+                        type="date"
+                        value={draft.complaintDate || todayStr()}
+                        onChange={(e) => setDraft({ ...draft, complaintDate: e.target.value })}
+                        className={`${EXCEL_CELL.input} font-mono`}
+                      />
+                    </td>
+                    <td className={EXCEL_CELL.label}>Prioritas</td>
+                    <td className={EXCEL_CELL.value}>
+                      <select
+                        value={draft.priority || 'NORMAL'}
+                        onChange={(e) => setDraft({ ...draft, priority: e.target.value })}
+                        className={`${EXCEL_CELL.input} font-bold`}
+                      >
+                        {PRIORITIES.map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className={EXCEL_CELL.label}>Tipe Keluhan *</td>
+                    <td className={EXCEL_CELL.value}>
+                      <select
+                        value={draft.complaintType}
+                        onChange={(e) => setDraft({ ...draft, complaintType: e.target.value })}
+                        className={`${EXCEL_CELL.input} font-semibold`}
+                      >
+                        {COMPLAINT_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className={EXCEL_CELL.label}>Usulan Solusi *</td>
+                    <td className={EXCEL_CELL.value}>
+                      <select
+                        value={draft.proposedSolution}
+                        onChange={(e) => setDraft({ ...draft, proposedSolution: e.target.value })}
+                        className={`${EXCEL_CELL.input} font-semibold`}
+                      >
+                        {PROPOSED_SOLUTIONS.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              B. Detail Ketidaksesuaian, Bukti Foto &amp; Kronologi
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse table-fixed min-w-[680px]">
+                <tbody>
+                  <tr>
+                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Qty Reject</td>
+                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        placeholder="Qty Reject"
+                        value={draft.rejectQty}
+                        onChange={(e) => setDraft({ ...draft, rejectQty: Number(e.target.value) || 0 })}
+                        className={`${EXCEL_CELL.input} font-mono`}
+                      />
+                    </td>
+                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Persentase Reject (%)</td>
+                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="any"
+                        placeholder="%"
+                        value={draft.percentReject ?? ''}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            percentReject: e.target.value === '' ? undefined : Number(e.target.value),
+                          })
+                        }
+                        className={`${EXCEL_CELL.input} font-mono`}
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className={EXCEL_CELL.label}>Gejala / Symptom</td>
+                    <td className={EXCEL_CELL.value}>
+                      <input
+                        type="text"
+                        value={draft.symptom || ''}
+                        onChange={(e) => setDraft({ ...draft, symptom: e.target.value })}
+                        placeholder="Lem mengelupas / lebar tidak presisi..."
+                        className={EXCEL_CELL.input}
+                      />
+                    </td>
+                    <td className={EXCEL_CELL.label}>Ditemukan Di</td>
+                    <td className={EXCEL_CELL.value}>
+                      <input
+                        type="text"
+                        value={draft.discoveredWhere || ''}
+                        onChange={(e) => setDraft({ ...draft, discoveredWhere: e.target.value })}
+                        placeholder="Incoming QC / Line Produksi Customer"
+                        className={EXCEL_CELL.input}
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className={EXCEL_CELL.label}>Upload Bukti Foto</td>
+                    <td className={EXCEL_CELL.value}>
+                      <div className="px-3 py-2 flex items-center gap-2.5 flex-wrap">
+                        <label className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+                          {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                          <span>{draft.evidencePhotoUrl ? 'Ganti Foto' : 'Upload Foto / PDF'}</span>
+                          <input type="file" accept="image/*,.pdf" className="hidden" onChange={handleUploadEvidence} />
+                        </label>
+                        {draft.evidencePhotoUrl && (
+                          <a
+                            href={resolveSalesFileUrl(draft.evidencePhotoUrl) || '#'}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-xs text-blue-600 font-bold hover:underline"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" /> Lihat Bukti
+                          </a>
+                        )}
+                      </div>
+                    </td>
+                    <td className={EXCEL_CELL.label}>Disposisi Awal (Opsional)</td>
+                    <td className={EXCEL_CELL.value}>
+                      <select
+                        value={draft.assignedDepartment || ''}
+                        onChange={(e) => setDraft({ ...draft, assignedDepartment: e.target.value })}
+                        className={EXCEL_CELL.input}
+                      >
+                        <option value="">-- Belum Didisposisi --</option>
+                        {DEPARTMENTS.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className={EXCEL_CELL.label}>Deskripsi Lengkap Keluhan *</td>
+                    <td className={EXCEL_CELL.value} colSpan={3}>
+                      <textarea
+                        rows={3}
+                        required
+                        value={draft.description}
+                        onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                        placeholder="Jelaskan detail batch/lot, kronologi temuan, dan dampak di sisi customer..."
+                        className={EXCEL_CELL.input}
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </ExcelWorksheetShell>
+      </form>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={custFilter}
@@ -241,7 +807,11 @@ export const SalesComplaintsTab: React.FC = () => {
             className="px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white font-semibold max-w-[220px]"
           >
             <option value="ALL">Semua Customer</option>
-            {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
           </select>
           <select
             value={statusFilter}
@@ -260,284 +830,232 @@ export const SalesComplaintsTab: React.FC = () => {
           </select>
         </div>
 
-        {canCreateEdit && (
-          <button
-            onClick={() => {
-              setEditingId(null);
-              setDraft(emptyDraft());
-              setFormOpen(true);
-            }}
-            className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Buat Tiket E-Complaint (6.6.1)</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <ExcelViewToggle
+            value={tableStyle}
+            onChange={setTableStyle}
+            onExport={handleExportCsv}
+            exportDisabled={complaints.length === 0}
+          />
+          {canCreateEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setEditingNumber('');
+                setDraft(emptyDraft());
+                setFormOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Buat Tiket E-Complaint (6.6.1)</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Form Create/Edit */}
-      {formOpen && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!draft.customerId || !draft.description.trim()) {
-              toast.error('Customer dan Deskripsi Klaim wajib diisi');
-              return;
-            }
-            saveMut.mutate();
+      {/* Table: Excel or Ringkas */}
+      {tableStyle === 'excel' ? (
+        <ExcelSpreadsheetTable
+          title="Tabel Excel E-Complaint & Corrective Action (6.6)"
+          subtitle="Geser horizontal untuk melihat detail Disposisi & Root Cause/CA • Export ke Excel (.csv)"
+          columns={excelColumns}
+          rows={complaints}
+          rowKey={(c) => c.id}
+          isLoading={isLoading}
+          emptyText="Belum ada tiket E-Complaint."
+          footerLabel="TOTAL REJECT"
+          pagination={{
+            page,
+            totalPages,
+            totalItems,
+            unitLabel: 'tiket',
+            onPrev: () => setPage((p) => Math.max(1, p - 1)),
+            onNext: () => setPage((p) => p + 1),
           }}
-          className="bg-white rounded-2xl border-2 border-rose-300 p-5 space-y-4 shadow-sm"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <h3 className="text-sm font-black text-slate-900">
-              {editingId ? 'Edit Tiket E-Complaint' : 'Formulir Digital Klaim Ketidaksesuaian Barang / E-Complaint (6.6.1)'}
-            </h3>
-            <button type="button" onClick={() => setFormOpen(false)} className="p-1 text-slate-400">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div className="sm:col-span-2">
-              <label className="block font-bold text-slate-700 mb-1">Customer *</label>
-              <select
-                required
-                disabled={Boolean(editingId)}
-                value={draft.customerId}
-                onChange={(e) => setDraft({ ...draft, customerId: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold"
-              >
-                <option value="">-- Pilih Customer --</option>
-                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Produk Terkait</label>
-              <select
-                value={draft.itemId || ''}
-                onChange={(e) => setDraft({ ...draft, itemId: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
-              >
-                <option value="">-- Pilih Produk --</option>
-                {items.map((it) => <option key={it.id} value={it.id}>[{it.code}] {it.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Tanggal Komplain</label>
-              <input type="date" value={draft.complaintDate || todayStr()} onChange={(e) => setDraft({ ...draft, complaintDate: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-300" />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Tipe Keluhan *</label>
-              <select value={draft.complaintType} onChange={(e) => setDraft({ ...draft, complaintType: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold">
-                {COMPLAINT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Usulan Solusi *</label>
-              <select value={draft.proposedSolution} onChange={(e) => setDraft({ ...draft, proposedSolution: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold">
-                {PROPOSED_SOLUTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Prioritas</label>
-              <select value={draft.priority || 'NORMAL'} onChange={(e) => setDraft({ ...draft, priority: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold">
-                {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Qty Reject / % Reject</label>
-              <div className="flex gap-1.5">
-                <input type="number" min={0} step="any" placeholder="Qty" value={draft.rejectQty} onChange={(e) => setDraft({ ...draft, rejectQty: Number(e.target.value) || 0 })} className="w-1/2 px-2.5 py-2 rounded-xl border border-slate-300 font-mono" />
-                <input type="number" min={0} max={100} step="any" placeholder="%" value={draft.percentReject ?? ''} onChange={(e) => setDraft({ ...draft, percentReject: e.target.value === '' ? undefined : Number(e.target.value) })} className="w-1/2 px-2.5 py-2 rounded-xl border border-slate-300 font-mono" />
-              </div>
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block font-bold text-slate-700 mb-1">Gejala / Symptom</label>
-              <input type="text" value={draft.symptom || ''} onChange={(e) => setDraft({ ...draft, symptom: e.target.value })} placeholder="Lem mengelupas / lebar tidak presisi..." className="w-full px-3 py-2 rounded-xl border border-slate-300" />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Ditemukan Di (Discovered Where)</label>
-              <input type="text" value={draft.discoveredWhere || ''} onChange={(e) => setDraft({ ...draft, discoveredWhere: e.target.value })} placeholder="Incoming QC / Line Produksi Customer" className="w-full px-3 py-2 rounded-xl border border-slate-300" />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Upload Bukti Foto</label>
-              <div className="flex items-center gap-2">
-                <label className="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
-                  {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                  <span>{draft.evidencePhotoUrl ? 'Ganti Foto' : 'Upload Foto'}</span>
-                  <input type="file" accept="image/*,.pdf" className="hidden" onChange={handleUploadEvidence} />
-                </label>
-                {draft.evidencePhotoUrl && (
-                  <a href={resolveSalesFileUrl(draft.evidencePhotoUrl) || '#'} target="_blank" rel="noreferrer" className="text-blue-600 font-bold underline">
-                    Lihat
-                  </a>
-                )}
-              </div>
-            </div>
-            <div className="sm:col-span-4">
-              <label className="block font-bold text-slate-700 mb-1">Deskripsi Lengkap Keluhan *</label>
-              <textarea rows={2} required value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-300" />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-            <button type="button" onClick={() => setFormOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold">Batal</button>
-            <button type="submit" disabled={saveMut.isPending} className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5">
-              {saveMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>Kirim E-Complaint</span>
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-700 font-bold uppercase border-b border-slate-200">
-              <tr>
-                <th className="p-3">No. Tiket &amp; Prioritas</th>
-                <th className="p-3">Customer &amp; Produk</th>
-                <th className="p-3">Keluhan &amp; Bukti</th>
-                <th className="p-3">6.6.1 Disposisi Internal</th>
-                <th className="p-3">6.6.2 Corrective Action</th>
-                <th className="p-3">Status</th>
-                <th className="p-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {isLoading ? (
-                <tr><td colSpan={7} className="p-8 text-center text-slate-400"><Loader2 className="w-5 h-5 animate-spin mx-auto mb-2" /> Memuat E-Complaint...</td></tr>
-              ) : complaints.length === 0 ? (
-                <tr><td colSpan={7} className="p-8 text-center text-slate-400">Belum ada tiket E-Complaint.</td></tr>
-              ) : (
-                complaints.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50/70 align-top">
-                    <td className="p-3">
-                      <div className="font-mono font-bold text-rose-700">{c.complaintNumber}</div>
-                      <div className="text-[11px] text-slate-500">{c.complaintDate}</div>
-                      <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-black ${priorityTone(c.priority)}`}>
-                        {c.priority}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      <div className="font-bold text-slate-900">{c.customerName}</div>
-                      <div className="text-[11px] text-slate-600">{c.itemName || '-'}</div>
-                      <div className="text-[11px] font-mono text-rose-600">Reject: {c.rejectQty} {c.percentReject != null ? `(${c.percentReject}%)` : ''}</div>
-                    </td>
-                    <td className="p-3 max-w-xs">
-                      <div className="font-bold text-slate-800">{c.complaintType} → {c.proposedSolution}</div>
-                      <p className="text-[11px] text-slate-600 line-clamp-2">{c.description}</p>
-                      {c.evidencePhotoUrl && (
-                        <a href={resolveSalesFileUrl(c.evidencePhotoUrl) || '#'} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] text-blue-600 font-bold hover:underline mt-0.5">
-                          <ExternalLink className="w-3 h-3" /> Bukti Foto
-                        </a>
-                      )}
-                    </td>
-                    <td className="p-3">
-                      {c.assignedDepartment ? (
-                        <div className="space-y-0.5">
-                          <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">
-                            → {c.assignedDepartment}
-                          </span>
-                          {c.dispositionNotes && <div className="text-[11px] text-slate-600">{c.dispositionNotes}</div>}
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 italic">Belum didisposisi</span>
-                      )}
-                      {canDispose && (
-                        <button
-                          onClick={() => {
-                            setDispTarget(c);
-                            setDispDept(c.assignedDepartment || 'PRODUKSI_QC');
-                            setDispPriority(c.priority || 'HIGH');
-                            setDispStatus(c.status === 'OPEN' ? 'IN_INVESTIGATION' : c.status);
-                            setDispNotes(c.dispositionNotes || '');
-                          }}
-                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer"
-                        >
-                          <Send className="w-3 h-3" /> Disposisi
-                        </button>
-                      )}
-                    </td>
-                    <td className="p-3 max-w-xs">
-                      {c.rootCause || c.correctiveAction ? (
-                        <div className="space-y-0.5 text-[11px]">
-                          <div><strong>RC:</strong> {c.rootCause}</div>
-                          <div><strong>CA:</strong> {c.correctiveAction}</div>
-                          {c.preventiveAction && <div><strong>PA:</strong> {c.preventiveAction}</div>}
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 italic">Belum ada CA</span>
-                      )}
-                      {canCorrective && (
-                        <button
-                          onClick={() => {
-                            setCorrTarget(c);
-                            setRootCause(c.rootCause || '');
-                            setCorrectiveAction(c.correctiveAction || '');
-                            setPreventiveAction(c.preventiveAction || '');
-                            setCorrStatus('APPROVED_RMA');
-                          }}
-                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
-                        >
-                          <Wrench className="w-3 h-3" /> Input Corrective Action
-                        </button>
-                      )}
-                    </td>
-                    <td className="p-3">
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${statusTone(c.status)}`}>
-                        {c.status}
-                      </span>
-                    </td>
-                    <td className="p-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        {canCreateEdit && (
-                          <button
-                            onClick={() => {
-                              setEditingId(c.id);
-                              setDraft({
-                                customerId: c.customerId,
-                                itemId: c.itemId || '',
-                                complaintDate: c.complaintDate,
-                                complaintType: c.complaintType,
-                                proposedSolution: c.proposedSolution,
-                                description: c.description,
-                                symptom: c.symptom || '',
-                                discoveredWhere: c.discoveredWhere || '',
-                                rejectQty: c.rejectQty,
-                                percentReject: c.percentReject ?? undefined,
-                                evidencePhotoUrl: c.evidencePhotoUrl || '',
-                                priority: c.priority,
-                                assignedDepartment: c.assignedDepartment || '',
-                                dispositionNotes: c.dispositionNotes || '',
-                              });
-                              setFormOpen(true);
-                            }}
-                            className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 cursor-pointer"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                        )}
-                        {canCreateEdit && (
-                          <button onClick={() => setDeleteTarget(c)} className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer">
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
+        />
+      ) : (
+        <div className="bg-white rounded-xl border border-slate-300 overflow-hidden shadow-2xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-slate-100 text-slate-700 font-bold uppercase border-b border-slate-300">
+                <tr>
+                  <th className="p-3 border-r border-slate-200">No. Tiket &amp; Prioritas</th>
+                  <th className="p-3 border-r border-slate-200">Customer &amp; Produk</th>
+                  <th className="p-3 border-r border-slate-200">Keluhan &amp; Bukti</th>
+                  <th className="p-3 border-r border-slate-200">6.6.1 Disposisi Internal</th>
+                  <th className="p-3 border-r border-slate-200">6.6.2 Corrective Action</th>
+                  <th className="p-3 border-r border-slate-200">Status</th>
+                  <th className="p-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={7} className="p-8 text-center text-slate-400">
+                      <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2" /> Memuat E-Complaint...
                     </td>
                   </tr>
-                ))
+                ) : complaints.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="p-8 text-center text-slate-400">
+                      Belum ada tiket E-Complaint.
+                    </td>
+                  </tr>
+                ) : (
+                  complaints.map((c) => (
+                    <tr key={c.id} className="hover:bg-slate-50/70 align-top">
+                      <td className="p-3 border-r border-slate-200">
+                        <div className="font-mono font-bold text-rose-700">{c.complaintNumber}</div>
+                        <div className="text-[11px] text-slate-500">{c.complaintDate}</div>
+                        <span
+                          className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-black ${priorityTone(
+                            c.priority
+                          )}`}
+                        >
+                          {c.priority}
+                        </span>
+                      </td>
+                      <td className="p-3 border-r border-slate-200">
+                        <div className="font-bold text-slate-900">{c.customerName}</div>
+                        <div className="text-[11px] text-slate-600">{c.itemName || '-'}</div>
+                        <div className="text-[11px] font-mono text-rose-600">
+                          Reject: {c.rejectQty} {c.percentReject != null ? `(${c.percentReject}%)` : ''}
+                        </div>
+                      </td>
+                      <td className="p-3 border-r border-slate-200 max-w-xs">
+                        <div className="font-bold text-slate-800">
+                          {c.complaintType} → {c.proposedSolution}
+                        </div>
+                        <p className="text-[11px] text-slate-600 line-clamp-2">{c.description}</p>
+                        {c.evidencePhotoUrl && (
+                          <a
+                            href={resolveSalesFileUrl(c.evidencePhotoUrl) || '#'}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-blue-600 font-bold hover:underline mt-0.5"
+                          >
+                            <ExternalLink className="w-3 h-3" /> Bukti Foto
+                          </a>
+                        )}
+                      </td>
+                      <td className="p-3 border-r border-slate-200">
+                        {c.assignedDepartment ? (
+                          <div className="space-y-0.5">
+                            <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                              → {c.assignedDepartment}
+                            </span>
+                            {c.dispositionNotes && <div className="text-[11px] text-slate-600">{c.dispositionNotes}</div>}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">Belum didisposisi</span>
+                        )}
+                        {canDispose && (
+                          <button
+                            type="button"
+                            onClick={() => openDispositionModal(c)}
+                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer"
+                          >
+                            <Send className="w-3 h-3" /> Disposisi
+                          </button>
+                        )}
+                      </td>
+                      <td className="p-3 border-r border-slate-200 max-w-xs">
+                        {c.rootCause || c.correctiveAction ? (
+                          <div className="space-y-0.5 text-[11px]">
+                            <div>
+                              <strong>RC:</strong> {c.rootCause}
+                            </div>
+                            <div>
+                              <strong>CA:</strong> {c.correctiveAction}
+                            </div>
+                            {c.preventiveAction && (
+                              <div>
+                                <strong>PA:</strong> {c.preventiveAction}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">Belum ada CA</span>
+                        )}
+                        {canCorrective && (
+                          <button
+                            type="button"
+                            onClick={() => openCorrectiveModal(c)}
+                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                          >
+                            <Wrench className="w-3 h-3" /> Input Corrective Action
+                          </button>
+                        )}
+                      </td>
+                      <td className="p-3 border-r border-slate-200">
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${statusTone(c.status)}`}>
+                          {c.status}
+                        </span>
+                      </td>
+                      <td className="p-3 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          {canCreateEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(c)}
+                              className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 cursor-pointer"
+                              title="Edit Tiket"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canCreateEdit && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(c)}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              title="Batalkan Tiket"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-4 py-3 border-t border-slate-300 bg-slate-50 flex items-center justify-between text-xs text-slate-600">
+            <span>
+              Halaman <strong className="text-slate-900">{page}</strong> dari{' '}
+              <strong className="text-slate-900">{totalPages}</strong>
+              {totalItems !== undefined && (
+                <>
+                  {' '}
+                  • Total <strong className="text-slate-900">{totalItems}</strong> tiket
+                </>
               )}
-            </tbody>
-          </table>
-        </div>
-        <div className="px-4 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
-          <span>Halaman <strong>{page}</strong> dari <strong>{totalPages}</strong></span>
-          <div className="flex gap-2">
-            <button disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="px-3 py-1 rounded-lg border border-slate-300 font-bold disabled:opacity-40">Sebelumnya</button>
-            <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 rounded-lg border border-slate-300 font-bold disabled:opacity-40">Selanjutnya</button>
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Sebelumnya
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Berikutnya
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Disposition Modal (6.6.1) */}
       {dispTarget && (
@@ -548,28 +1066,52 @@ export const SalesComplaintsTab: React.FC = () => {
                 <Send className="w-4 h-4 text-indigo-600" />
                 6.6.1 Disposisi Tiket Internal
               </h3>
-              <button onClick={() => setDispTarget(null)} className="p-1 text-slate-400"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setDispTarget(null)} className="p-1 text-slate-400 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
             </div>
             <div className="text-xs bg-slate-50 p-3 rounded-xl">
-              <div><strong>Tiket:</strong> {dispTarget.complaintNumber} — {dispTarget.customerName}</div>
+              <div>
+                <strong>Tiket:</strong> {dispTarget.complaintNumber} — {dispTarget.customerName}
+              </div>
             </div>
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Disposisi ke Divisi *</label>
-                <select value={dispDept} onChange={(e) => setDispDept(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold">
-                  {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+                <select
+                  value={dispDept}
+                  onChange={(e) => setDispDept(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold"
+                >
+                  {DEPARTMENTS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Prioritas</label>
-                  <select value={dispPriority} onChange={(e) => setDispPriority(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold">
-                    {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+                  <select
+                    value={dispPriority}
+                    onChange={(e) => setDispPriority(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold"
+                  >
+                    {PRIORITIES.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Status Tiket</label>
-                  <select value={dispStatus} onChange={(e) => setDispStatus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold">
+                  <select
+                    value={dispStatus}
+                    onChange={(e) => setDispStatus(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold"
+                  >
                     <option value="OPEN">OPEN</option>
                     <option value="IN_INVESTIGATION">IN_INVESTIGATION</option>
                     <option value="RESOLVED">RESOLVED</option>
@@ -578,12 +1120,29 @@ export const SalesComplaintsTab: React.FC = () => {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Instruksi / Catatan Disposisi *</label>
-                <textarea rows={3} value={dispNotes} onChange={(e) => setDispNotes(e.target.value)} placeholder="Mohon tim QC periksa batch lot terkait..." className="w-full px-3 py-2 rounded-xl border border-slate-300" />
+                <textarea
+                  rows={3}
+                  value={dispNotes}
+                  onChange={(e) => setDispNotes(e.target.value)}
+                  placeholder="Mohon tim QC periksa batch lot terkait..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                />
               </div>
             </div>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setDispTarget(null)} className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold">Batal</button>
-              <button disabled={disposeMut.isPending} onClick={() => disposeMut.mutate()} className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDispTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={disposeMut.isPending}
+                onClick={() => disposeMut.mutate()}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
                 {disposeMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Simpan Disposisi</span>
               </button>
@@ -601,27 +1160,50 @@ export const SalesComplaintsTab: React.FC = () => {
                 <Wrench className="w-4 h-4 text-emerald-600" />
                 6.6.2 Root Cause &amp; Corrective Action
               </h3>
-              <button onClick={() => setCorrTarget(null)} className="p-1 text-slate-400"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setCorrTarget(null)} className="p-1 text-slate-400 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
             </div>
             <div className="text-xs bg-slate-50 p-3 rounded-xl">
-              <div><strong>Tiket:</strong> {corrTarget.complaintNumber} — {corrTarget.customerName}</div>
+              <div>
+                <strong>Tiket:</strong> {corrTarget.complaintNumber} — {corrTarget.customerName}
+              </div>
             </div>
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Akar Masalah (Root Cause) *</label>
-                <textarea rows={2} value={rootCause} onChange={(e) => setRootCause(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300" />
+                <textarea
+                  rows={2}
+                  value={rootCause}
+                  onChange={(e) => setRootCause(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                />
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Tindakan Perbaikan (Corrective Action) *</label>
-                <textarea rows={2} value={correctiveAction} onChange={(e) => setCorrectiveAction(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300" />
+                <textarea
+                  rows={2}
+                  value={correctiveAction}
+                  onChange={(e) => setCorrectiveAction(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                />
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Tindakan Pencegahan (Preventive Action)</label>
-                <textarea rows={2} value={preventiveAction} onChange={(e) => setPreventiveAction(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300" />
+                <textarea
+                  rows={2}
+                  value={preventiveAction}
+                  onChange={(e) => setPreventiveAction(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                />
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Keputusan Status</label>
-                <select value={corrStatus} onChange={(e) => setCorrStatus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold">
+                <select
+                  value={corrStatus}
+                  onChange={(e) => setCorrStatus(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold"
+                >
                   <option value="APPROVED_RMA">APPROVED_RMA</option>
                   <option value="RESOLVED">RESOLVED</option>
                   <option value="REJECTED">REJECTED</option>
@@ -629,8 +1211,19 @@ export const SalesComplaintsTab: React.FC = () => {
               </div>
             </div>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setCorrTarget(null)} className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold">Batal</button>
-              <button disabled={correctiveMut.isPending} onClick={() => correctiveMut.mutate()} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCorrTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={correctiveMut.isPending}
+                onClick={() => correctiveMut.mutate()}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
                 {correctiveMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Simpan Corrective Action</span>
               </button>
@@ -652,4 +1245,3 @@ export const SalesComplaintsTab: React.FC = () => {
     </div>
   );
 };
-
