@@ -37,9 +37,13 @@ export type SalesDocType =
   | 'brochure'
   | 'company_profile'
   | 'introduction_letter'
+  | 'promotion'
+  | 'greetings'
+  | 'quotation_template'
   | 'product_knowledge'
   | 'price_increase_letter'
   | 'stock_delay_info'
+  | 'pds_document'
   | 'customer_po'
   | 'entertainment_receipt'
   | 'complaint_evidence';
@@ -144,6 +148,11 @@ export interface SalesCustomerOption {
   status?: string;
   paymentTerm?: string;
   zoning?: string;
+  address?: string;
+  contactPersonName?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  fax?: string;
 }
 
 export async function listSalesDropdownEmployeesApi(): Promise<SalesEmployeeOption[]> {
@@ -193,6 +202,11 @@ export async function listSalesDropdownCustomersApi(): Promise<SalesCustomerOpti
       status: c.status || 'OLD',
       paymentTerm: c.paymentTerm || 'NET 30',
       zoning: c.zoning || c.province || c.city || '',
+      address: c.address || c.billingAddress || '',
+      contactPersonName: c.contactPersonName || '',
+      contactEmail: c.contactEmail || '',
+      contactPhone: c.contactPhone || '',
+      fax: c.fax || '',
     }));
   } catch {
     return [];
@@ -260,6 +274,7 @@ export interface SalesCustomerRecord {
   contactPersonName?: string | null;
   contactEmail?: string | null;
   contactPhone?: string | null;
+  fax?: string | null;
   address?: string | null;
   billingAddress?: string | null;
   city?: string | null;
@@ -293,6 +308,7 @@ export interface SalesCustomerPayload {
   contactPersonName?: string | null;
   contactEmail?: string | null;
   contactPhone?: string | null;
+  fax?: string | null;
   address?: string | null;
   billingAddress?: string | null;
   city?: string | null;
@@ -353,6 +369,7 @@ function normalizeCustomer(c: any): SalesCustomerRecord {
     contactPersonName: c.contactPersonName || null,
     contactEmail: c.contactEmail || null,
     contactPhone: c.contactPhone || null,
+    fax: c.fax || null,
     address: c.address || null,
     billingAddress: c.billingAddress || null,
     city: c.city || null,
@@ -436,7 +453,10 @@ export async function deleteCustomerAddressApi(customerId: string, addressId: st
 // ===========================================================================
 
 export interface QuotationItemPayload {
-  itemId: string;
+  itemId?: string | null;
+  description?: string | null;
+  moq?: string | null;
+  unit?: string | null;
   qty: number;
   unitPrice: number;
   discountPercent?: number;
@@ -445,9 +465,11 @@ export interface QuotationItemPayload {
 
 export interface QuotationItemRecord {
   id: string;
-  itemId: string;
+  itemId?: string | null;
   itemCode?: string | null;
   itemName?: string | null;
+  description?: string | null;
+  moq?: string | null;
   unit?: string | null;
   qty: number;
   unitPrice: number;
@@ -462,13 +484,22 @@ export interface SalesQuotationRecord {
   customerId: string;
   customerName?: string | null;
   customerCode?: string | null;
+  buyerAddress?: string | null;
+  buyerEmail?: string | null;
+  buyerPhone?: string | null;
+  attn?: string | null;
+  cc?: string | null;
+  fax?: string | null;
+  contactPerson?: string | null;
   salesPersonId: string;
   salesPersonName?: string | null;
   date: string;
   validUntilDate?: string | null;
+  validityText?: string | null;
   currency: string;
   paymentTerm?: string | null;
   deliveryTerm?: string | null;
+  deliveryPoint?: string | null;
   taxIncluded: boolean;
   subtotalAmount: number;
   discountAmount: number;
@@ -487,6 +518,9 @@ export interface SalesQuotationRecord {
   costControlApprovedAt?: string | null;
   costControlNotes?: string | null;
   adjustedCreditLimitOverride?: number | null;
+  buyerAccName?: string | null;
+  buyerAccAt?: string | null;
+  buyerAccNotes?: string | null;
   notes?: string | null;
   items: QuotationItemRecord[];
   createdAt?: string | null;
@@ -497,12 +531,21 @@ export interface SalesQuotationPayload {
   salesPersonId?: string | null;
   date?: string;
   validUntilDate?: string | null;
+  validityText?: string | null;
   currency?: string;
   paymentTerm?: string | null;
   deliveryTerm?: string | null;
+  deliveryPoint?: string | null;
   taxIncluded?: boolean;
   taxRate?: number;
   freightCost?: number;
+  buyerAddress?: string | null;
+  buyerEmail?: string | null;
+  buyerPhone?: string | null;
+  attn?: string | null;
+  cc?: string | null;
+  fax?: string | null;
+  contactPerson?: string | null;
   notes?: string | null;
   items: QuotationItemPayload[];
 }
@@ -511,9 +554,11 @@ function normalizeQuotationRecord(q: any): SalesQuotationRecord {
   const items = Array.isArray(q.items)
     ? q.items.map((it: any) => ({
         id: String(it.id || ''),
-        itemId: String(it.itemId || ''),
+        itemId: it.itemId ? String(it.itemId) : null,
         itemCode: it.itemCode || null,
         itemName: it.itemName || null,
+        description: it.description || it.itemName || null,
+        moq: it.moq || null,
         unit: it.unit || null,
         qty: Number(it.qty ?? 0),
         unitPrice: Number(it.unitPrice ?? 0),
@@ -528,13 +573,22 @@ function normalizeQuotationRecord(q: any): SalesQuotationRecord {
     customerId: String(q.customerId || ''),
     customerName: q.customerName || '-',
     customerCode: q.customerCode || null,
+    buyerAddress: q.buyerAddress || null,
+    buyerEmail: q.buyerEmail || null,
+    buyerPhone: q.buyerPhone || null,
+    attn: q.attn || null,
+    cc: q.cc || null,
+    fax: q.fax || null,
+    contactPerson: q.contactPerson || null,
     salesPersonId: String(q.salesPersonId || ''),
     salesPersonName: q.salesPersonName || '-',
     date: String(q.date || '').split('T')[0],
     validUntilDate: q.validUntilDate ? String(q.validUntilDate).split('T')[0] : null,
+    validityText: q.validityText || null,
     currency: String(q.currency || 'IDR'),
     paymentTerm: q.paymentTerm || 'NET 30',
     deliveryTerm: q.deliveryTerm || null,
+    deliveryPoint: q.deliveryPoint || null,
     taxIncluded: Boolean(q.taxIncluded),
     subtotalAmount: Number(q.subtotalAmount ?? 0),
     discountAmount: Number(q.discountAmount ?? 0),
@@ -553,6 +607,9 @@ function normalizeQuotationRecord(q: any): SalesQuotationRecord {
     costControlApprovedAt: q.costControlApprovedAt || null,
     costControlNotes: q.costControlNotes || null,
     adjustedCreditLimitOverride: q.adjustedCreditLimitOverride != null ? Number(q.adjustedCreditLimitOverride) : null,
+    buyerAccName: q.buyerAccName || null,
+    buyerAccAt: q.buyerAccAt || null,
+    buyerAccNotes: q.buyerAccNotes || null,
     notes: q.notes || null,
     items,
     createdAt: q.createdAt || null,
@@ -617,6 +674,14 @@ export async function confirmQuotationCostControlApi(
   }
 ): Promise<SalesQuotationRecord> {
   const res = await apiClient.patch(`/sales/quotations/${quotationId}/confirm-cost-control`, payload);
+  return normalizeQuotationRecord(res.data?.data || res.data);
+}
+
+export async function recordQuotationBuyerAccApi(
+  quotationId: string,
+  payload: { buyerAccName: string; buyerAccNotes?: string }
+): Promise<SalesQuotationRecord> {
+  const res = await apiClient.patch(`/sales/quotations/${quotationId}/buyer-acc`, payload);
   return normalizeQuotationRecord(res.data?.data || res.data);
 }
 
@@ -699,6 +764,8 @@ export interface SalesIncomingOrderRecord {
   date: string;
   estimatedDeliveryDate?: string | null;
   deliverTo?: string | null;
+  attentionUp?: string | null;
+  customerPhone?: string | null;
   notes?: string | null;
   status: string;
   managerMarketingStatus: string;
@@ -707,6 +774,12 @@ export interface SalesIncomingOrderRecord {
   costControlStatus: string;
   costControlApprovedBy?: string | null;
   costControlApprovedAt?: string | null;
+  subtotalAmount: number;
+  discountAmount: number;
+  taxRate: number;
+  vatAmount: number;
+  grandTotalAmount: number;
+  terbilang?: string | null;
   totalAmount: number;
   items: SalesIncomingOrderItemRecord[];
   createdAt?: string | null;
@@ -718,6 +791,21 @@ export interface SalesIncomingOrderPayload {
   date?: string;
   estimatedDeliveryDate?: string | null;
   deliverTo?: string | null;
+  attentionUp?: string | null;
+  customerPhone?: string | null;
+  discountAmount?: number | null;
+  taxRate?: number | null;
+  notes?: string | null;
+}
+
+export interface SalesIncomingOrderUpdatePayload {
+  date?: string;
+  estimatedDeliveryDate?: string | null;
+  deliverTo?: string | null;
+  attentionUp?: string | null;
+  customerPhone?: string | null;
+  discountAmount?: number;
+  taxRate?: number;
   notes?: string | null;
 }
 
@@ -789,6 +877,8 @@ function normalizeSalesIo(io: any): SalesIncomingOrderRecord {
     date: String(io.date || '').split('T')[0],
     estimatedDeliveryDate: io.estimatedDeliveryDate ? String(io.estimatedDeliveryDate).split('T')[0] : null,
     deliverTo: io.deliverTo || null,
+    attentionUp: io.attentionUp || null,
+    customerPhone: io.customerPhone || null,
     notes: io.notes || null,
     status: String(io.status || 'OPEN').toUpperCase(),
     managerMarketingStatus: String(io.managerMarketingStatus || 'PENDING').toUpperCase(),
@@ -797,7 +887,13 @@ function normalizeSalesIo(io: any): SalesIncomingOrderRecord {
     costControlStatus: String(io.costControlStatus || 'PENDING').toUpperCase(),
     costControlApprovedBy: io.costControlApprovedBy || null,
     costControlApprovedAt: io.costControlApprovedAt || null,
-    totalAmount: Number(io.totalAmount ?? 0),
+    subtotalAmount: Number(io.subtotalAmount ?? io.totalAmount ?? 0),
+    discountAmount: Number(io.discountAmount ?? 0),
+    taxRate: Number(io.taxRate ?? 11),
+    vatAmount: Number(io.vatAmount ?? 0),
+    grandTotalAmount: Number(io.grandTotalAmount ?? io.totalAmount ?? 0),
+    terbilang: io.terbilang || null,
+    totalAmount: Number(io.grandTotalAmount ?? io.totalAmount ?? 0),
     items,
     createdAt: io.createdAt || null,
   };
@@ -860,6 +956,14 @@ export async function createSalesIncomingOrderFromQuotationApi(
   return normalizeSalesIo(res.data?.data || res.data);
 }
 
+export async function updateSalesIncomingOrderApi(
+  ioId: string,
+  payload: SalesIncomingOrderUpdatePayload
+): Promise<SalesIncomingOrderRecord> {
+  const res = await apiClient.put(`/sales/incoming-orders/${ioId}`, payload);
+  return normalizeSalesIo(res.data?.data || res.data);
+}
+
 export async function deleteSalesIncomingOrderApi(ioId: string): Promise<void> {
   await apiClient.delete(`/sales/incoming-orders/${ioId}`);
 }
@@ -891,14 +995,22 @@ export async function printSalesIncomingOrderApi(ioId: string): Promise<void> {
 // ===========================================================================
 
 export type ECatalogCategory =
+  | 'QUOTATION_TEMPLATE'
+  | 'PROMOTION'
   | 'INTRODUCTION_LETTER'
+  | 'GREETINGS'
   | 'BROCHURE'
   | 'COMPANY_PROFILE'
   | 'PRODUCT_KNOWLEDGE'
+  | 'YOUTUBE_CHANNEL'
   | 'PRICE_INCREASE_LETTER'
   | 'STOCK_DELAY_INFO';
 
-export type ECatalogCategoryGroup = 'PROMOTIONAL_PROFILE' | 'PRODUCT_KNOWLEDGE' | 'COMMERCIAL_NOTICE';
+export type ECatalogCategoryGroup =
+  | 'PROMOTIONAL_PROFILE'
+  | 'PRODUCT_KNOWLEDGE'
+  | 'DIGITAL_MEDIA'
+  | 'COMMERCIAL_NOTICE';
 
 export interface ECatalogRecord {
   id: string;
@@ -913,6 +1025,9 @@ export interface ECatalogRecord {
   fileUrl?: string | null;
   fileName?: string | null;
   fileType?: string | null;
+  externalUrl?: string | null;
+  thumbnailUrl?: string | null;
+  year?: number | null;
   version: string;
   effectiveDate?: string | null;
   isPublished: boolean;
@@ -928,6 +1043,9 @@ export interface ECatalogPayload {
   fileUrl?: string | null;
   fileName?: string | null;
   fileType?: string | null;
+  externalUrl?: string | null;
+  thumbnailUrl?: string | null;
+  year?: number | null;
   version?: string;
   effectiveDate?: string | null;
   isPublished?: boolean;
@@ -947,6 +1065,9 @@ function normalizeECatalog(m: any): ECatalogRecord {
     fileUrl: m.fileUrl || null,
     fileName: m.fileName || null,
     fileType: m.fileType || null,
+    externalUrl: m.externalUrl || null,
+    thumbnailUrl: m.thumbnailUrl || null,
+    year: m.year != null ? Number(m.year) : null,
     version: String(m.version || '1.0'),
     effectiveDate: m.effectiveDate ? String(m.effectiveDate).split('T')[0] : null,
     isPublished: m.isPublished !== false,
@@ -962,6 +1083,7 @@ export async function listECatalogApi(params: {
   category?: string;
   categoryGroup?: string;
   itemId?: string;
+  year?: number;
   isPublished?: boolean;
 }) {
   const query: Record<string, unknown> = { page: params.page || 1, limit: params.limit || 20 };
@@ -969,6 +1091,7 @@ export async function listECatalogApi(params: {
   if (params.category && params.category !== 'ALL') query.category = params.category;
   if (params.categoryGroup && params.categoryGroup !== 'ALL') query.categoryGroup = params.categoryGroup;
   if (params.itemId && params.itemId !== 'ALL') query.itemId = params.itemId;
+  if (params.year && params.year > 0) query.year = params.year;
   if (typeof params.isPublished === 'boolean') query.isPublished = params.isPublished;
   const res = await apiClient.get('/sales/e-catalog', { params: query });
   const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
@@ -999,8 +1122,12 @@ export async function deleteECatalogApi(materialId: string): Promise<void> {
 
 export type MarketPeriodMode = 'YEAR_YEAR' | 'MONTH_MONTH' | 'DATE_DATE';
 export type MarketDimension = 'by-sales-person' | 'by-customer' | 'by-product' | 'by-zoning';
+export type MarketSource = 'INCOMING_ORDER' | 'SALES_INVOICE';
+export type MarketPivotDimension = 'PRODUCT' | 'SALES_PERSON' | 'CUSTOMER' | 'ZONING';
+export type MarketPivotGranularity = 'YEAR' | 'MONTH' | 'DATE';
 
 export interface MarketComparisonParams {
+  source?: MarketSource;
   periodMode: MarketPeriodMode;
   yearA?: number;
   yearB?: number;
@@ -1010,6 +1137,36 @@ export interface MarketComparisonParams {
   endDateA?: string;
   startDateB?: string;
   endDateB?: string;
+}
+
+export interface MarketPivotParams {
+  source: MarketSource;
+  dimension: MarketPivotDimension;
+  granularity: MarketPivotGranularity;
+  years?: string;
+  year?: number;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface MarketPivotRow {
+  no: number;
+  entityId?: string | null;
+  entityCode?: string | null;
+  entityName: string;
+  extra?: Record<string, any>;
+  values: Record<string, number>;
+  rowTotal: number;
+}
+
+export interface MarketPivotResult {
+  source: MarketSource | string;
+  dimension: MarketPivotDimension | string;
+  granularity: MarketPivotGranularity | string;
+  columns: string[];
+  columnTotals: Record<string, number>;
+  grandTotal: number;
+  rows: MarketPivotRow[];
 }
 
 export interface MarketComparisonRow {
@@ -1073,6 +1230,7 @@ export async function getMarketAnalysisApi(
   params: MarketComparisonParams
 ): Promise<MarketAnalysisResult> {
   const query: Record<string, unknown> = { periodMode: params.periodMode };
+  if (params.source) query.source = params.source;
   if (params.yearA) query.yearA = params.yearA;
   if (params.yearB) query.yearB = params.yearB;
   if (params.monthA) query.monthA = params.monthA;
@@ -1114,7 +1272,99 @@ export async function getMarketAnalysisApi(
   };
 }
 
+function readPivotBucket(dict: Record<string, any> | undefined, col: string): number {
+  if (!dict) return 0;
+  if (dict[col] !== undefined) return Number(dict[col] ?? 0);
+  const compact = col.replace(/-/g, '');
+  if (dict[compact] !== undefined) return Number(dict[compact] ?? 0);
+  return 0;
+}
+
+export async function getMarketPivotApi(params: MarketPivotParams): Promise<MarketPivotResult> {
+  const query: Record<string, unknown> = {
+    source: params.source,
+    dimension: params.dimension,
+    granularity: params.granularity,
+  };
+  if (params.years) query.years = params.years;
+  if (params.year) query.year = params.year;
+  if (params.dateFrom) query.dateFrom = params.dateFrom;
+  if (params.dateTo) query.dateTo = params.dateTo;
+
+  const res = await apiClient.get('/sales/market-analysis/pivot', { params: query });
+  const d = (res.data?.data || res.data || {}) as any;
+  const cols: string[] = Array.isArray(d.columns) ? d.columns.map(String) : [];
+  const colTotals: Record<string, number> = {};
+  cols.forEach((c) => {
+    colTotals[c] = readPivotBucket(d.columnTotals, c);
+  });
+  const rows: MarketPivotRow[] = Array.isArray(d.rows)
+    ? d.rows.map((r: any, idx: number) => {
+        const vals: Record<string, number> = {};
+        cols.forEach((c) => {
+          vals[c] = readPivotBucket(r.values, c);
+        });
+        return {
+          no: Number(r.no ?? idx + 1),
+          entityId: r.entityId || null,
+          entityCode: r.entityCode || null,
+          entityName: String(r.entityName || '-'),
+          extra: r.extra || {},
+          values: vals,
+          rowTotal: Number(r.rowTotal ?? 0),
+        };
+      })
+    : [];
+  return {
+    source: String(d.source || params.source),
+    dimension: String(d.dimension || params.dimension),
+    granularity: String(d.granularity || params.granularity),
+    columns: cols,
+    columnTotals: colTotals,
+    grandTotal: Number(d.grandTotal ?? 0),
+    rows,
+  };
+}
+
+export async function exportMarketAnalysisApi(
+  params: MarketPivotParams & { format: 'xlsx' | 'csv' }
+): Promise<void> {
+  const baseUrl = apiClient.defaults.baseURL || 'http://127.0.0.1:8000/api/v1';
+  const token = localStorage.getItem('samhance_access_token') || '';
+  const sp = new URLSearchParams();
+  sp.set('source', params.source);
+  sp.set('dimension', params.dimension);
+  sp.set('granularity', params.granularity);
+  sp.set('format', params.format);
+  if (params.years) sp.set('years', params.years);
+  if (params.year) sp.set('year', String(params.year));
+  if (params.dateFrom) sp.set('date_from', params.dateFrom);
+  if (params.dateTo) sp.set('date_to', params.dateTo);
+
+  const res = await fetch(`${baseUrl}/sales/market-analysis/export?${sp.toString()}`, {
+    method: 'GET',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(errText || `Gagal mengunduh file ${params.format.toUpperCase()} (${res.status})`);
+  }
+  const blob = await res.blob();
+  const disp = res.headers.get('Content-Disposition') || '';
+  const match = disp.match(/filename="?([^"]+)"?/i);
+  const filename =
+    match?.[1] ||
+    `analisa-market-${params.source.toLowerCase()}-${params.dimension.toLowerCase()}.${params.format}`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export async function getMarketVisualizationsApi(params: {
+  source?: MarketSource;
   year?: number;
   dateFrom?: string;
   dateTo?: string;
@@ -1124,6 +1374,7 @@ export async function getMarketVisualizationsApi(params: {
   customerId?: string;
 }): Promise<MarketVisualizationResult> {
   const query: Record<string, unknown> = {};
+  if (params.source) query.source = params.source;
   if (params.year) query.year = params.year;
   if (params.dateFrom) query.dateFrom = params.dateFrom;
   if (params.dateTo) query.dateTo = params.dateTo;
@@ -1315,13 +1566,15 @@ export async function printSingleDailyActivityApi(sdaId: string): Promise<void> 
   return printSalesHtmlReport(`/sales/daily-activities/${sdaId}/print`);
 }
 
-// ─── 6.2 Sample Requests & Win/Lose Report ────────────────────
+// ─── 6.2 Sample & PDS Requests & Win/Lose Report ──────────────
 
 export type SampleOutcome = 'PENDING' | 'WIN' | 'LOSE';
+export type SampleRequestType = 'SAMPLE' | 'PDS';
 
 export interface SampleRequestRecord {
   id: string;
   requestNumber: string;
+  requestType: SampleRequestType | string;
   salesPersonId: string;
   salesPersonName?: string | null;
   customerId?: string | null;
@@ -1346,11 +1599,13 @@ export interface SampleRequestRecord {
   outcomeNotes?: string | null;
   outcomeUpdatedAt?: string | null;
   estimatedPotentialValue: number;
+  pdsDocumentUrl?: string | null;
   notes?: string | null;
   createdAt?: string | null;
 }
 
 export interface SampleRequestPayload {
+  requestType?: SampleRequestType;
   salesPersonId?: string | null;
   customerId?: string | null;
   customerName: string;
@@ -1365,6 +1620,7 @@ export interface SampleRequestPayload {
   neededDate?: string | null;
   purpose?: string | null;
   estimatedPotentialValue?: number;
+  pdsDocumentUrl?: string | null;
   notes?: string | null;
 }
 
@@ -1395,6 +1651,7 @@ function normalizeSampleRequest(r: any): SampleRequestRecord {
   return {
     id: String(r.id),
     requestNumber: String(r.requestNumber || '-'),
+    requestType: String(r.requestType || 'SAMPLE').toUpperCase(),
     salesPersonId: String(r.salesPersonId || ''),
     salesPersonName: r.salesPersonName || '-',
     customerId: r.customerId ? String(r.customerId) : null,
@@ -1419,6 +1676,7 @@ function normalizeSampleRequest(r: any): SampleRequestRecord {
     outcomeNotes: r.outcomeNotes || null,
     outcomeUpdatedAt: r.outcomeUpdatedAt || null,
     estimatedPotentialValue: Number(r.estimatedPotentialValue ?? 0),
+    pdsDocumentUrl: r.pdsDocumentUrl || null,
     notes: r.notes || null,
     createdAt: r.createdAt || null,
   };
@@ -1428,6 +1686,7 @@ export async function listSampleRequestsApi(params: {
   page?: number;
   limit?: number;
   search?: string;
+  requestType?: string;
   approvalStatus?: string;
   sampleOutcome?: string;
   salesPersonId?: string;
@@ -1437,6 +1696,7 @@ export async function listSampleRequestsApi(params: {
 }) {
   const query: Record<string, unknown> = { page: params.page || 1, limit: params.limit || 20 };
   if (params.search) query.search = params.search;
+  if (params.requestType && params.requestType !== 'ALL') query.requestType = params.requestType;
   if (params.approvalStatus && params.approvalStatus !== 'ALL') query.approvalStatus = params.approvalStatus;
   if (params.sampleOutcome && params.sampleOutcome !== 'ALL') query.sampleOutcome = params.sampleOutcome;
   if (params.salesPersonId && params.salesPersonId !== 'ALL') query.salesPersonId = params.salesPersonId;
@@ -1447,6 +1707,28 @@ export async function listSampleRequestsApi(params: {
   const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
   const meta = res.data?.meta || { totalPages: 1, page: 1 };
   return { data: Array.isArray(raw) ? raw.map(normalizeSampleRequest) : [], meta };
+}
+
+export async function listPdsRequestsApi(params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  approvalStatus?: string;
+  salesPersonId?: string;
+}) {
+  const query: Record<string, unknown> = { page: params.page || 1, limit: params.limit || 20 };
+  if (params.search) query.search = params.search;
+  if (params.approvalStatus && params.approvalStatus !== 'ALL') query.approvalStatus = params.approvalStatus;
+  if (params.salesPersonId && params.salesPersonId !== 'ALL') query.salesPersonId = params.salesPersonId;
+  const res = await apiClient.get('/sales/pds-requests', { params: query });
+  const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
+  const meta = res.data?.meta || { totalPages: 1, page: 1 };
+  return { data: Array.isArray(raw) ? raw.map(normalizeSampleRequest) : [], meta };
+}
+
+export async function createPdsRequestApi(payload: SampleRequestPayload): Promise<SampleRequestRecord> {
+  const res = await apiClient.post('/sales/pds-requests', { ...payload, requestType: 'PDS' });
+  return normalizeSampleRequest(res.data?.data || res.data);
 }
 
 export async function getSampleWinLoseReportApi(params: {
@@ -1491,9 +1773,12 @@ export async function updateSampleRequestApi(
 export async function approveSampleRequestApi(
   sampleId: string,
   action: 'APPROVE' | 'REJECT',
-  notes?: string
+  notes?: string,
+  pdsDocumentUrl?: string | null
 ): Promise<SampleRequestRecord> {
-  const res = await apiClient.patch(`/sales/sample-requests/${sampleId}/approve`, { action, notes });
+  const payload: Record<string, unknown> = { action, notes };
+  if (pdsDocumentUrl) payload.pdsDocumentUrl = pdsDocumentUrl;
+  const res = await apiClient.patch(`/sales/sample-requests/${sampleId}/approve`, payload);
   return normalizeSampleRequest(res.data?.data || res.data);
 }
 
@@ -1517,6 +1802,7 @@ export interface SalesCommissionSyncParams {
   employeeId: string;
   periodMonth: number;
   periodYear: number;
+  source?: MarketSource;
   existingSalesRate: number;
   newCustomerRate: number;
   bonusPerNewCustomer: number;
@@ -2090,6 +2376,109 @@ export async function submitSalesComplaintCorrectiveApi(
 
 export async function deleteSalesComplaintApi(complaintId: string): Promise<void> {
   await apiClient.delete(`/sales/complaints/${complaintId}`);
+}
+
+// ===========================================================================
+// 0. KOTAK SURAT (INBOX) & DASHBOARD SUMMARY SALES
+// ===========================================================================
+
+export interface SalesInboxActionItem {
+  type: string;
+  module: string;
+  id: string;
+  referenceNumber: string;
+  title: string;
+  subtitle: string;
+  status: string;
+  createdAt?: string | null;
+}
+
+export interface SalesInboxCounts {
+  quotationPendingManager: number;
+  quotationPendingCostControl: number;
+  incomingOrderPending: number;
+  samplePdsPending: number;
+  entertainPending: number;
+  forecastPending: number;
+  complaintsOpen: number;
+  commercialNotices: number;
+}
+
+export interface SalesInboxResult {
+  unreadActionCount: number;
+  counts: SalesInboxCounts;
+  actionItems: SalesInboxActionItem[];
+  commercialNotices: ECatalogRecord[];
+}
+
+export interface SalesDashboardSummary {
+  customers: { total: number; new: number; old: number };
+  quotationsTotal: number;
+  incomingOrdersTotal: number;
+  eCatalogPublishedTotal: number;
+  inboxUnreadCount: number;
+  pendingCounts: SalesInboxCounts;
+}
+
+export async function getSalesInboxApi(): Promise<SalesInboxResult> {
+  const res = await apiClient.get('/sales/inbox');
+  const d = (res.data?.data || res.data || {}) as any;
+  const c = d.counts || {};
+  return {
+    unreadActionCount: Number(d.unreadActionCount ?? 0),
+    counts: {
+      quotationPendingManager: Number(c.quotationPendingManager ?? 0),
+      quotationPendingCostControl: Number(c.quotationPendingCostControl ?? 0),
+      incomingOrderPending: Number(c.incomingOrderPending ?? 0),
+      samplePdsPending: Number(c.samplePdsPending ?? 0),
+      entertainPending: Number(c.entertainPending ?? 0),
+      forecastPending: Number(c.forecastPending ?? 0),
+      complaintsOpen: Number(c.complaintsOpen ?? 0),
+      commercialNotices: Number(c.commercialNotices ?? 0),
+    },
+    actionItems: Array.isArray(d.actionItems)
+      ? d.actionItems.map((it: any) => ({
+          type: String(it.type || ''),
+          module: String(it.module || ''),
+          id: String(it.id || ''),
+          referenceNumber: String(it.referenceNumber || '-'),
+          title: String(it.title || '-'),
+          subtitle: String(it.subtitle || '-'),
+          status: String(it.status || ''),
+          createdAt: it.createdAt || null,
+        }))
+      : [],
+    commercialNotices: Array.isArray(d.commercialNotices)
+      ? d.commercialNotices.map(normalizeECatalog)
+      : [],
+  };
+}
+
+export async function getSalesDashboardSummaryApi(): Promise<SalesDashboardSummary> {
+  const res = await apiClient.get('/sales/dashboard-summary');
+  const d = (res.data?.data || res.data || {}) as any;
+  const c = d.pendingCounts || {};
+  return {
+    customers: {
+      total: Number(d.customers?.total ?? 0),
+      new: Number(d.customers?.new ?? 0),
+      old: Number(d.customers?.old ?? 0),
+    },
+    quotationsTotal: Number(d.quotationsTotal ?? 0),
+    incomingOrdersTotal: Number(d.incomingOrdersTotal ?? 0),
+    eCatalogPublishedTotal: Number(d.eCatalogPublishedTotal ?? 0),
+    inboxUnreadCount: Number(d.inboxUnreadCount ?? 0),
+    pendingCounts: {
+      quotationPendingManager: Number(c.quotationPendingManager ?? 0),
+      quotationPendingCostControl: Number(c.quotationPendingCostControl ?? 0),
+      incomingOrderPending: Number(c.incomingOrderPending ?? 0),
+      samplePdsPending: Number(c.samplePdsPending ?? 0),
+      entertainPending: Number(c.entertainPending ?? 0),
+      forecastPending: Number(c.forecastPending ?? 0),
+      complaintsOpen: Number(c.complaintsOpen ?? 0),
+      commercialNotices: Number(c.commercialNotices ?? 0),
+    },
+  };
 }
 
 // ===========================================================================

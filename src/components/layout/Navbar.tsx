@@ -10,12 +10,19 @@ import {
   PlusCircle,
   Menu,
   User,
+  KeyRound,
+  UserCog,
+  Calendar,
+  FlaskConical,
+  FileText,
+  Building,
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { ROLE_DEFINITIONS, getTierBadge, canManageUsers } from '../../utils/rbac';
 import { UserRole } from '../../types';
 import { UniversalDataEntryModal } from '../forms/UniversalDataEntryModal';
+import { SelfProfileModal } from '../forms/SelfProfileModal';
 import { useRBAC } from '../../hooks/useRBAC';
 
 const CONTENT = {
@@ -48,6 +55,10 @@ export const Navbar: React.FC = () => {
   const authLogout = useAuthStore((state) => state.logout);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [dataEntryModalOpen, setDataEntryModalOpen] = useState(false);
+  const [selfProfileModal, setSelfProfileModal] = useState<{ open: boolean; tab: 'profile' | 'password' }>({
+    open: false,
+    tab: 'profile',
+  });
   const language = useAppStore((state) => state.language);
   const t = CONTENT[language];
   const { isExternal, canAccessModule } = useRBAC();
@@ -216,6 +227,84 @@ export const Navbar: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Self-Service & Quick Shortcuts (sesuai Marketing in General.jpg) */}
+                {!isExternal && (
+                  <div className="py-2 border-b border-slate-100 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleDropdownOpen(false);
+                        setSelfProfileModal({ open: true, tab: 'profile' });
+                      }}
+                      className="w-full py-1.5 px-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                    >
+                      <UserCog className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Update Profile</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleDropdownOpen(false);
+                        setSelfProfileModal({ open: true, tab: 'password' });
+                      }}
+                      className="w-full py-1.5 px-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Ganti Password</span>
+                    </button>
+                    {canAccessModule('hrd') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRoleDropdownOpen(false);
+                          appStore.navigateToFeature('hrd', 'cuti');
+                        }}
+                        className="w-full py-1.5 px-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                      >
+                        <Calendar className="w-3.5 h-3.5 text-purple-600" />
+                        <span>Permohonan Cuti</span>
+                      </button>
+                    )}
+                    {canAccessModule('sales') && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRoleDropdownOpen(false);
+                            appStore.navigateToFeature('sales', 'sample_requests');
+                          }}
+                          className="w-full py-1.5 px-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                        >
+                          <FlaskConical className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>Permintaan Sample</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRoleDropdownOpen(false);
+                            appStore.navigateToFeature('sales', 'pds_requests');
+                          }}
+                          className="w-full py-1.5 px-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-cyan-600" />
+                          <span>Permintaan PDS</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRoleDropdownOpen(false);
+                            appStore.navigateToFeature('sales', 'customers');
+                          }}
+                          className="w-full py-1.5 px-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                        >
+                          <Building className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>New Company (Customer)</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+
                 {/* Bottom Actions: Admin Management & Logout */}
                 <div className="mt-2 pt-1 space-y-1.5">
                   {isUserAdmin && (
@@ -255,6 +344,13 @@ export const Navbar: React.FC = () => {
       <UniversalDataEntryModal
         isOpen={dataEntryModalOpen}
         onClose={() => setDataEntryModalOpen(false)}
+      />
+
+      {/* Self-Service Update Profile & Ganti Password Modal */}
+      <SelfProfileModal
+        open={selfProfileModal.open}
+        initialTab={selfProfileModal.tab}
+        onClose={() => setSelfProfileModal((prev) => ({ ...prev, open: false }))}
       />
     </header>
   );

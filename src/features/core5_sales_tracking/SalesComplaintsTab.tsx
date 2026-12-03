@@ -29,13 +29,12 @@ import {
   SalesComplaintRecord,
 } from '../../services/salesService';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { PaperFormModal, PaperFormHeader, PaperFormFooter } from '../core1_hrd/PaperFormSheet';
 import { useRBAC } from '../../hooks/useRBAC';
 import {
-  EXCEL_CELL,
   ExcelColumn,
   ExcelSpreadsheetTable,
   ExcelViewToggle,
-  ExcelWorksheetShell,
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
@@ -90,6 +89,7 @@ export const SalesComplaintsTab: React.FC = () => {
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingNumber, setEditingNumber] = useState<string>('');
+  const [editingRecord, setEditingRecord] = useState<SalesComplaintRecord | null>(null);
   const [draft, setDraft] = useState<SalesComplaintPayload>(emptyDraft);
   const [uploading, setUploading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SalesComplaintRecord | null>(null);
@@ -134,6 +134,15 @@ export const SalesComplaintsTab: React.FC = () => {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['salesComplaints'] });
     queryClient.invalidateQueries({ queryKey: ['financeComplaints'] });
+    queryClient.invalidateQueries({ queryKey: ['salesInbox'] });
+    queryClient.invalidateQueries({ queryKey: ['salesDashboardSummary'] });
+  };
+
+  const closeForm = () => {
+    setFormOpen(false);
+    setEditingId(null);
+    setEditingNumber('');
+    setEditingRecord(null);
   };
 
   const saveMut = useMutation({
@@ -152,9 +161,7 @@ export const SalesComplaintsTab: React.FC = () => {
     onSuccess: () => {
       toast.success(editingId ? 'Tiket E-Complaint diperbarui' : 'Tiket E-Complaint berhasil dibuat (6.6.1)');
       invalidate();
-      setFormOpen(false);
-      setEditingId(null);
-      setEditingNumber('');
+      closeForm();
       setDraft(emptyDraft());
     },
     onError: (err) => toast.error(extractSalesErrorMessage(err, 'Gagal menyimpan tiket E-Complaint')),
@@ -229,6 +236,7 @@ export const SalesComplaintsTab: React.FC = () => {
   const openEditForm = (c: SalesComplaintRecord) => {
     setEditingId(c.id);
     setEditingNumber(c.complaintNumber);
+    setEditingRecord(c);
     setDraft({
       customerId: c.customerId,
       itemId: c.itemId || '',
@@ -514,285 +522,6 @@ export const SalesComplaintsTab: React.FC = () => {
     );
   };
 
-  if (formOpen) {
-    return (
-      <form
-        id="sales-complaint-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!draft.customerId || !draft.description.trim()) {
-            toast.error('Customer dan Deskripsi Klaim wajib diisi');
-            return;
-          }
-          saveMut.mutate();
-        }}
-      >
-        <ExcelWorksheetShell
-          onBack={() => {
-            setFormOpen(false);
-            setEditingId(null);
-            setEditingNumber('');
-          }}
-          backLabel="Kembali ke Daftar E-Complaint"
-          docTitle={editingId ? editingNumber || 'Edit E-Complaint' : 'Tiket E-Complaint Baru'}
-          badge={
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">
-              {editingId ? 'MODE EDIT' : '6.6.1 TIKET BARU'}
-            </span>
-          }
-          formCode="FORM SALES 6.6.1 — E-COMPLAINT & KLAIM KETIDAKSESUAIAN"
-          sheetTitle={
-            editingId
-              ? 'Edit Tiket E-Complaint'
-              : 'Formulir Digital Klaim Ketidaksesuaian Barang / E-Complaint (6.6.1)'
-          }
-          modeHint="Worksheet Input Standar Excel"
-          actions={
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setFormOpen(false);
-                  setEditingId(null);
-                  setEditingNumber('');
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-                <span>Batal</span>
-              </button>
-              <button
-                type="submit"
-                disabled={saveMut.isPending}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                {saveMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                <span>Kirim E-Complaint</span>
-              </button>
-            </>
-          }
-        >
-          <div className="space-y-2">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              A. Identitas Customer, Produk &amp; Klasifikasi Klaim
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse table-fixed min-w-[680px]">
-                <tbody>
-                  <tr>
-                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Customer *</td>
-                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
-                      <select
-                        required
-                        disabled={Boolean(editingId)}
-                        value={draft.customerId}
-                        onChange={(e) => setDraft({ ...draft, customerId: e.target.value })}
-                        className={`${EXCEL_CELL.input} font-semibold disabled:bg-slate-100 disabled:text-slate-600`}
-                      >
-                        <option value="">-- Pilih Customer --</option>
-                        {customers.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Produk Terkait</td>
-                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
-                      <select
-                        value={draft.itemId || ''}
-                        onChange={(e) => setDraft({ ...draft, itemId: e.target.value })}
-                        className={EXCEL_CELL.input}
-                      >
-                        <option value="">-- Pilih Produk --</option>
-                        {items.map((it) => (
-                          <option key={it.id} value={it.id}>
-                            [{it.code}] {it.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Tanggal Komplain</td>
-                    <td className={EXCEL_CELL.value}>
-                      <input
-                        type="date"
-                        value={draft.complaintDate || todayStr()}
-                        onChange={(e) => setDraft({ ...draft, complaintDate: e.target.value })}
-                        className={`${EXCEL_CELL.input} font-mono`}
-                      />
-                    </td>
-                    <td className={EXCEL_CELL.label}>Prioritas</td>
-                    <td className={EXCEL_CELL.value}>
-                      <select
-                        value={draft.priority || 'NORMAL'}
-                        onChange={(e) => setDraft({ ...draft, priority: e.target.value })}
-                        className={`${EXCEL_CELL.input} font-bold`}
-                      >
-                        {PRIORITIES.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Tipe Keluhan *</td>
-                    <td className={EXCEL_CELL.value}>
-                      <select
-                        value={draft.complaintType}
-                        onChange={(e) => setDraft({ ...draft, complaintType: e.target.value })}
-                        className={`${EXCEL_CELL.input} font-semibold`}
-                      >
-                        {COMPLAINT_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className={EXCEL_CELL.label}>Usulan Solusi *</td>
-                    <td className={EXCEL_CELL.value}>
-                      <select
-                        value={draft.proposedSolution}
-                        onChange={(e) => setDraft({ ...draft, proposedSolution: e.target.value })}
-                        className={`${EXCEL_CELL.input} font-semibold`}
-                      >
-                        {PROPOSED_SOLUTIONS.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              B. Detail Ketidaksesuaian, Bukti Foto &amp; Kronologi
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse table-fixed min-w-[680px]">
-                <tbody>
-                  <tr>
-                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Qty Reject</td>
-                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
-                        placeholder="Qty Reject"
-                        value={draft.rejectQty}
-                        onChange={(e) => setDraft({ ...draft, rejectQty: Number(e.target.value) || 0 })}
-                        className={`${EXCEL_CELL.input} font-mono`}
-                      />
-                    </td>
-                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Persentase Reject (%)</td>
-                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        step="any"
-                        placeholder="%"
-                        value={draft.percentReject ?? ''}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            percentReject: e.target.value === '' ? undefined : Number(e.target.value),
-                          })
-                        }
-                        className={`${EXCEL_CELL.input} font-mono`}
-                      />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Gejala / Symptom</td>
-                    <td className={EXCEL_CELL.value}>
-                      <input
-                        type="text"
-                        value={draft.symptom || ''}
-                        onChange={(e) => setDraft({ ...draft, symptom: e.target.value })}
-                        placeholder="Lem mengelupas / lebar tidak presisi..."
-                        className={EXCEL_CELL.input}
-                      />
-                    </td>
-                    <td className={EXCEL_CELL.label}>Ditemukan Di</td>
-                    <td className={EXCEL_CELL.value}>
-                      <input
-                        type="text"
-                        value={draft.discoveredWhere || ''}
-                        onChange={(e) => setDraft({ ...draft, discoveredWhere: e.target.value })}
-                        placeholder="Incoming QC / Line Produksi Customer"
-                        className={EXCEL_CELL.input}
-                      />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Upload Bukti Foto</td>
-                    <td className={EXCEL_CELL.value}>
-                      <div className="px-3 py-2 flex items-center gap-2.5 flex-wrap">
-                        <label className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
-                          {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                          <span>{draft.evidencePhotoUrl ? 'Ganti Foto' : 'Upload Foto / PDF'}</span>
-                          <input type="file" accept="image/*,.pdf" className="hidden" onChange={handleUploadEvidence} />
-                        </label>
-                        {draft.evidencePhotoUrl && (
-                          <a
-                            href={resolveSalesFileUrl(draft.evidencePhotoUrl) || '#'}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-xs text-blue-600 font-bold hover:underline"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" /> Lihat Bukti
-                          </a>
-                        )}
-                      </div>
-                    </td>
-                    <td className={EXCEL_CELL.label}>Disposisi Awal (Opsional)</td>
-                    <td className={EXCEL_CELL.value}>
-                      <select
-                        value={draft.assignedDepartment || ''}
-                        onChange={(e) => setDraft({ ...draft, assignedDepartment: e.target.value })}
-                        className={EXCEL_CELL.input}
-                      >
-                        <option value="">-- Belum Didisposisi --</option>
-                        {DEPARTMENTS.map((d) => (
-                          <option key={d} value={d}>
-                            {d}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Deskripsi Lengkap Keluhan *</td>
-                    <td className={EXCEL_CELL.value} colSpan={3}>
-                      <textarea
-                        rows={3}
-                        required
-                        value={draft.description}
-                        onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                        placeholder="Jelaskan detail batch/lot, kronologi temuan, dan dampak di sisi customer..."
-                        className={EXCEL_CELL.input}
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </ExcelWorksheetShell>
-      </form>
-    );
-  }
-
   return (
     <div className="space-y-4">
       {/* Toolbar */}
@@ -843,6 +572,7 @@ export const SalesComplaintsTab: React.FC = () => {
               onClick={() => {
                 setEditingId(null);
                 setEditingNumber('');
+                setEditingRecord(null);
                 setDraft(emptyDraft());
                 setFormOpen(true);
               }}
@@ -1056,6 +786,330 @@ export const SalesComplaintsTab: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* HRD PaperFormModal: Form E-Complaint & Klaim Ketidaksesuaian (6.6.1) */}
+      <PaperFormModal
+        open={formOpen}
+        onClose={closeForm}
+        toolbarTitle={
+          editingId
+            ? `Edit Tiket E-Complaint — ${editingNumber || 'EDIT'}`
+            : 'Formulir E-Complaint & Klaim Ketidaksesuaian (6.6.1)'
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!draft.customerId || !draft.description.trim()) {
+              toast.error('Customer dan Deskripsi Klaim wajib diisi');
+              return;
+            }
+            saveMut.mutate();
+          }}
+          className="space-y-4"
+        >
+          <PaperFormHeader
+            title="FORMULIR E-COMPLAINT & KLAIM KETIDAKSESUAIAN"
+            subtitle={`MODUL 6.6 — ${editingId ? editingNumber || 'EDIT TIKET' : 'LAPORAN KELUHAN PELANGGAN'}`}
+          />
+
+          {/* Bagian A */}
+          <div className="border border-black text-xs">
+            <div className="bg-slate-100 border-b border-black px-3 py-1.5 font-extrabold uppercase tracking-wider text-slate-900">
+              A. Identitas Customer, Produk &amp; Klasifikasi Klaim
+            </div>
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Customer *
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <select
+                  required
+                  disabled={Boolean(editingId)}
+                  value={draft.customerId}
+                  onChange={(e) => setDraft({ ...draft, customerId: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white font-semibold disabled:bg-slate-100 disabled:text-slate-600"
+                >
+                  <option value="">-- Pilih Customer --</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Produk Terkait
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <select
+                  value={draft.itemId || ''}
+                  onChange={(e) => setDraft({ ...draft, itemId: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white"
+                >
+                  <option value="">-- Pilih Produk --</option>
+                  {items.map((it) => (
+                    <option key={it.id} value={it.id}>
+                      [{it.code}] {it.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Tanggal Komplain
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <input
+                  type="date"
+                  value={draft.complaintDate || todayStr()}
+                  onChange={(e) => setDraft({ ...draft, complaintDate: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono"
+                />
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Prioritas
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <select
+                  value={draft.priority || 'NORMAL'}
+                  onChange={(e) => setDraft({ ...draft, priority: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white font-bold"
+                >
+                  {PRIORITIES.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Tipe Keluhan *
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <select
+                  value={draft.complaintType}
+                  onChange={(e) => setDraft({ ...draft, complaintType: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white font-semibold"
+                >
+                  {COMPLAINT_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Usulan Solusi *
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <select
+                  value={draft.proposedSolution}
+                  onChange={(e) => setDraft({ ...draft, proposedSolution: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white font-semibold"
+                >
+                  {PROPOSED_SOLUTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Bagian B */}
+          <div className="border border-black text-xs">
+            <div className="bg-slate-100 border-b border-black px-3 py-1.5 font-extrabold uppercase tracking-wider text-slate-900">
+              B. Detail Ketidaksesuaian, Bukti Foto &amp; Kronologi
+            </div>
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Qty Reject
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  placeholder="Qty Reject"
+                  value={draft.rejectQty}
+                  onChange={(e) => setDraft({ ...draft, rejectQty: Number(e.target.value) || 0 })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono text-right"
+                />
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Persentase Reject (%)
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="any"
+                  placeholder="%"
+                  value={draft.percentReject ?? ''}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      percentReject: e.target.value === '' ? undefined : Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono text-right"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Gejala / Symptom
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <input
+                  type="text"
+                  value={draft.symptom || ''}
+                  onChange={(e) => setDraft({ ...draft, symptom: e.target.value })}
+                  placeholder="Lem mengelupas / lebar tidak presisi..."
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none"
+                />
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Ditemukan Di
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <input
+                  type="text"
+                  value={draft.discoveredWhere || ''}
+                  onChange={(e) => setDraft({ ...draft, discoveredWhere: e.target.value })}
+                  placeholder="Incoming QC / Line Produksi Customer"
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Upload Bukti Foto
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black flex items-center gap-2 flex-wrap">
+                <label className="px-2.5 py-1 border border-black bg-slate-50 hover:bg-slate-100 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1.5">
+                  {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                  <span>{draft.evidencePhotoUrl ? 'Ganti Foto' : 'Upload Foto / PDF'}</span>
+                  <input type="file" accept="image/*,.pdf" className="hidden" onChange={handleUploadEvidence} />
+                </label>
+                {draft.evidencePhotoUrl && (
+                  <a
+                    href={resolveSalesFileUrl(draft.evidencePhotoUrl) || '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-blue-700 font-bold underline"
+                  >
+                    <ExternalLink className="w-3 h-3" /> Lihat Bukti
+                  </a>
+                )}
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Disposisi Awal (Opsional)
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <select
+                  value={draft.assignedDepartment || ''}
+                  onChange={(e) => setDraft({ ...draft, assignedDepartment: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white"
+                >
+                  <option value="">-- Belum Didisposisi --</option>
+                  {DEPARTMENTS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Deskripsi Lengkap Keluhan *
+              </div>
+              <div className="col-span-12 sm:col-span-9 p-1.5">
+                <textarea
+                  rows={3}
+                  required
+                  value={draft.description}
+                  onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                  placeholder="Jelaskan detail batch/lot, kronologi temuan, dan dampak di sisi customer..."
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Signature & Tracking Block */}
+          <div className="grid grid-cols-3 border border-black divide-x divide-black text-center text-xs">
+            <div className="p-2.5 flex flex-col justify-between min-h-[92px]">
+              <div className="font-bold uppercase text-[11px]">Dilaporkan Oleh (Sales)</div>
+              <div className="pt-4 border-t border-dotted border-slate-400 mt-6 font-semibold text-slate-800">
+                Sales / Customer Support
+              </div>
+            </div>
+            <div className="p-2.5 flex flex-col justify-between min-h-[92px]">
+              <div className="font-bold uppercase text-[11px]">Disposisi Internal (6.6.1)</div>
+              <div className="my-1.5">
+                {draft.assignedDepartment ? (
+                  <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                    → {draft.assignedDepartment}
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-slate-400 italic">Menunggu Disposisi</span>
+                )}
+              </div>
+              <div className="pt-2 border-t border-dotted border-slate-400 font-semibold text-slate-700">
+                Divisi Terkait
+              </div>
+            </div>
+            <div className="p-2.5 flex flex-col justify-between min-h-[92px]">
+              <div className="font-bold uppercase text-[11px]">Corrective Action (6.6.2)</div>
+              <div className="my-1.5">
+                {editingRecord ? (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${statusTone(editingRecord.status)}`}>
+                    {editingRecord.status}
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-slate-400 italic">OPEN</span>
+                )}
+              </div>
+              <div className="pt-2 border-t border-dotted border-slate-400 font-semibold text-slate-700">
+                QC / QA Verification
+              </div>
+            </div>
+          </div>
+
+          <PaperFormFooter formCode="RM-SLS-606" />
+
+          <div className="flex justify-end gap-2 pt-2 print:hidden">
+            <button
+              type="button"
+              onClick={closeForm}
+              className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saveMut.isPending}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {saveMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              <span>Kirim E-Complaint</span>
+            </button>
+          </div>
+        </form>
+      </PaperFormModal>
 
       {/* Disposition Modal (6.6.1) */}
       {dispTarget && (

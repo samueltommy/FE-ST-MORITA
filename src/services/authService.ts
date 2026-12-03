@@ -92,3 +92,71 @@ export async function resetPasswordApi(
   });
   return response.data as GenericResponse;
 }
+
+// ─── Self-Service Employee Profile (GET/PUT /api/v1/auth/profile) ───
+
+export interface SelfProfileData {
+  employeeId: string;
+  userId?: string | null;
+  employeeCode?: string | null;
+  username?: string | null;
+  fullName: string;
+  email?: string | null;
+  department?: string | null;
+  userLevel?: string | null;
+  phoneNumber?: string | null;
+  address?: string | null;
+  emergencyContactPhone?: string | null;
+  emergencyContactRelationship?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface SelfProfileUpdatePayload {
+  fullName?: string;
+  phoneNumber?: string;
+  address?: string;
+  emergencyContactPhone?: string;
+  emergencyContactRelationship?: string;
+}
+
+export async function getSelfProfileApi(): Promise<SelfProfileData> {
+  const response = await apiClient.get('/auth/profile');
+  const d = (response.data?.data || response.data || {}) as any;
+  return {
+    employeeId: String(d.employeeId || ''),
+    userId: d.userId || null,
+    employeeCode: d.employeeCode || null,
+    username: d.username || null,
+    fullName: String(d.fullName || ''),
+    email: d.email || null,
+    department: d.department || null,
+    userLevel: d.userLevel || null,
+    phoneNumber: d.phoneNumber || null,
+    address: d.address || null,
+    emergencyContactPhone: d.emergencyContactPhone || null,
+    emergencyContactRelationship: d.emergencyContactRelationship || null,
+    updatedAt: d.updatedAt || null,
+  };
+}
+
+export async function updateSelfProfileApi(
+  payload: SelfProfileUpdatePayload
+): Promise<SelfProfileData> {
+  const response = await apiClient.put('/auth/profile', payload);
+  const d = (response.data?.data || response.data || {}) as any;
+  return {
+    employeeId: String(d.employeeId || ''),
+    userId: d.userId || null,
+    employeeCode: d.employeeCode || null,
+    username: d.username || null,
+    fullName: String(d.fullName || ''),
+    email: d.email || null,
+    department: d.department || null,
+    userLevel: d.userLevel || null,
+    phoneNumber: d.phoneNumber || null,
+    address: d.address || null,
+    emergencyContactPhone: d.emergencyContactPhone || null,
+    emergencyContactRelationship: d.emergencyContactRelationship || null,
+    updatedAt: d.updatedAt || null,
+  };
+}

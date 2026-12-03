@@ -5,7 +5,6 @@ import {
   Pencil,
   Trash2,
   Save,
-  X,
   ChevronDown,
   ChevronRight,
   MapPin,
@@ -32,13 +31,18 @@ import {
 } from '../../services/salesService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import {
+  PaperFormFooter,
+  PaperFormHeader,
+  PaperFormModal,
+} from '../core1_hrd/PaperFormSheet';
 import { useRBAC } from '../../hooks/useRBAC';
+import { useAuthStore } from '../../store/useAuthStore';
 import {
   EXCEL_CELL,
   ExcelColumn,
   ExcelSpreadsheetTable,
   ExcelViewToggle,
-  ExcelWorksheetShell,
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
@@ -63,6 +67,7 @@ const emptyCustomerDraft = (): SalesCustomerPayload => ({
   contactPersonName: '',
   contactEmail: '',
   contactPhone: '',
+  fax: '',
   address: '',
   billingAddress: '',
   city: '',
@@ -101,6 +106,7 @@ const ADDRESS_TYPES: CustomerAddressType[] = ['SHIPPING', 'BILLING', 'OFFICE', '
 
 export const CustomersTab: React.FC = () => {
   const queryClient = useQueryClient();
+  const authUser = useAuthStore((s) => s.user);
   const { isSuperAdmin, isExecutive, isAdminBidang, userDivision } = useRBAC();
 
   const canMutate = isSuperAdmin || isExecutive || userDivision === 'SALES' || userDivision === 'FINANCE';
@@ -148,6 +154,7 @@ export const CustomersTab: React.FC = () => {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['salesCustomers'] });
     queryClient.invalidateQueries({ queryKey: ['salesDropdownCustomers'] });
+    queryClient.invalidateQueries({ queryKey: ['salesDashboardSummary'] });
   };
 
   const saveCustomerMut = useMutation({
@@ -157,6 +164,7 @@ export const CustomersTab: React.FC = () => {
         companyName: draft.companyName?.trim() || draft.name.trim(),
         salesPersonId: draft.salesPersonId || null,
         customerCode: draft.customerCode?.trim() || undefined,
+        fax: draft.fax?.trim() || null,
         latitude: draft.latitude !== undefined && !Number.isNaN(Number(draft.latitude)) ? Number(draft.latitude) : null,
         longitude: draft.longitude !== undefined && !Number.isNaN(Number(draft.longitude)) ? Number(draft.longitude) : null,
       };
@@ -251,6 +259,7 @@ export const CustomersTab: React.FC = () => {
       contactPersonName: c.contactPersonName || '',
       contactEmail: c.contactEmail || '',
       contactPhone: c.contactPhone || '',
+      fax: c.fax || '',
       address: c.address || '',
       billingAddress: c.billingAddress || '',
       city: c.city || '',
@@ -285,7 +294,8 @@ export const CustomersTab: React.FC = () => {
     });
   };
 
-  const handleSaveCustomer = () => {
+  const handleSaveCustomer = (e: React.FormEvent) => {
+    e.preventDefault();
     if (!draft.name.trim()) {
       toast.error('Nama Customer wajib diisi');
       return;
@@ -334,6 +344,7 @@ export const CustomersTab: React.FC = () => {
     { key: 'province', header: 'Provinsi', getValue: (c) => c.province || '-' },
     { key: 'contactPersonName', header: 'PIC Customer', getValue: (c) => c.contactPersonName || '-' },
     { key: 'contactPhone', header: 'Telepon PIC', mono: true, getValue: (c) => c.contactPhone || '-' },
+    { key: 'fax', header: 'Fax', mono: true, getValue: (c) => c.fax || '-' },
     { key: 'contactEmail', header: 'Email PIC', getValue: (c) => c.contactEmail || '-' },
     { key: 'address', header: 'Alamat Utama', minWidth: 'min-w-[220px]', getValue: (c) => c.address || '-' },
     { key: 'addressesCount', header: 'Jml Alamat', align: 'center', mono: true, getValue: (c) => c.addresses.length },
@@ -367,345 +378,7 @@ export const CustomersTab: React.FC = () => {
     );
   };
 
-  // Full-page Excel Worksheet Form for Create / Edit
-  if (formOpen) {
-    const editingCustomer = editingId ? customers.find((c) => c.id === editingId) : null;
-    return (
-      <ExcelWorksheetShell
-        onBack={() => {
-          setFormOpen(false);
-          setEditingId(null);
-        }}
-        docTitle={draft.customerCode || 'AUTO-CUST'}
-        badge={
-          <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${editingId ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700'}`}>
-            {editingId ? 'EDIT CUSTOMER' : 'BARU'}
-          </span>
-        }
-        formCode="FORM MASTER CUSTOMER (2.1.1)"
-        sheetTitle={editingId ? `Edit Master Customer — ${draft.name}` : 'Input Master Customer Baru, Pajak & Zonasi'}
-        modeHint="Worksheet Master Customer"
-        actions={
-          <>
-            <button
-              type="button"
-              onClick={() => {
-                setFormOpen(false);
-                setEditingId(null);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-sm font-bold cursor-pointer"
-            >
-              <X className="w-4 h-4" /> Batal
-            </button>
-            <button
-              type="button"
-              onClick={handleSaveCustomer}
-              disabled={saveCustomerMut.isPending}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer disabled:opacity-50"
-            >
-              {saveCustomerMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>{editingId ? 'Simpan Perubahan' : 'Simpan Customer'}</span>
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-5">
-          {/* Section 1: Identitas & Status */}
-          <div className="overflow-x-auto">
-            <div className="text-xs font-black text-emerald-800 uppercase tracking-wider mb-2">
-              A. Identitas Perusahaan &amp; Status Customer
-            </div>
-            <table className="w-full border-collapse">
-              <tbody>
-                <tr>
-                  <td className={`${EXCEL_CELL.label} w-48`}>Kode Customer</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.customerCode || ''}
-                      onChange={(e) => setDraft({ ...draft, customerCode: e.target.value })}
-                      placeholder="Kosongkan untuk auto-generate"
-                      className={`${EXCEL_CELL.input} font-mono`}
-                    />
-                  </td>
-                  <td className={`${EXCEL_CELL.label} w-48`}>Status Customer *</td>
-                  <td className={EXCEL_CELL.value}>
-                    <select
-                      value={draft.status}
-                      onChange={(e) => setDraft({ ...draft, status: e.target.value as 'NEW' | 'OLD' })}
-                      className={`${EXCEL_CELL.input} font-bold`}
-                    >
-                      <option value="NEW">NEW (Customer Baru)</option>
-                      <option value="OLD">OLD (Customer Lama)</option>
-                    </select>
-                  </td>
-                </tr>
-                <tr>
-                  <td className={EXCEL_CELL.label}>Nama Perusahaan *</td>
-                  <td className={EXCEL_CELL.value} colSpan={3}>
-                    <input
-                      type="text"
-                      value={draft.name}
-                      onChange={(e) => setDraft({ ...draft, name: e.target.value, companyName: e.target.value })}
-                      placeholder="PT Contoh Industri Indonesia"
-                      className={`${EXCEL_CELL.input} font-bold`}
-                    />
-                  </td>
-                </tr>
-                <tr>
-                  <td className={EXCEL_CELL.label}>Bidang Usaha</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.businessType || ''}
-                      onChange={(e) => setDraft({ ...draft, businessType: e.target.value })}
-                      placeholder="Automotive / Electronics / Packaging"
-                      className={EXCEL_CELL.input}
-                    />
-                  </td>
-                  <td className={EXCEL_CELL.label}>Sales Person (PIC)</td>
-                  <td className={EXCEL_CELL.value}>
-                    <select
-                      value={draft.salesPersonId || ''}
-                      onChange={(e) => setDraft({ ...draft, salesPersonId: e.target.value })}
-                      className={EXCEL_CELL.input}
-                    >
-                      <option value="">-- Pilih Sales Person --</option>
-                      {salesEmployees.map((emp) => (
-                        <option key={emp.id} value={emp.id}>
-                          {emp.fullName} {emp.nik ? `(${emp.nik})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {/* Section 2: Perpajakan & Termin Pembayaran */}
-          <div className="overflow-x-auto">
-            <div className="text-xs font-black text-emerald-800 uppercase tracking-wider mb-2">
-              B. Perpajakan (NPWP / NIK / PKP) &amp; Termin Pembayaran
-            </div>
-            <table className="w-full border-collapse">
-              <tbody>
-                <tr>
-                  <td className={`${EXCEL_CELL.label} w-48`}>Status PKP</td>
-                  <td className={EXCEL_CELL.value}>
-                    <select
-                      value={draft.pkpStatus}
-                      onChange={(e) => setDraft({ ...draft, pkpStatus: e.target.value as 'PKP' | 'NON_PKP' })}
-                      className={`${EXCEL_CELL.input} font-bold`}
-                    >
-                      <option value="PKP">PKP (Pengusaha Kena Pajak)</option>
-                      <option value="NON_PKP">NON_PKP</option>
-                    </select>
-                  </td>
-                  <td className={`${EXCEL_CELL.label} w-48`}>Kode Transaksi Pajak</td>
-                  <td className={EXCEL_CELL.value}>
-                    <select
-                      value={draft.taxTransactionCode || '010'}
-                      onChange={(e) => setDraft({ ...draft, taxTransactionCode: e.target.value })}
-                      className={EXCEL_CELL.input}
-                    >
-                      {TAX_CODES.map((tc) => (
-                        <option key={tc.code} value={tc.code}>{tc.label}</option>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-                <tr>
-                  <td className={EXCEL_CELL.label}>NPWP (15/16 Digit)</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.npwp || ''}
-                      onChange={(e) => setDraft({ ...draft, npwp: e.target.value })}
-                      placeholder="01.234.567.8-901.000"
-                      className={`${EXCEL_CELL.input} font-mono`}
-                    />
-                  </td>
-                  <td className={EXCEL_CELL.label}>NIK</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.nik || ''}
-                      onChange={(e) => setDraft({ ...draft, nik: e.target.value })}
-                      placeholder="3275xxxxxxxxxxxx"
-                      className={`${EXCEL_CELL.input} font-mono`}
-                    />
-                  </td>
-                </tr>
-                <tr>
-                  <td className={EXCEL_CELL.label}>Nama Sesuai NPWP</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.namaNpwp || ''}
-                      onChange={(e) => setDraft({ ...draft, namaNpwp: e.target.value })}
-                      className={EXCEL_CELL.input}
-                    />
-                  </td>
-                  <td className={EXCEL_CELL.label}>Alamat Pajak Lengkap</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.alamatPajakLengkap || ''}
-                      onChange={(e) => setDraft({ ...draft, alamatPajakLengkap: e.target.value })}
-                      className={EXCEL_CELL.input}
-                    />
-                  </td>
-                </tr>
-                <tr>
-                  <td className={EXCEL_CELL.label}>Payment Term</td>
-                  <td className={EXCEL_CELL.value}>
-                    <select
-                      value={draft.paymentTerm || 'NET 30'}
-                      onChange={(e) => {
-                        const pt = e.target.value;
-                        const m = pt.match(/\d+/);
-                        setDraft({ ...draft, paymentTerm: pt, paymentTermsDays: m ? Number(m[0]) : 0 });
-                      }}
-                      className={`${EXCEL_CELL.input} font-bold`}
-                    >
-                      {PAYMENT_TERMS.map((pt) => (
-                        <option key={pt} value={pt}>{pt}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className={EXCEL_CELL.label}>Credit Limit (IDR)</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="number"
-                      min={0}
-                      value={draft.creditLimit || 0}
-                      onChange={(e) => setDraft({ ...draft, creditLimit: Number(e.target.value) || 0 })}
-                      className={`${EXCEL_CELL.input} font-mono text-right`}
-                    />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {/* Section 3: Kontak, Zonasi & Alamat */}
-          <div className="overflow-x-auto">
-            <div className="text-xs font-black text-emerald-800 uppercase tracking-wider mb-2">
-              C. Kontak PIC, Zonasi Wilayah &amp; Alamat Kantor Utama
-            </div>
-            <table className="w-full border-collapse">
-              <tbody>
-                <tr>
-                  <td className={`${EXCEL_CELL.label} w-48`}>Nama PIC Customer</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.contactPersonName || ''}
-                      onChange={(e) => setDraft({ ...draft, contactPersonName: e.target.value })}
-                      className={EXCEL_CELL.input}
-                    />
-                  </td>
-                  <td className={`${EXCEL_CELL.label} w-48`}>Telepon PIC</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.contactPhone || ''}
-                      onChange={(e) => setDraft({ ...draft, contactPhone: e.target.value })}
-                      className={`${EXCEL_CELL.input} font-mono`}
-                    />
-                  </td>
-                </tr>
-                <tr>
-                  <td className={EXCEL_CELL.label}>Email PIC</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="email"
-                      value={draft.contactEmail || ''}
-                      onChange={(e) => setDraft({ ...draft, contactEmail: e.target.value })}
-                      className={EXCEL_CELL.input}
-                    />
-                  </td>
-                  <td className={EXCEL_CELL.label}>Zonasi Wilayah</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.zoning || ''}
-                      onChange={(e) => setDraft({ ...draft, zoning: e.target.value })}
-                      placeholder="JABODETABEK / KARAWANG / JAWA TIMUR"
-                      className={`${EXCEL_CELL.input} font-bold`}
-                    />
-                  </td>
-                </tr>
-                <tr>
-                  <td className={EXCEL_CELL.label}>Kota</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.city || ''}
-                      onChange={(e) => setDraft({ ...draft, city: e.target.value })}
-                      className={EXCEL_CELL.input}
-                    />
-                  </td>
-                  <td className={EXCEL_CELL.label}>Provinsi</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="text"
-                      value={draft.province || ''}
-                      onChange={(e) => setDraft({ ...draft, province: e.target.value })}
-                      className={EXCEL_CELL.input}
-                    />
-                  </td>
-                </tr>
-                <tr>
-                  <td className={EXCEL_CELL.label}>Latitude</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="number"
-                      step="any"
-                      value={draft.latitude ?? ''}
-                      onChange={(e) => setDraft({ ...draft, latitude: e.target.value === '' ? undefined : Number(e.target.value) })}
-                      placeholder="-6.2088"
-                      className={`${EXCEL_CELL.input} font-mono`}
-                    />
-                  </td>
-                  <td className={EXCEL_CELL.label}>Longitude</td>
-                  <td className={EXCEL_CELL.value}>
-                    <input
-                      type="number"
-                      step="any"
-                      value={draft.longitude ?? ''}
-                      onChange={(e) => setDraft({ ...draft, longitude: e.target.value === '' ? undefined : Number(e.target.value) })}
-                      placeholder="106.8456"
-                      className={`${EXCEL_CELL.input} font-mono`}
-                    />
-                  </td>
-                </tr>
-                <tr>
-                  <td className={EXCEL_CELL.label}>Alamat Kantor Utama</td>
-                  <td className={EXCEL_CELL.value} colSpan={3}>
-                    <textarea
-                      rows={2}
-                      value={draft.address || ''}
-                      onChange={(e) => setDraft({ ...draft, address: e.target.value })}
-                      className={EXCEL_CELL.input}
-                    />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {editingCustomer && (
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-300 text-xs text-slate-600">
-              <strong>Info Multi-Alamat:</strong> Customer ini memiliki{' '}
-              <strong className="text-slate-900">{editingCustomer.addresses.length} alamat terdaftar</strong>. Anda dapat mengelola multi-alamat pengiriman/gudang dari daftar customer.
-            </div>
-          )}
-        </div>
-      </ExcelWorksheetShell>
-    );
-  }
+  const editingCustomer = editingId ? customers.find((c) => c.id === editingId) : null;
 
   return (
     <div className="space-y-4">
@@ -775,7 +448,7 @@ export const CustomersTab: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Tambah Customer</span>
+              <span>Registrasi Customer Baru (2.1.1)</span>
             </button>
           )}
         </div>
@@ -813,7 +486,7 @@ export const CustomersTab: React.FC = () => {
                   <th className="px-3.5 py-2.5 border-r border-slate-200">Status &amp; Pajak</th>
                   <th className="px-3.5 py-2.5 border-r border-slate-200">Zonasi &amp; Sales</th>
                   <th className="px-3.5 py-2.5 border-r border-slate-200 text-right">Termin &amp; Plafon</th>
-                  <th className="px-3.5 py-2.5 border-r border-slate-200">PIC &amp; Multi-Alamat</th>
+                  <th className="px-3.5 py-2.5 border-r border-slate-200">PIC, Fax &amp; Multi-Alamat</th>
                   <th className="px-3.5 py-2.5 text-right">Aksi</th>
                 </tr>
               </thead>
@@ -871,6 +544,13 @@ export const CustomersTab: React.FC = () => {
                           </td>
                           <td className="px-3.5 py-2.5 border-r border-slate-200">
                             <div className="font-medium text-slate-800">{c.contactPersonName || '-'}</div>
+                            {(c.contactPhone || c.fax) && (
+                              <div className="text-[11px] font-mono text-slate-500">
+                                {c.contactPhone ? `Tel: ${c.contactPhone}` : ''}
+                                {c.contactPhone && c.fax ? ' • ' : ''}
+                                {c.fax ? `Fax: ${c.fax}` : ''}
+                              </div>
+                            )}
                             <button
                               onClick={() => setExpandedId(isExpanded ? null : c.id)}
                               className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
@@ -1054,6 +734,426 @@ export const CustomersTab: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Official HRD-Style A4 Paper Form Modal for Customer Create / Edit (RM-SLS-201) */}
+      <PaperFormModal
+        open={formOpen}
+        toolbarTitle={
+          editingId
+            ? `EDIT MASTER CUSTOMER — ${draft.customerCode || draft.name} (RM-SLS-201)`
+            : 'FORMULIR REGISTRASI CUSTOMER BARU / LAMA (RM-SLS-201)'
+        }
+        onClose={() => {
+          setFormOpen(false);
+          setEditingId(null);
+        }}
+        maxWidthClass="max-w-[920px]"
+      >
+        <form onSubmit={handleSaveCustomer} className="space-y-3">
+          <PaperFormHeader
+            title="FORMULIR REGISTRASI DATA PELANGGAN (CUSTOMER)"
+            subtitle="MODUL 2.1.1 — MASTER DATABASE, PAJAK & PAYMENT TERM"
+          />
+
+          {/* A. Identitas Perusahaan */}
+          <div className="border border-black text-xs">
+            <div className="px-2.5 py-1 bg-slate-100 border-b border-black font-extrabold uppercase tracking-wide">
+              A. Identitas Perusahaan &amp; Klasifikasi Pelanggan
+            </div>
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                KODE CUSTOMER
+              </div>
+              <div className="col-span-9 sm:col-span-4 border-r border-black p-1">
+                <input
+                  type="text"
+                  value={draft.customerCode || ''}
+                  onChange={(e) => setDraft({ ...draft, customerCode: e.target.value })}
+                  placeholder="(Otomatis jika kosong)"
+                  className="w-full px-1.5 py-1 text-xs font-mono border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                STATUS *
+              </div>
+              <div className="col-span-9 sm:col-span-4 px-2 py-1.5 flex items-center gap-4">
+                {(['NEW', 'OLD'] as const).map((st) => (
+                  <label key={st} className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={draft.status === st}
+                      onChange={() => setDraft({ ...draft, status: st })}
+                      className="w-3.5 h-3.5 accent-black"
+                    />
+                    <span>{st === 'NEW' ? 'Customer Baru (NEW)' : 'Customer Lama (OLD)'}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                NAMA PERUSAHAAN *
+              </div>
+              <div className="col-span-9 sm:col-span-10 p-1">
+                <input
+                  type="text"
+                  required
+                  value={draft.name}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value, companyName: e.target.value })}
+                  placeholder="PT Contoh Industri Indonesia"
+                  className="w-full px-1.5 py-1 text-xs font-bold border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                BIDANG USAHA
+              </div>
+              <div className="col-span-9 sm:col-span-4 border-r border-black p-1">
+                <input
+                  type="text"
+                  value={draft.businessType || ''}
+                  onChange={(e) => setDraft({ ...draft, businessType: e.target.value })}
+                  placeholder="Automotive / Electronics / Packaging"
+                  className="w-full px-1.5 py-1 text-xs border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                SALES PERSON
+              </div>
+              <div className="col-span-9 sm:col-span-4 p-1">
+                <select
+                  value={draft.salesPersonId || ''}
+                  onChange={(e) => setDraft({ ...draft, salesPersonId: e.target.value })}
+                  className="w-full px-1.5 py-1 text-xs border border-slate-300 bg-white focus:outline-none focus:border-black"
+                >
+                  <option value="">-- Pilih Sales Person --</option>
+                  {salesEmployees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.fullName} {emp.nik ? `(${emp.nik})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* B. Perpajakan & Termin */}
+          <div className="border border-black text-xs">
+            <div className="px-2.5 py-1 bg-slate-100 border-b border-black font-extrabold uppercase tracking-wide">
+              B. Parameter Perpajakan (NPWP / NIK / PKP) &amp; Termin Pembayaran
+            </div>
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                STATUS PKP
+              </div>
+              <div className="col-span-9 sm:col-span-4 border-r border-black px-2 py-1.5 flex items-center gap-4">
+                {(['PKP', 'NON_PKP'] as const).map((pkp) => (
+                  <label key={pkp} className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={draft.pkpStatus === pkp}
+                      onChange={() => setDraft({ ...draft, pkpStatus: pkp })}
+                      className="w-3.5 h-3.5 accent-black"
+                    />
+                    <span>{pkp === 'PKP' ? 'PKP' : 'NON-PKP'}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                KODE PAJAK
+              </div>
+              <div className="col-span-9 sm:col-span-4 p-1">
+                <select
+                  value={draft.taxTransactionCode || '010'}
+                  onChange={(e) => setDraft({ ...draft, taxTransactionCode: e.target.value })}
+                  className="w-full px-1.5 py-1 text-xs border border-slate-300 bg-white focus:outline-none focus:border-black"
+                >
+                  {TAX_CODES.map((tc) => (
+                    <option key={tc.code} value={tc.code}>{tc.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                NPWP
+              </div>
+              <div className="col-span-9 sm:col-span-4 border-r border-black p-1">
+                <input
+                  type="text"
+                  value={draft.npwp || ''}
+                  onChange={(e) => setDraft({ ...draft, npwp: e.target.value })}
+                  placeholder="01.234.567.8-901.000"
+                  className="w-full px-1.5 py-1 text-xs font-mono border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                NIK
+              </div>
+              <div className="col-span-9 sm:col-span-4 p-1">
+                <input
+                  type="text"
+                  value={draft.nik || ''}
+                  onChange={(e) => setDraft({ ...draft, nik: e.target.value })}
+                  placeholder="3275xxxxxxxxxxxx"
+                  className="w-full px-1.5 py-1 text-xs font-mono border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                NAMA NPWP
+              </div>
+              <div className="col-span-9 sm:col-span-4 border-r border-black p-1">
+                <input
+                  type="text"
+                  value={draft.namaNpwp || ''}
+                  onChange={(e) => setDraft({ ...draft, namaNpwp: e.target.value })}
+                  className="w-full px-1.5 py-1 text-xs border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                ALAMAT PAJAK
+              </div>
+              <div className="col-span-9 sm:col-span-4 p-1">
+                <input
+                  type="text"
+                  value={draft.alamatPajakLengkap || ''}
+                  onChange={(e) => setDraft({ ...draft, alamatPajakLengkap: e.target.value })}
+                  className="w-full px-1.5 py-1 text-xs border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                PAYMENT TERM
+              </div>
+              <div className="col-span-9 sm:col-span-4 border-r border-black p-1">
+                <select
+                  value={draft.paymentTerm || 'NET 30'}
+                  onChange={(e) => {
+                    const pt = e.target.value;
+                    const m = pt.match(/\d+/);
+                    setDraft({ ...draft, paymentTerm: pt, paymentTermsDays: m ? Number(m[0]) : 0 });
+                  }}
+                  className="w-full px-1.5 py-1 text-xs font-bold border border-slate-300 bg-white focus:outline-none focus:border-black"
+                >
+                  {PAYMENT_TERMS.map((pt) => (
+                    <option key={pt} value={pt}>{pt}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                CREDIT LIMIT
+              </div>
+              <div className="col-span-9 sm:col-span-4 p-1">
+                <input
+                  type="number"
+                  min={0}
+                  value={draft.creditLimit || 0}
+                  onChange={(e) => setDraft({ ...draft, creditLimit: Number(e.target.value) || 0 })}
+                  className="w-full px-1.5 py-1 text-xs font-mono text-right border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* C. Kontak, Fax, Zonasi & Alamat */}
+          <div className="border border-black text-xs">
+            <div className="px-2.5 py-1 bg-slate-100 border-b border-black font-extrabold uppercase tracking-wide">
+              C. Kontak PIC, Fax, Zonasi Wilayah &amp; Alamat Kantor Utama
+            </div>
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                NAMA PIC
+              </div>
+              <div className="col-span-9 sm:col-span-4 border-r border-black p-1">
+                <input
+                  type="text"
+                  value={draft.contactPersonName || ''}
+                  onChange={(e) => setDraft({ ...draft, contactPersonName: e.target.value })}
+                  className="w-full px-1.5 py-1 text-xs border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                TELEPON PIC
+              </div>
+              <div className="col-span-9 sm:col-span-4 p-1">
+                <input
+                  type="text"
+                  value={draft.contactPhone || ''}
+                  onChange={(e) => setDraft({ ...draft, contactPhone: e.target.value })}
+                  className="w-full px-1.5 py-1 text-xs font-mono border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                FAX
+              </div>
+              <div className="col-span-9 sm:col-span-4 border-r border-black p-1">
+                <input
+                  type="text"
+                  value={draft.fax || ''}
+                  onChange={(e) => setDraft({ ...draft, fax: e.target.value })}
+                  placeholder="(021) xxxxxxxx"
+                  className="w-full px-1.5 py-1 text-xs font-mono border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                EMAIL PIC
+              </div>
+              <div className="col-span-9 sm:col-span-4 p-1">
+                <input
+                  type="email"
+                  value={draft.contactEmail || ''}
+                  onChange={(e) => setDraft({ ...draft, contactEmail: e.target.value })}
+                  className="w-full px-1.5 py-1 text-xs border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                ZONASI WILAYAH
+              </div>
+              <div className="col-span-9 sm:col-span-4 border-r border-black p-1">
+                <input
+                  type="text"
+                  value={draft.zoning || ''}
+                  onChange={(e) => setDraft({ ...draft, zoning: e.target.value })}
+                  placeholder="JABODETABEK / KARAWANG / JAWA TIMUR"
+                  className="w-full px-1.5 py-1 text-xs font-bold border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                KOTA / PROVINSI
+              </div>
+              <div className="col-span-9 sm:col-span-4 p-1 flex gap-1">
+                <input
+                  type="text"
+                  placeholder="Kota"
+                  value={draft.city || ''}
+                  onChange={(e) => setDraft({ ...draft, city: e.target.value })}
+                  className="w-1/2 px-1.5 py-1 text-xs border border-slate-300 focus:outline-none focus:border-black"
+                />
+                <input
+                  type="text"
+                  placeholder="Provinsi"
+                  value={draft.province || ''}
+                  onChange={(e) => setDraft({ ...draft, province: e.target.value })}
+                  className="w-1/2 px-1.5 py-1 text-xs border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                KOORDINAT GPS
+              </div>
+              <div className="col-span-9 sm:col-span-4 border-r border-black p-1 flex gap-1">
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="Lat (-6.2088)"
+                  value={draft.latitude ?? ''}
+                  onChange={(e) => setDraft({ ...draft, latitude: e.target.value === '' ? undefined : Number(e.target.value) })}
+                  className="w-1/2 px-1.5 py-1 text-xs font-mono border border-slate-300 focus:outline-none focus:border-black"
+                />
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="Lng (106.8456)"
+                  value={draft.longitude ?? ''}
+                  onChange={(e) => setDraft({ ...draft, longitude: e.target.value === '' ? undefined : Number(e.target.value) })}
+                  className="w-1/2 px-1.5 py-1 text-xs font-mono border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                WEBSITE
+              </div>
+              <div className="col-span-9 sm:col-span-4 p-1">
+                <input
+                  type="text"
+                  value={draft.website || ''}
+                  onChange={(e) => setDraft({ ...draft, website: e.target.value })}
+                  placeholder="https://..."
+                  className="w-full px-1.5 py-1 text-xs border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12">
+              <div className="col-span-3 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">
+                ALAMAT UTAMA
+              </div>
+              <div className="col-span-9 sm:col-span-10 p-1">
+                <textarea
+                  rows={2}
+                  value={draft.address || ''}
+                  onChange={(e) => setDraft({ ...draft, address: e.target.value })}
+                  placeholder="Alamat lengkap kantor / pabrik customer..."
+                  className="w-full px-1.5 py-1 text-xs border border-slate-300 focus:outline-none focus:border-black"
+                />
+              </div>
+            </div>
+          </div>
+
+          {editingCustomer && (
+            <div className="border border-slate-400 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
+              <strong>Multi-Alamat Terdaftar:</strong> {editingCustomer.addresses.length} lokasi (dapat dikelola langsung dengan klik panah baris customer di tabel daftar).
+            </div>
+          )}
+
+          {/* Signature Footer */}
+          <div className="grid grid-cols-3 border border-black divide-x divide-black text-center text-xs">
+            <div>
+              <div className="py-1 border-b border-black font-bold bg-slate-50">DIINPUT OLEH (SALES)</div>
+              <div className="h-12 flex flex-col items-center justify-center">
+                <span className="font-bold text-[11px]">{authUser?.name || authUser?.username || 'Sales'}</span>
+              </div>
+            </div>
+            <div>
+              <div className="py-1 border-b border-black font-bold bg-slate-50">MANAGER MARKETING</div>
+              <div className="h-12 flex items-center justify-center text-[11px] text-slate-500">Verifikasi Data</div>
+            </div>
+            <div>
+              <div className="py-1 border-b border-black font-bold bg-slate-50">FINANCE / TAX</div>
+              <div className="h-12 flex items-center justify-center text-[11px] text-slate-500">Validasi NPWP &amp; Kredit</div>
+            </div>
+          </div>
+
+          <PaperFormFooter formCode="RM-SLS-201" />
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={() => {
+                setFormOpen(false);
+                setEditingId(null);
+              }}
+              className="px-4 py-1.5 rounded-lg border border-slate-400 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saveCustomerMut.isPending}
+              className="px-5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              {saveCustomerMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              <span>{editingId ? 'Simpan Perubahan' : 'Simpan Customer'}</span>
+            </button>
+          </div>
+        </form>
+      </PaperFormModal>
 
       <ConfirmActionModal
         isOpen={Boolean(deleteTarget)}

@@ -7,6 +7,7 @@ interface PaperFormModalProps {
   toolbarTitle: string;
   onClose: () => void;
   onPrint?: () => void;
+  maxWidthClass?: string;
   children: React.ReactNode;
 }
 
@@ -15,13 +16,14 @@ export const PaperFormModal: React.FC<PaperFormModalProps> = ({
   toolbarTitle,
   onClose,
   onPrint,
+  maxWidthClass = 'max-w-[860px]',
   children,
 }) => {
   if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/65 flex items-start justify-center p-2 sm:p-5 overflow-y-auto">
-      <div className="w-full max-w-[860px] bg-slate-200 rounded-xl shadow-2xl overflow-hidden my-2 sm:my-4">
+      <div className={`w-full ${maxWidthClass} bg-slate-200 rounded-xl shadow-2xl overflow-hidden my-2 sm:my-4`}>
         {/* Top Action Bar */}
         <div className="flex items-center justify-between px-4 py-2.5 bg-slate-800 text-white sticky top-0 z-20">
           <span className="text-xs sm:text-sm font-bold tracking-wide">{toolbarTitle}</span>

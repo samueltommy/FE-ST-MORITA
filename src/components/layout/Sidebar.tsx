@@ -29,6 +29,7 @@ import {
   Send,
   Trash2,
   FileCheck2,
+  Mail,
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { useRBAC } from '../../hooks/useRBAC';
@@ -55,12 +56,13 @@ interface ModuleChildItem {
  */
 const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
   sales: [
+    { id: 'inbox', label: 'Kotak Surat (Inbox)', icon: Mail, endpoint: '/sales/inbox' },
     { id: 'customers', label: 'Master Customer', icon: Users, endpoint: '/sales/customers' },
     { id: 'quotations', label: 'Quotation & Approval', icon: FileSpreadsheet, endpoint: '/sales/quotations' },
     { id: 'customer_pos', label: 'PO Customer & IO', icon: FileCheck2, endpoint: '/sales/customer-pos' },
     { id: 'e_catalog', label: 'E-Katalog Digital', icon: BookOpen, endpoint: '/sales/e-catalog' },
     { id: 'market_analysis', label: 'Analisa Market', icon: Calculator, endpoint: '/sales/market-analysis' },
-    { id: 'daily_activities', label: 'SDA & Sampel (Win/Lose)', icon: Navigation, endpoint: '/sales/daily-activities' },
+    { id: 'daily_activities', label: 'SDA, Sample & PDS', icon: Navigation, endpoint: '/sales/daily-activities' },
     { id: 'commissions', label: 'Komisi Sales (Auto-Sync)', icon: Award, endpoint: '/sales/commissions' },
     { id: 'entertainments', label: 'Entertain Sales', icon: FileText, endpoint: '/sales/entertainments' },
     { id: 'forecasts', label: 'Forecasting Customer', icon: Calendar, endpoint: '/sales/forecasts' },

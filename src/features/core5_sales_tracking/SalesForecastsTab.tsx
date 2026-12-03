@@ -26,13 +26,12 @@ import {
 } from '../../services/salesService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { PaperFormModal, PaperFormHeader, PaperFormFooter } from '../core1_hrd/PaperFormSheet';
 import { useRBAC } from '../../hooks/useRBAC';
 import {
-  EXCEL_CELL,
   ExcelColumn,
   ExcelSpreadsheetTable,
   ExcelViewToggle,
-  ExcelWorksheetShell,
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
@@ -73,6 +72,7 @@ export const SalesForecastsTab: React.FC = () => {
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingNumber, setEditingNumber] = useState<string>('');
+  const [editingRecord, setEditingRecord] = useState<SalesForecastRecord | null>(null);
   const [draft, setDraft] = useState<SalesForecastPayload>(emptyDraft);
   const [deleteTarget, setDeleteTarget] = useState<SalesForecastRecord | null>(null);
 
@@ -111,7 +111,18 @@ export const SalesForecastsTab: React.FC = () => {
     queryFn: listSalesDropdownEmployeesApi,
   });
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['salesForecasts'] });
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['salesForecasts'] });
+    queryClient.invalidateQueries({ queryKey: ['salesInbox'] });
+    queryClient.invalidateQueries({ queryKey: ['salesDashboardSummary'] });
+  };
+
+  const closeForm = () => {
+    setFormOpen(false);
+    setEditingId(null);
+    setEditingNumber('');
+    setEditingRecord(null);
+  };
 
   const saveMut = useMutation({
     mutationFn: async () => {
@@ -131,9 +142,7 @@ export const SalesForecastsTab: React.FC = () => {
     onSuccess: () => {
       toast.success(editingId ? 'Forecasting customer diperbarui' : 'Forecasting customer berhasil dibuat (6.5.1)');
       invalidate();
-      setFormOpen(false);
-      setEditingId(null);
-      setEditingNumber('');
+      closeForm();
       setDraft(emptyDraft());
     },
     onError: (err) => toast.error(extractSalesErrorMessage(err, 'Gagal menyimpan forecasting')),
@@ -166,6 +175,7 @@ export const SalesForecastsTab: React.FC = () => {
   const openEditForm = (f: SalesForecastRecord) => {
     setEditingId(f.id);
     setEditingNumber(f.forecastNumber);
+    setEditingRecord(f);
     setDraft({
       customerId: f.customerId,
       salesPersonId: f.salesPersonId,
@@ -391,285 +401,6 @@ export const SalesForecastsTab: React.FC = () => {
     (Number(draft.forecastAmount) || 0) * ((Number(draft.probabilityPercent) || 0) / 100)
   );
 
-  if (formOpen) {
-    return (
-      <form
-        id="sales-forecast-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!draft.customerId) {
-            toast.error('Customer wajib dipilih');
-            return;
-          }
-          saveMut.mutate();
-        }}
-      >
-        <ExcelWorksheetShell
-          onBack={() => {
-            setFormOpen(false);
-            setEditingId(null);
-            setEditingNumber('');
-          }}
-          backLabel="Kembali ke Daftar Forecasting"
-          docTitle={editingId ? editingNumber || 'Edit Forecasting' : 'Forecasting Customer Baru'}
-          badge={
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-              {editingId ? 'MODE EDIT' : '6.5.1 INPUT BARU'}
-            </span>
-          }
-          formCode="FORM SALES 6.5.1 — CUSTOMER FORECASTING"
-          sheetTitle={editingId ? 'Edit Forecasting Customer' : 'Input Forecasting Customer Baru (6.5.1)'}
-          modeHint="Worksheet Input Standar Excel"
-          actions={
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setFormOpen(false);
-                  setEditingId(null);
-                  setEditingNumber('');
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-                <span>Batal</span>
-              </button>
-              <button
-                type="submit"
-                disabled={saveMut.isPending}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                {saveMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                <span>Simpan Forecasting</span>
-              </button>
-            </>
-          }
-        >
-          <div className="space-y-2">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              A. Identitas Customer, Produk &amp; Periode
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse table-fixed min-w-[680px]">
-                <tbody>
-                  <tr>
-                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Customer *</td>
-                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
-                      <select
-                        required
-                        disabled={Boolean(editingId)}
-                        value={draft.customerId}
-                        onChange={(e) => setDraft({ ...draft, customerId: e.target.value })}
-                        className={`${EXCEL_CELL.input} font-semibold disabled:bg-slate-100 disabled:text-slate-600`}
-                      >
-                        <option value="">-- Pilih Customer --</option>
-                        {customers.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Produk / Item (Opsional)</td>
-                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
-                      <select
-                        value={draft.itemId || ''}
-                        onChange={(e) => {
-                          const iid = e.target.value;
-                          const it = items.find((x) => x.id === iid);
-                          const nextPrice = it?.sellingPrice || draft.estimatedUnitPrice;
-                          setDraft({
-                            ...draft,
-                            itemId: iid,
-                            unit: it?.unit || draft.unit,
-                            estimatedUnitPrice: nextPrice,
-                            forecastAmount: (Number(draft.forecastQty) || 0) * nextPrice,
-                          });
-                        }}
-                        className={EXCEL_CELL.input}
-                      >
-                        <option value="">-- Umum / Multi Produk --</option>
-                        {items.map((it) => (
-                          <option key={it.id} value={it.id}>
-                            [{it.code}] {it.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Sales Person</td>
-                    <td className={EXCEL_CELL.value}>
-                      <select
-                        value={draft.salesPersonId || ''}
-                        onChange={(e) => setDraft({ ...draft, salesPersonId: e.target.value })}
-                        className={EXCEL_CELL.input}
-                      >
-                        <option value="">(Otomatis User Login)</option>
-                        {salesEmployees.map((emp) => (
-                          <option key={emp.id} value={emp.id}>
-                            {emp.fullName}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className={EXCEL_CELL.label}>Periode (Bulan / Tahun) *</td>
-                    <td className={EXCEL_CELL.value}>
-                      <div className="flex divide-x divide-slate-300">
-                        <select
-                          value={draft.periodMonth}
-                          onChange={(e) => setDraft({ ...draft, periodMonth: Number(e.target.value) })}
-                          className={`${EXCEL_CELL.input} flex-1`}
-                        >
-                          {MONTHS.map((m, i) => (
-                            <option key={m} value={i + 1}>
-                              {m}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          value={draft.periodYear}
-                          onChange={(e) =>
-                            setDraft({ ...draft, periodYear: Number(e.target.value) || now.getFullYear() })
-                          }
-                          className={`${EXCEL_CELL.input} w-28 font-mono`}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              B. Proyeksi Kuantitas, Nilai &amp; Probabilitas
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse table-fixed min-w-[680px]">
-                <tbody>
-                  <tr>
-                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Forecast Qty &amp; Satuan</td>
-                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
-                      <div className="flex divide-x divide-slate-300">
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          value={draft.forecastQty}
-                          onChange={(e) => {
-                            const q = Number(e.target.value) || 0;
-                            setDraft({
-                              ...draft,
-                              forecastQty: q,
-                              forecastAmount: q * (Number(draft.estimatedUnitPrice) || 0),
-                            });
-                          }}
-                          className={`${EXCEL_CELL.input} flex-1 font-mono`}
-                        />
-                        <input
-                          type="text"
-                          value={draft.unit}
-                          onChange={(e) => setDraft({ ...draft, unit: e.target.value })}
-                          placeholder="Satuan"
-                          className={`${EXCEL_CELL.input} w-24`}
-                        />
-                      </div>
-                    </td>
-                    <td className={`${EXCEL_CELL.label} w-[20%]`}>Est. Harga Satuan (IDR)</td>
-                    <td className={`${EXCEL_CELL.value} w-[30%]`}>
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.estimatedUnitPrice}
-                        onChange={(e) => {
-                          const p = Number(e.target.value) || 0;
-                          setDraft({
-                            ...draft,
-                            estimatedUnitPrice: p,
-                            forecastAmount: (Number(draft.forecastQty) || 0) * p,
-                          });
-                        }}
-                        className={`${EXCEL_CELL.input} font-mono`}
-                      />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Nilai Forecast (IDR)</td>
-                    <td className={EXCEL_CELL.value}>
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.forecastAmount || 0}
-                        onChange={(e) => setDraft({ ...draft, forecastAmount: Number(e.target.value) || 0 })}
-                        className={`${EXCEL_CELL.input} font-mono font-bold`}
-                      />
-                    </td>
-                    <td className={EXCEL_CELL.label}>Probabilitas (%) &amp; Weighted</td>
-                    <td className={EXCEL_CELL.value}>
-                      <div className="flex items-center divide-x divide-slate-300">
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={draft.probabilityPercent}
-                          onChange={(e) => setDraft({ ...draft, probabilityPercent: Number(e.target.value) || 0 })}
-                          className={`${EXCEL_CELL.input} w-24 font-mono`}
-                          title="Probabilitas %"
-                        />
-                        <div className={`${EXCEL_CELL.readValue} flex-1 bg-blue-50/50 font-mono font-bold text-blue-700`}>
-                          W: {formatIDR(liveWeightedPreview)}
-                        </div>
-                      </div>
-                    </td>
-                  </tr>
-                  {editingId && (
-                    <tr>
-                      <td className={EXCEL_CELL.label}>Actual Qty</td>
-                      <td className={EXCEL_CELL.value}>
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.actualQty || 0}
-                          onChange={(e) => setDraft({ ...draft, actualQty: Number(e.target.value) || 0 })}
-                          className={`${EXCEL_CELL.input} font-mono`}
-                        />
-                      </td>
-                      <td className={EXCEL_CELL.label}>Actual Amount (IDR)</td>
-                      <td className={EXCEL_CELL.value}>
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.actualAmount || 0}
-                          onChange={(e) => setDraft({ ...draft, actualAmount: Number(e.target.value) || 0 })}
-                          className={`${EXCEL_CELL.input} font-mono font-bold text-emerald-700`}
-                        />
-                      </td>
-                    </tr>
-                  )}
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Catatan Forecasting</td>
-                    <td className={EXCEL_CELL.value} colSpan={3}>
-                      <input
-                        type="text"
-                        value={draft.notes || ''}
-                        onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                        placeholder="Catatan tambahan, jadwal kebutuhan customer, dsb."
-                        className={EXCEL_CELL.input}
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </ExcelWorksheetShell>
-      </form>
-    );
-  }
-
   return (
     <div className="space-y-4">
       {/* KPI Strip */}
@@ -762,6 +493,7 @@ export const SalesForecastsTab: React.FC = () => {
               onClick={() => {
                 setEditingId(null);
                 setEditingNumber('');
+                setEditingRecord(null);
                 setDraft(emptyDraft());
                 setFormOpen(true);
               }}
@@ -936,6 +668,308 @@ export const SalesForecastsTab: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* HRD PaperFormModal: Form Forecasting Customer (6.5.1) */}
+      <PaperFormModal
+        open={formOpen}
+        onClose={closeForm}
+        toolbarTitle={
+          editingId
+            ? `Edit Forecasting Customer — ${editingNumber || 'EDIT'}`
+            : 'Formulir Forecasting Customer Baru (6.5.1)'
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!draft.customerId) {
+              toast.error('Customer wajib dipilih');
+              return;
+            }
+            saveMut.mutate();
+          }}
+          className="space-y-4"
+        >
+          <PaperFormHeader
+            title="FORMULIR FORECASTING CUSTOMER"
+            subtitle={`MODUL 6.5.1 — ${editingId ? editingNumber || 'EDIT' : 'PROYEKSI PENJUALAN'}`}
+          />
+
+          {/* Bagian A */}
+          <div className="border border-black text-xs">
+            <div className="bg-slate-100 border-b border-black px-3 py-1.5 font-extrabold uppercase tracking-wider text-slate-900">
+              A. Identitas Customer, Produk &amp; Periode
+            </div>
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Customer *
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <select
+                  required
+                  disabled={Boolean(editingId)}
+                  value={draft.customerId}
+                  onChange={(e) => setDraft({ ...draft, customerId: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white font-semibold disabled:bg-slate-100 disabled:text-slate-600"
+                >
+                  <option value="">-- Pilih Customer --</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Produk / Item (Opsional)
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <select
+                  value={draft.itemId || ''}
+                  onChange={(e) => {
+                    const iid = e.target.value;
+                    const it = items.find((x) => x.id === iid);
+                    const nextPrice = it?.sellingPrice || draft.estimatedUnitPrice;
+                    setDraft({
+                      ...draft,
+                      itemId: iid,
+                      unit: it?.unit || draft.unit,
+                      estimatedUnitPrice: nextPrice,
+                      forecastAmount: (Number(draft.forecastQty) || 0) * nextPrice,
+                    });
+                  }}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white"
+                >
+                  <option value="">-- Umum / Multi Produk --</option>
+                  {items.map((it) => (
+                    <option key={it.id} value={it.id}>
+                      [{it.code}] {it.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Sales Person
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <select
+                  value={draft.salesPersonId || ''}
+                  onChange={(e) => setDraft({ ...draft, salesPersonId: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white"
+                >
+                  <option value="">(Otomatis User Login)</option>
+                  {salesEmployees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.fullName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Periode (Bulan / Tahun) *
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 flex gap-1.5">
+                <select
+                  value={draft.periodMonth}
+                  onChange={(e) => setDraft({ ...draft, periodMonth: Number(e.target.value) })}
+                  className="flex-1 px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white"
+                >
+                  {MONTHS.map((m, i) => (
+                    <option key={m} value={i + 1}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  value={draft.periodYear}
+                  onChange={(e) =>
+                    setDraft({ ...draft, periodYear: Number(e.target.value) || now.getFullYear() })
+                  }
+                  className="w-20 px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Bagian B */}
+          <div className="border border-black text-xs">
+            <div className="bg-slate-100 border-b border-black px-3 py-1.5 font-extrabold uppercase tracking-wider text-slate-900">
+              B. Proyeksi Kuantitas, Nilai &amp; Probabilitas
+            </div>
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Forecast Qty &amp; Satuan
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black flex gap-1.5">
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={draft.forecastQty}
+                  onChange={(e) => {
+                    const q = Number(e.target.value) || 0;
+                    setDraft({
+                      ...draft,
+                      forecastQty: q,
+                      forecastAmount: q * (Number(draft.estimatedUnitPrice) || 0),
+                    });
+                  }}
+                  className="flex-1 px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono"
+                />
+                <input
+                  type="text"
+                  value={draft.unit}
+                  onChange={(e) => setDraft({ ...draft, unit: e.target.value })}
+                  placeholder="Unit"
+                  className="w-20 px-2 py-1 border border-slate-300 focus:border-black outline-none"
+                />
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Est. Harga Satuan (IDR)
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <input
+                  type="number"
+                  min={0}
+                  value={draft.estimatedUnitPrice}
+                  onChange={(e) => {
+                    const p = Number(e.target.value) || 0;
+                    setDraft({
+                      ...draft,
+                      estimatedUnitPrice: p,
+                      forecastAmount: (Number(draft.forecastQty) || 0) * p,
+                    });
+                  }}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono text-right"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Nilai Forecast (IDR)
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <input
+                  type="number"
+                  min={0}
+                  value={draft.forecastAmount || 0}
+                  onChange={(e) => setDraft({ ...draft, forecastAmount: Number(e.target.value) || 0 })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono text-right font-bold"
+                />
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Probabilitas (%) &amp; Weighted
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={draft.probabilityPercent}
+                  onChange={(e) => setDraft({ ...draft, probabilityPercent: Number(e.target.value) || 0 })}
+                  className="w-16 px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono text-right"
+                  title="Probabilitas %"
+                />
+                <div className="flex-1 px-2 py-1 bg-blue-50 border border-blue-200 font-mono font-bold text-blue-700 text-right truncate">
+                  {formatIDR(liveWeightedPreview)}
+                </div>
+              </div>
+            </div>
+
+            {editingId && (
+              <div className="grid grid-cols-12 border-b border-black">
+                <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                  Actual Qty
+                </div>
+                <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                  <input
+                    type="number"
+                    min={0}
+                    value={draft.actualQty || 0}
+                    onChange={(e) => setDraft({ ...draft, actualQty: Number(e.target.value) || 0 })}
+                    className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono text-right"
+                  />
+                </div>
+                <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                  Actual Amount (IDR)
+                </div>
+                <div className="col-span-12 sm:col-span-3 p-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    value={draft.actualAmount || 0}
+                    onChange={(e) => setDraft({ ...draft, actualAmount: Number(e.target.value) || 0 })}
+                    className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono text-right font-bold text-emerald-700"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-12">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Catatan Forecasting
+              </div>
+              <div className="col-span-12 sm:col-span-9 p-1.5">
+                <textarea
+                  rows={2}
+                  value={draft.notes || ''}
+                  onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                  placeholder="Catatan tambahan, jadwal kebutuhan customer, dsb."
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Signature Block */}
+          <div className="grid grid-cols-2 border border-black divide-x divide-black text-center text-xs">
+            <div className="p-2.5 flex flex-col justify-between min-h-[92px]">
+              <div className="font-bold uppercase text-[11px]">Disusun Oleh (Sales)</div>
+              <div className="pt-4 border-t border-dotted border-slate-400 mt-6 font-semibold text-slate-800">
+                {editingRecord?.salesPersonName || '( Sales Person )'}
+              </div>
+            </div>
+            <div className="p-2.5 flex flex-col justify-between min-h-[92px]">
+              <div className="font-bold uppercase text-[11px]">Disetujui Oleh (Manager Marketing — 6.5.2)</div>
+              <div className="my-1.5">
+                {editingRecord && (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${statusTone(editingRecord.status)}`}>
+                    {editingRecord.status}
+                  </span>
+                )}
+              </div>
+              <div className="pt-2 border-t border-dotted border-slate-400 font-semibold text-slate-700">
+                {editingRecord?.approvedBy || 'Manager Marketing'}
+              </div>
+            </div>
+          </div>
+
+          <PaperFormFooter formCode="RM-SLS-605" />
+
+          <div className="flex justify-end gap-2 pt-2 print:hidden">
+            <button
+              type="button"
+              onClick={closeForm}
+              className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saveMut.isPending}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {saveMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              <span>Simpan Forecasting</span>
+            </button>
+          </div>
+        </form>
+      </PaperFormModal>
 
       {/* Approval Modal (6.5.2) */}
       {approvalTarget && (

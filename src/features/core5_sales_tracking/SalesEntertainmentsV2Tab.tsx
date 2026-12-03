@@ -7,7 +7,7 @@ import {
   Pencil,
   Trash2,
   Save,
-  X,
+  Eye,
   Loader2,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -29,13 +29,12 @@ import {
 } from '../../services/salesService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { PaperFormModal, PaperFormHeader, PaperFormFooter } from '../core1_hrd/PaperFormSheet';
 import { useRBAC } from '../../hooks/useRBAC';
 import {
-  EXCEL_CELL,
   ExcelColumn,
   ExcelSpreadsheetTable,
   ExcelViewToggle,
-  ExcelWorksheetShell,
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
@@ -68,6 +67,8 @@ export const SalesEntertainmentsV2Tab: React.FC = () => {
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingDocNo, setEditingDocNo] = useState<string>('AUTO-ENT');
+  const [editingRecord, setEditingRecord] = useState<SalesEntertainmentRecordV2 | null>(null);
+  const [viewOnly, setViewOnly] = useState(false);
   const [draft, setDraft] = useState<SalesEntertainmentPayloadV2>(emptyDraft);
   const [uploading, setUploading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SalesEntertainmentRecordV2 | null>(null);
@@ -88,6 +89,16 @@ export const SalesEntertainmentsV2Tab: React.FC = () => {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['salesEntertainmentsV2'] });
     queryClient.invalidateQueries({ queryKey: ['financeEntertainments'] });
+    queryClient.invalidateQueries({ queryKey: ['salesInbox'] });
+    queryClient.invalidateQueries({ queryKey: ['salesDashboardSummary'] });
+  };
+
+  const closeForm = () => {
+    setFormOpen(false);
+    setEditingId(null);
+    setEditingDocNo('AUTO-ENT');
+    setEditingRecord(null);
+    setViewOnly(false);
   };
 
   const saveMut = useMutation({
@@ -104,8 +115,7 @@ export const SalesEntertainmentsV2Tab: React.FC = () => {
     onSuccess: () => {
       toast.success(editingId ? 'Pengajuan entertain diperbarui' : 'Pengajuan entertain berhasil dikirim');
       invalidate();
-      setFormOpen(false);
-      setEditingId(null);
+      closeForm();
       setDraft(emptyDraft());
     },
     onError: (err) => toast.error(extractSalesErrorMessage(err, 'Gagal menyimpan pengajuan entertain')),
@@ -156,9 +166,11 @@ export const SalesEntertainmentsV2Tab: React.FC = () => {
     }
   };
 
-  const openEdit = (row: SalesEntertainmentRecordV2) => {
+  const openEdit = (row: SalesEntertainmentRecordV2, readOnly = false) => {
     setEditingId(row.id);
     setEditingDocNo(row.documentNumber);
+    setEditingRecord(row);
+    setViewOnly(readOnly);
     setDraft({
       customerId: row.customerId || '',
       customerName: row.customerName,
@@ -230,107 +242,14 @@ export const SalesEntertainmentsV2Tab: React.FC = () => {
       getValue: () => '',
       render: (row) => (
         <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          <button onClick={() => openEdit(row, true)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer" title="Lihat Formulir"><Eye className="w-3.5 h-3.5" /></button>
           <button onClick={() => printSalesEntertainmentV2Api(row.id).catch((e) => toast.error(extractSalesErrorMessage(e)))} className="p-1.5 rounded-lg border border-slate-200 hover:bg-emerald-50 text-emerald-700 cursor-pointer" title="Cetak"><Printer className="w-3.5 h-3.5" /></button>
-          {canCreateEdit && row.status === 'PENDING' && <button onClick={() => openEdit(row)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"><Pencil className="w-3.5 h-3.5" /></button>}
-          {(canCreateEdit || canApproveFinance) && <button onClick={() => setDeleteTarget(row)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>}
+          {canCreateEdit && row.status === 'PENDING' && <button onClick={() => openEdit(row, false)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer" title="Edit"><Pencil className="w-3.5 h-3.5" /></button>}
+          {(canCreateEdit || canApproveFinance) && <button onClick={() => setDeleteTarget(row)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer" title="Hapus"><Trash2 className="w-3.5 h-3.5" /></button>}
         </div>
       ),
     },
   ];
-
-  // Full-page Excel Worksheet Form
-  if (formOpen) {
-    return (
-      <ExcelWorksheetShell
-        onBack={() => { setFormOpen(false); setEditingId(null); }}
-        docTitle={editingId ? editingDocNo : 'AUTO-ENT'}
-        badge={<span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-bold">{editingId ? 'EDIT ENTERTAIN' : 'BARU'}</span>}
-        formCode="FORM PENGAJUAN ENTERTAIN SALES (6.4)"
-        sheetTitle={editingId ? `Edit Entertain Sales — ${editingDocNo}` : 'Form Pengajuan Entertain Sales Baru'}
-        modeHint="Worksheet Pengajuan Entertain"
-        actions={
-          <>
-            <button type="button" onClick={() => { setFormOpen(false); setEditingId(null); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-bold cursor-pointer">
-              <X className="w-4 h-4" /> Batal
-            </button>
-            <button
-              type="button"
-              disabled={saveMut.isPending}
-              onClick={() => {
-                if (!draft.customerName.trim() || !draft.location.trim() || !draft.purpose.trim()) {
-                  return toast.error('Customer, Lokasi, dan Tujuan wajib diisi');
-                }
-                saveMut.mutate();
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer"
-            >
-              {saveMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>Simpan Pengajuan</span>
-            </button>
-          </>
-        }
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse">
-            <tbody>
-              <tr>
-                <td className={`${EXCEL_CELL.label} w-48`}>Customer (Master)</td>
-                <td className={EXCEL_CELL.value}>
-                  <select
-                    value={draft.customerId || ''}
-                    onChange={(e) => {
-                      const cid = e.target.value;
-                      const c = customers.find((x) => x.id === cid);
-                      setDraft({ ...draft, customerId: cid, customerName: c?.name || draft.customerName });
-                    }}
-                    className={EXCEL_CELL.input}
-                  >
-                    <option value="">-- Input Manual --</option>
-                    {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                </td>
-                <td className={`${EXCEL_CELL.label} w-48`}>Nama Customer *</td>
-                <td className={EXCEL_CELL.value}><input type="text" value={draft.customerName} onChange={(e) => setDraft({ ...draft, customerName: e.target.value })} className={`${EXCEL_CELL.input} font-bold`} /></td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Tanggal Entertain *</td>
-                <td className={EXCEL_CELL.value}><input type="date" value={draft.entertainmentDate} onChange={(e) => setDraft({ ...draft, entertainmentDate: e.target.value })} className={EXCEL_CELL.input} /></td>
-                <td className={EXCEL_CELL.label}>Lokasi / Tempat *</td>
-                <td className={EXCEL_CELL.value}><input type="text" value={draft.location} onChange={(e) => setDraft({ ...draft, location: e.target.value })} placeholder="Restoran / Hotel / Golf..." className={EXCEL_CELL.input} /></td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Estimasi Biaya (IDR) *</td>
-                <td className={EXCEL_CELL.value}><input type="number" min={0} value={draft.estimatedAmount} onChange={(e) => setDraft({ ...draft, estimatedAmount: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right font-bold`} /></td>
-                <td className={EXCEL_CELL.label}>Realisasi / Actual (IDR)</td>
-                <td className={EXCEL_CELL.value}><input type="number" min={0} value={draft.actualAmount ?? ''} onChange={(e) => setDraft({ ...draft, actualAmount: e.target.value === '' ? undefined : Number(e.target.value) })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Peserta / Tamu</td>
-                <td className={EXCEL_CELL.value}><input type="text" value={draft.attendees || ''} onChange={(e) => setDraft({ ...draft, attendees: e.target.value })} placeholder="Bpk. A (Purchasing), Ibu B..." className={EXCEL_CELL.input} /></td>
-                <td className={EXCEL_CELL.label}>Lampiran Nota / Struk</td>
-                <td className="px-3 py-2 bg-white border border-slate-300">
-                  <div className="flex items-center gap-2">
-                    <label className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
-                      {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                      <span>{draft.attachmentUrl ? 'Ganti Nota' : 'Upload Nota'}</span>
-                      <input type="file" className="hidden" onChange={handleUploadReceipt} />
-                    </label>
-                    {draft.attachmentUrl && (
-                      <a href={resolveSalesFileUrl(draft.attachmentUrl) || '#'} target="_blank" rel="noreferrer" className="text-blue-600 text-xs font-bold underline">Lihat</a>
-                    )}
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Tujuan &amp; Agenda *</td>
-                <td className={EXCEL_CELL.value} colSpan={3}><textarea rows={3} value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value })} className={EXCEL_CELL.input} /></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </ExcelWorksheetShell>
-    );
-  }
 
   return (
     <div className="space-y-4">
@@ -351,7 +270,7 @@ export const SalesEntertainmentsV2Tab: React.FC = () => {
           />
           {canCreateEdit && (
             <button
-              onClick={() => { setEditingId(null); setEditingDocNo('AUTO-ENT'); setDraft(emptyDraft()); setFormOpen(true); }}
+              onClick={() => { setEditingId(null); setEditingDocNo('AUTO-ENT'); setEditingRecord(null); setViewOnly(false); setDraft(emptyDraft()); setFormOpen(true); }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Ajukan Entertain
@@ -442,9 +361,10 @@ export const SalesEntertainmentsV2Tab: React.FC = () => {
                       </td>
                       <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          <button onClick={() => openEdit(row, true)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer" title="Lihat Formulir"><Eye className="w-3.5 h-3.5" /></button>
                           <button onClick={() => printSalesEntertainmentV2Api(row.id).catch((e) => toast.error(extractSalesErrorMessage(e)))} className="p-1.5 rounded-lg border border-slate-200 hover:bg-emerald-50 text-emerald-700 cursor-pointer" title="Cetak"><Printer className="w-3.5 h-3.5" /></button>
-                          {canCreateEdit && row.status === 'PENDING' && <button onClick={() => openEdit(row)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"><Pencil className="w-3.5 h-3.5" /></button>}
-                          {(canCreateEdit || canApproveFinance) && <button onClick={() => setDeleteTarget(row)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>}
+                          {canCreateEdit && row.status === 'PENDING' && <button onClick={() => openEdit(row, false)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer" title="Edit"><Pencil className="w-3.5 h-3.5" /></button>}
+                          {(canCreateEdit || canApproveFinance) && <button onClick={() => setDeleteTarget(row)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer" title="Hapus"><Trash2 className="w-3.5 h-3.5" /></button>}
                         </div>
                       </td>
                     </tr>
@@ -462,6 +382,254 @@ export const SalesEntertainmentsV2Tab: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* HRD PaperFormModal: Form Pengajuan Entertain Sales (6.4) */}
+      <PaperFormModal
+        open={formOpen}
+        onClose={closeForm}
+        toolbarTitle={
+          viewOnly
+            ? `Preview Formulir Entertain — ${editingDocNo}`
+            : editingId
+            ? `Edit Pengajuan Entertain — ${editingDocNo}`
+            : 'Formulir Pengajuan Entertain Sales (6.4)'
+        }
+        onPrint={
+          editingId
+            ? () => {
+                printSalesEntertainmentV2Api(editingId).catch((e) => toast.error(extractSalesErrorMessage(e)));
+              }
+            : undefined
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (viewOnly) return;
+            if (!draft.customerName.trim() || !draft.location.trim() || !draft.purpose.trim()) {
+              toast.error('Customer, Lokasi, dan Tujuan wajib diisi');
+              return;
+            }
+            saveMut.mutate();
+          }}
+          className="space-y-4"
+        >
+          <PaperFormHeader
+            title="FORMULIR PENGAJUAN ENTERTAIN SALES"
+            subtitle={`MODUL 6.4 — ${editingId ? editingDocNo : 'PENGAJUAN BARU'}`}
+          />
+
+          <div className="border border-black text-xs">
+            <div className="bg-slate-100 border-b border-black px-3 py-1.5 font-extrabold uppercase tracking-wider text-slate-900">
+              A. Identitas Customer &amp; Pelaksanaan Entertain
+            </div>
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Customer (Master)
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <select
+                  disabled={viewOnly}
+                  value={draft.customerId || ''}
+                  onChange={(e) => {
+                    const cid = e.target.value;
+                    const c = customers.find((x) => x.id === cid);
+                    setDraft({ ...draft, customerId: cid, customerName: c?.name || draft.customerName });
+                  }}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none bg-white disabled:bg-slate-100"
+                >
+                  <option value="">-- Input Manual --</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Nama Customer *
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <input
+                  type="text"
+                  required
+                  disabled={viewOnly}
+                  value={draft.customerName}
+                  onChange={(e) => setDraft({ ...draft, customerName: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-bold disabled:bg-slate-100"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Tanggal Entertain *
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <input
+                  type="date"
+                  required
+                  disabled={viewOnly}
+                  value={draft.entertainmentDate}
+                  onChange={(e) => setDraft({ ...draft, entertainmentDate: e.target.value })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono disabled:bg-slate-100"
+                />
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Lokasi / Tempat *
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <input
+                  type="text"
+                  required
+                  disabled={viewOnly}
+                  value={draft.location}
+                  onChange={(e) => setDraft({ ...draft, location: e.target.value })}
+                  placeholder="Restoran / Hotel / Golf..."
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none disabled:bg-slate-100"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Estimasi Biaya (IDR) *
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <input
+                  type="number"
+                  min={0}
+                  disabled={viewOnly}
+                  value={draft.estimatedAmount}
+                  onChange={(e) => setDraft({ ...draft, estimatedAmount: Number(e.target.value) || 0 })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono text-right font-bold disabled:bg-slate-100"
+                />
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Realisasi / Actual (IDR)
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5">
+                <input
+                  type="number"
+                  min={0}
+                  disabled={viewOnly}
+                  value={draft.actualAmount ?? ''}
+                  onChange={(e) => setDraft({ ...draft, actualAmount: e.target.value === '' ? undefined : Number(e.target.value) })}
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none font-mono text-right disabled:bg-slate-100"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Peserta / Tamu
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 border-b sm:border-b-0 sm:border-r border-black">
+                <input
+                  type="text"
+                  disabled={viewOnly}
+                  value={draft.attendees || ''}
+                  onChange={(e) => setDraft({ ...draft, attendees: e.target.value })}
+                  placeholder="Bpk. A (Purchasing), Ibu B..."
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none disabled:bg-slate-100"
+                />
+              </div>
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Lampiran Nota / Struk
+              </div>
+              <div className="col-span-12 sm:col-span-3 p-1.5 flex items-center gap-2 flex-wrap">
+                {!viewOnly && (
+                  <label className="px-2.5 py-1 border border-black bg-slate-50 hover:bg-slate-100 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1.5">
+                    {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    <span>{draft.attachmentUrl ? 'Ganti Nota' : 'Upload Nota'}</span>
+                    <input type="file" className="hidden" onChange={handleUploadReceipt} />
+                  </label>
+                )}
+                {draft.attachmentUrl ? (
+                  <a href={resolveSalesFileUrl(draft.attachmentUrl) || '#'} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-700 text-[11px] font-bold underline">
+                    <ExternalLink className="w-3 h-3" /> Lihat Nota
+                  </a>
+                ) : (
+                  <span className="text-[11px] text-slate-400 italic">Belum ada lampiran</span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12">
+              <div className="col-span-12 sm:col-span-3 bg-slate-50 p-2 font-bold uppercase border-b sm:border-b-0 sm:border-r border-black">
+                Tujuan &amp; Agenda *
+              </div>
+              <div className="col-span-12 sm:col-span-9 p-1.5">
+                <textarea
+                  rows={3}
+                  required
+                  disabled={viewOnly}
+                  value={draft.purpose}
+                  onChange={(e) => setDraft({ ...draft, purpose: e.target.value })}
+                  placeholder="Jelaskan agenda negosiasi / hubungan relasi customer..."
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none disabled:bg-slate-100"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Signature & Approval Block */}
+          <div className="grid grid-cols-3 border border-black divide-x divide-black text-center text-xs">
+            <div className="p-2.5 flex flex-col justify-between min-h-[96px]">
+              <div className="font-bold uppercase text-[11px]">Diajukan Oleh (Sales)</div>
+              <div className="pt-5 border-t border-dotted border-slate-400 mt-6 font-semibold text-slate-800">
+                {editingRecord?.employeeName || '( Pemohon )'}
+              </div>
+            </div>
+            <div className="p-2.5 flex flex-col justify-between min-h-[96px]">
+              <div className="font-bold uppercase text-[11px]">Disetujui Manager Marketing</div>
+              <div className="my-2">
+                {editingRecord && (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${badgeTone(editingRecord.managerStatus)}`}>
+                    {editingRecord.managerStatus}
+                  </span>
+                )}
+              </div>
+              <div className="pt-2 border-t border-dotted border-slate-400 font-semibold text-slate-700">
+                Manager Marketing
+              </div>
+            </div>
+            <div className="p-2.5 flex flex-col justify-between min-h-[96px]">
+              <div className="font-bold uppercase text-[11px]">Disetujui Finance</div>
+              <div className="my-2">
+                {editingRecord && (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${badgeTone(editingRecord.financeStatus)}`}>
+                    {editingRecord.financeStatus}
+                  </span>
+                )}
+              </div>
+              <div className="pt-2 border-t border-dotted border-slate-400 font-semibold text-slate-700">
+                Finance &amp; Accounting
+              </div>
+            </div>
+          </div>
+
+          <PaperFormFooter formCode="RM-SLS-604" />
+
+          <div className="flex justify-end gap-2 pt-2 print:hidden">
+            <button
+              type="button"
+              onClick={closeForm}
+              className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              {viewOnly ? 'Tutup' : 'Batal'}
+            </button>
+            {!viewOnly && (
+              <button
+                type="submit"
+                disabled={saveMut.isPending}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {saveMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>Simpan Pengajuan</span>
+              </button>
+            )}
+          </div>
+        </form>
+      </PaperFormModal>
 
       <ConfirmActionModal
         isOpen={Boolean(deleteTarget)}

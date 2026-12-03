@@ -10,15 +10,26 @@ import {
   Loader2,
   PieChart,
   Download,
+  Table2,
+  FileSpreadsheet,
+  ChevronDown,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import {
   getMarketAnalysisApi,
+  getMarketPivotApi,
+  exportMarketAnalysisApi,
   getMarketVisualizationsApi,
   listSalesDropdownCustomersApi,
+  extractSalesErrorMessage,
   MarketDimension,
   MarketPeriodMode,
   MarketComparisonRow,
+  MarketSource,
+  MarketPivotDimension,
+  MarketPivotGranularity,
+  MarketPivotRow,
 } from '../../services/salesService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import {
@@ -32,6 +43,7 @@ import {
 const currentYear = new Date().getFullYear();
 const currentMonth = new Date().getMonth() + 1;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const DEFAULT_PIVOT_YEARS = Array.from({ length: 6 }, (_, i) => currentYear - 5 + i).join(',');
 
 const DIMENSIONS: Array<{ id: MarketDimension; label: string; icon: any }> = [
   { id: 'by-sales-person', label: 'Per Sales Person', icon: UserCheck },
@@ -40,9 +52,37 @@ const DIMENSIONS: Array<{ id: MarketDimension; label: string; icon: any }> = [
   { id: 'by-zoning', label: 'Per Zonasi', icon: MapPin },
 ];
 
+const PIVOT_PRESETS: Array<{
+  source: MarketSource;
+  dimension: MarketPivotDimension;
+  label: string;
+}> = [
+  { source: 'INCOMING_ORDER', dimension: 'PRODUCT', label: 'Incoming Order Berdasarkan Product' },
+  { source: 'INCOMING_ORDER', dimension: 'SALES_PERSON', label: 'Incoming Order Berdasarkan Sales Person' },
+  { source: 'INCOMING_ORDER', dimension: 'CUSTOMER', label: 'Incoming Order Berdasarkan Customer' },
+  { source: 'INCOMING_ORDER', dimension: 'ZONING', label: 'Incoming Order Berdasarkan Zonasi' },
+  { source: 'SALES_INVOICE', dimension: 'PRODUCT', label: 'Sales Invoice Berdasarkan Product' },
+  { source: 'SALES_INVOICE', dimension: 'SALES_PERSON', label: 'Sales Invoice Berdasarkan Sales Person' },
+  { source: 'SALES_INVOICE', dimension: 'CUSTOMER', label: 'Sales Invoice Berdasarkan Customer' },
+  { source: 'SALES_INVOICE', dimension: 'ZONING', label: 'Sales Invoice Berdasarkan Zonasi' },
+];
+
 export const MarketAnalysisTab: React.FC = () => {
-  const [viewMode, setViewMode] = useState<'comparison' | 'visualizations'>('comparison');
+  const [viewMode, setViewMode] = useState<'pivot' | 'comparison' | 'visualizations'>('pivot');
   const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
+
+  // Shared Data Source (INCOMING_ORDER | SALES_INVOICE)
+  const [source, setSource] = useState<MarketSource>('INCOMING_ORDER');
+
+  // Pivot state (sesuai Analisa Market.jpg)
+  const [pivotDim, setPivotDim] = useState<MarketPivotDimension>('CUSTOMER');
+  const [pivotGranularity, setPivotGranularity] = useState<MarketPivotGranularity>('YEAR');
+  const [pivotYears, setPivotYears] = useState<string>(DEFAULT_PIVOT_YEARS);
+  const [pivotYear, setPivotYear] = useState<number>(currentYear);
+  const [pivotDateFrom, setPivotDateFrom] = useState<string>(`${currentYear}-${String(currentMonth).padStart(2, '0')}-01`);
+  const [pivotDateTo, setPivotDateTo] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [reportMenuOpen, setReportMenuOpen] = useState(false);
+  const [exportingFmt, setExportingFmt] = useState<'xlsx' | 'csv' | null>(null);
 
   // Comparison state
   const [dimension, setDimension] = useState<MarketDimension>('by-sales-person');
@@ -63,9 +103,34 @@ export const MarketAnalysisTab: React.FC = () => {
   const [vizItemCode, setVizItemCode] = useState('');
   const [vizCustomerId, setVizCustomerId] = useState('ALL');
 
+  const { data: pivotData, isLoading: pivotLoading } = useQuery({
+    queryKey: [
+      'salesMarketPivot',
+      source,
+      pivotDim,
+      pivotGranularity,
+      pivotYears,
+      pivotYear,
+      pivotDateFrom,
+      pivotDateTo,
+    ],
+    queryFn: () =>
+      getMarketPivotApi({
+        source,
+        dimension: pivotDim,
+        granularity: pivotGranularity,
+        years: pivotGranularity === 'YEAR' ? pivotYears : undefined,
+        year: pivotGranularity === 'MONTH' ? pivotYear : undefined,
+        dateFrom: pivotGranularity === 'DATE' ? pivotDateFrom : undefined,
+        dateTo: pivotGranularity === 'DATE' ? pivotDateTo : undefined,
+      }),
+    enabled: viewMode === 'pivot',
+  });
+
   const { data: compData, isLoading: compLoading } = useQuery({
     queryKey: [
       'salesMarketAnalysis',
+      source,
       dimension,
       periodMode,
       yearA,
@@ -79,6 +144,7 @@ export const MarketAnalysisTab: React.FC = () => {
     ],
     queryFn: () =>
       getMarketAnalysisApi(dimension, {
+        source,
         periodMode,
         yearA: periodMode !== 'DATE_DATE' ? yearA : undefined,
         yearB: periodMode !== 'DATE_DATE' ? yearB : undefined,
@@ -93,9 +159,10 @@ export const MarketAnalysisTab: React.FC = () => {
   });
 
   const { data: vizData, isLoading: vizLoading } = useQuery({
-    queryKey: ['salesMarketVisualizations', vizYear, vizZoning, vizCategory, vizItemCode, vizCustomerId],
+    queryKey: ['salesMarketVisualizations', source, vizYear, vizZoning, vizCategory, vizItemCode, vizCustomerId],
     queryFn: () =>
       getMarketVisualizationsApi({
+        source,
         year: vizYear,
         zoning: vizZoning || undefined,
         productCategory: vizCategory || undefined,
@@ -110,9 +177,69 @@ export const MarketAnalysisTab: React.FC = () => {
     queryFn: listSalesDropdownCustomersApi,
   });
 
+  const handleBackendExport = async (fmt: 'xlsx' | 'csv') => {
+    setExportingFmt(fmt);
+    try {
+      await exportMarketAnalysisApi({
+        source,
+        dimension: pivotDim,
+        granularity: pivotGranularity,
+        years: pivotGranularity === 'YEAR' ? pivotYears : undefined,
+        year: pivotGranularity === 'MONTH' ? pivotYear : undefined,
+        dateFrom: pivotGranularity === 'DATE' ? pivotDateFrom : undefined,
+        dateTo: pivotGranularity === 'DATE' ? pivotDateTo : undefined,
+        format: fmt,
+      });
+      toast.success(`Berhasil mengunduh laporan Analisa Market (.${fmt})`);
+    } catch (err) {
+      toast.error(extractSalesErrorMessage(err, `Gagal export .${fmt}`));
+    } finally {
+      setExportingFmt(null);
+    }
+  };
+
   const rows = compData?.rows || [];
   const maxRowVal = Math.max(1, ...rows.map((r) => Math.max(r.periodAAmount, r.periodBAmount)));
   const maxTrendVal = Math.max(1, ...(vizData?.salesTrend || []).map((t) => t.totalSales));
+
+  const pivotCols = pivotData?.columns || [];
+  const pivotRows = pivotData?.rows || [];
+
+  const pivotExcelColumns: ExcelColumn<MarketPivotRow>[] = [
+    {
+      key: 'entityName',
+      header: pivotDim,
+      minWidth: 'min-w-[220px]',
+      getValue: (r) => r.entityName,
+    },
+    ...pivotCols.map<ExcelColumn<MarketPivotRow>>((col) => ({
+      key: `col_${col}`,
+      header: col,
+      align: 'right',
+      mono: true,
+      minWidth: 'min-w-[125px]',
+      getValue: (r) => r.values[col] ?? 0,
+      render: (r) => {
+        const v = r.values[col] ?? 0;
+        return v > 0 ? Math.round(v).toLocaleString('id-ID') : '';
+      },
+      footer: pivotData ? Math.round(pivotData.columnTotals[col] ?? 0).toLocaleString('id-ID') : '0',
+    })),
+    {
+      key: 'rowTotal',
+      header: 'TOTAL',
+      align: 'right',
+      mono: true,
+      minWidth: 'min-w-[140px]',
+      getValue: (r) => r.rowTotal,
+      render: (r) => <span className="font-bold text-emerald-700">{Math.round(r.rowTotal).toLocaleString('id-ID')}</span>,
+      footer: pivotData ? (
+        <span className="text-emerald-800">{Math.round(pivotData.grandTotal).toLocaleString('id-ID')}</span>
+      ) : (
+        '0'
+      ),
+    },
+  ];
 
   const compExcelColumns: ExcelColumn<MarketComparisonRow>[] = [
     { key: 'entityCode', header: 'Kode', mono: true, getValue: (r) => r.entityCode || '-' },
@@ -171,65 +298,324 @@ export const MarketAnalysisTab: React.FC = () => {
     },
   ];
 
+  const activePresetLabel =
+    PIVOT_PRESETS.find((p) => p.source === source && p.dimension === pivotDim)?.label ||
+    `${source === 'INCOMING_ORDER' ? 'Incoming Order' : 'Sales Invoice'} Berdasarkan ${pivotDim}`;
+
   return (
     <div className="space-y-4">
-      {/* Main Sub-view Switcher */}
+      {/* Main Sub-view Switcher & Data Source Selector */}
       <div className="bg-white rounded-xl border border-slate-200 p-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            onClick={() => setViewMode('pivot')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+              viewMode === 'pivot' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Table2 className="w-4 h-4" />
+            <span>Tabel Pivot Multi-Periode</span>
+          </button>
           <button
             onClick={() => setViewMode('comparison')}
-            className={`px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
               viewMode === 'comparison' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <BarChart3 className="w-4 h-4" />
-            <span>Analisa Perbandingan (Year / Month / Date)</span>
+            <span>Perbandingan (Y/M/D)</span>
           </button>
           <button
             onClick={() => setViewMode('visualizations')}
-            className={`px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 cursor-pointer ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
               viewMode === 'visualizations' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <PieChart className="w-4 h-4" />
-            <span>Visualisasi Tren Penjualan &amp; Sebaran Pelanggan</span>
+            <span>Visualisasi &amp; Sebaran</span>
           </button>
         </div>
 
-        {viewMode === 'comparison' ? (
-          <ExcelViewToggle
-            value={tableStyle}
-            onChange={setTableStyle}
-            onExport={() => exportExcelCsv(`market-analysis-${dimension}`, compExcelColumns, rows)}
-            exportDisabled={rows.length === 0}
-          />
-        ) : (
-          vizData && (
+        {/* Shared Data Source Pill (INCOMING_ORDER vs SALES_INVOICE) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200 text-xs">
             <button
               type="button"
-              onClick={() =>
-                exportExcelCsv(
-                  `market-sebaran-zonasi-${vizYear}`,
-                  [
-                    { key: 'zoning', header: 'Zonasi', getValue: (z) => z.zoning },
-                    { key: 'customerCount', header: 'Total Customer', getValue: (z) => z.customerCount },
-                    { key: 'newCustomers', header: 'Customer Baru', getValue: (z) => z.newCustomers },
-                    { key: 'oldCustomers', header: 'Customer Lama', getValue: (z) => z.oldCustomers },
-                    { key: 'totalSales', header: 'Total Penjualan (IDR)', getValue: (z) => z.totalSales },
-                  ],
-                  vizData.byZoning
-                )
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold cursor-pointer"
+              onClick={() => setSource('INCOMING_ORDER')}
+              className={`px-2.5 py-1 rounded-md font-bold cursor-pointer ${
+                source === 'INCOMING_ORDER' ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export Sebaran Zonasi (.csv)</span>
+              Incoming Order
             </button>
-          )
-        )}
+            <button
+              type="button"
+              onClick={() => setSource('SALES_INVOICE')}
+              className={`px-2.5 py-1 rounded-md font-bold cursor-pointer ${
+                source === 'SALES_INVOICE' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Sales Invoice
+            </button>
+          </div>
+
+          {viewMode === 'comparison' && (
+            <ExcelViewToggle
+              value={tableStyle}
+              onChange={setTableStyle}
+              onExport={() => exportExcelCsv(`market-analysis-${source.toLowerCase()}-${dimension}`, compExcelColumns, rows)}
+              exportDisabled={rows.length === 0}
+            />
+          )}
+        </div>
       </div>
 
-      {/* VIEW 1: COMPARISON ANALYSIS */}
+      {/* VIEW 1: PIVOT MULTI-PERIODE (sesuai Analisa Market.jpg) */}
+      {viewMode === 'pivot' && (
+        <div className="space-y-3">
+          {/* Header Banner & Report Switcher Dropdown matching Analisa Market.jpg */}
+          <div className="bg-white rounded-xl border border-slate-300 overflow-visible shadow-2xs">
+            <div className="px-4 py-2.5 bg-emerald-100/80 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 rounded-t-xl">
+              <div className="text-sm font-black text-emerald-950">
+                Sales Report : {activePresetLabel}
+              </div>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setReportMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-400 text-emerald-900 text-xs font-bold hover:bg-emerald-50 cursor-pointer"
+                >
+                  <span>Ganti Sumber / Dimensi Laporan</span>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+                {reportMenuOpen && (
+                  <div className="absolute right-0 mt-1 w-80 bg-emerald-50 border border-emerald-300 rounded-xl shadow-xl py-1.5 z-30">
+                    <div className="px-3 py-1 text-[10px] font-black uppercase text-emerald-800">Incoming Order</div>
+                    {PIVOT_PRESETS.filter((p) => p.source === 'INCOMING_ORDER').map((p) => (
+                      <button
+                        key={`${p.source}-${p.dimension}`}
+                        type="button"
+                        onClick={() => {
+                          setSource(p.source);
+                          setPivotDim(p.dimension);
+                          setReportMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-1.5 text-xs hover:bg-emerald-100 cursor-pointer ${
+                          source === p.source && pivotDim === p.dimension ? 'font-black text-emerald-950 bg-emerald-100/80' : 'text-slate-800'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                    <div className="my-1 border-t border-emerald-300" />
+                    <div className="px-3 py-1 text-[10px] font-black uppercase text-emerald-800">Sales Invoice</div>
+                    {PIVOT_PRESETS.filter((p) => p.source === 'SALES_INVOICE').map((p) => (
+                      <button
+                        key={`${p.source}-${p.dimension}`}
+                        type="button"
+                        onClick={() => {
+                          setSource(p.source);
+                          setPivotDim(p.dimension);
+                          setReportMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-1.5 text-xs hover:bg-emerald-100 cursor-pointer ${
+                          source === p.source && pivotDim === p.dimension ? 'font-black text-emerald-950 bg-emerald-100/80' : 'text-slate-800'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Granularity & Export Controls */}
+            <div className="p-3 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                {(['YEAR', 'MONTH', 'DATE'] as MarketPivotGranularity[]).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setPivotGranularity(g)}
+                    className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer ${
+                      pivotGranularity === g
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {g === 'YEAR' ? 'Tahunan (Year)' : g === 'MONTH' ? 'Bulanan (Jan–Des)' : 'Harian (Date)'}
+                  </button>
+                ))}
+
+                {pivotGranularity === 'YEAR' && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-600">Tahun:</span>
+                    <input
+                      type="text"
+                      value={pivotYears}
+                      onChange={(e) => setPivotYears(e.target.value)}
+                      placeholder="2021,2022,2023,2024,2025,2026"
+                      className="w-56 px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono"
+                    />
+                  </div>
+                )}
+                {pivotGranularity === 'MONTH' && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-600">Tahun:</span>
+                    <input
+                      type="number"
+                      min={2020}
+                      max={2100}
+                      value={pivotYear}
+                      onChange={(e) => setPivotYear(Number(e.target.value) || currentYear)}
+                      className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono font-bold"
+                    />
+                  </div>
+                )}
+                {pivotGranularity === 'DATE' && (
+                  <div className="flex items-center gap-1.5">
+                    <input type="date" value={pivotDateFrom} onChange={(e) => setPivotDateFrom(e.target.value)} className="px-2 py-1 rounded-lg border border-slate-300 font-mono" />
+                    <span>s/d</span>
+                    <input type="date" value={pivotDateTo} onChange={(e) => setPivotDateTo(e.target.value)} className="px-2 py-1 rounded-lg border border-slate-300 font-mono" />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <ExcelViewToggle value={tableStyle} onChange={setTableStyle} />
+                <button
+                  type="button"
+                  disabled={exportingFmt !== null || pivotRows.length === 0}
+                  onClick={() => handleBackendExport('xlsx')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer disabled:opacity-40"
+                >
+                  {exportingFmt === 'xlsx' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5" />}
+                  <span>EXCEL (.xlsx)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingFmt !== null || pivotRows.length === 0}
+                  onClick={() => handleBackendExport('csv')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-400 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold cursor-pointer disabled:opacity-40"
+                >
+                  {exportingFmt === 'csv' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                  <span>CSV</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Pivot Table: Excel Spreadsheet Mode vs Classic Ringkas Pivot Mode */}
+            {tableStyle === 'excel' ? (
+              <div className="p-3">
+                <ExcelSpreadsheetTable
+                  title={`Pivot Excel — ${activePresetLabel}`}
+                  subtitle="Angka dalam Rupiah (IDR) • Gunakan tombol EXCEL (.xlsx) di atas untuk file Excel asli"
+                  columns={pivotExcelColumns}
+                  rows={pivotRows}
+                  rowKey={(r, idx) => r.entityId || `${r.entityName}-${idx}`}
+                  isLoading={pivotLoading}
+                  emptyText="Belum ada data transaksi pada periode & sumber yang dipilih."
+                  footerLabel="GRAND TOTAL"
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse whitespace-nowrap">
+                  <thead>
+                    <tr className="bg-emerald-50 border-b border-slate-400 font-extrabold text-slate-800">
+                      <th className="px-2.5 py-2 border-r border-slate-200 text-center w-10">No</th>
+                      <th className="px-3 py-2 border-r border-slate-200 text-left min-w-[220px] uppercase">
+                        {pivotDim.replace('_', ' ')}
+                      </th>
+                      {pivotCols.map((col) => (
+                        <th key={col} className="px-3 py-2 border-r border-slate-200 text-right min-w-[115px]">
+                          {pivotGranularity === 'YEAR' && /^\d{4}$/.test(col) ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPivotYear(Number(col));
+                                setPivotGranularity('MONTH');
+                              }}
+                              className="text-blue-700 underline hover:text-blue-900 font-extrabold cursor-pointer"
+                              title={`Klik untuk drill-down bulanan tahun ${col}`}
+                            >
+                              {col}
+                            </button>
+                          ) : (
+                            <span>{col}</span>
+                          )}
+                        </th>
+                      ))}
+                      <th className="px-3 py-2 text-right min-w-[130px] bg-emerald-100/70">TOTAL</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {pivotLoading ? (
+                      <tr>
+                        <td colSpan={pivotCols.length + 3} className="py-10 text-center text-slate-400">
+                          <Loader2 className="w-5 h-5 animate-spin inline mr-2" /> Memuat tabel pivot...
+                        </td>
+                      </tr>
+                    ) : pivotRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={pivotCols.length + 3} className="py-10 text-center text-slate-400">
+                          Belum ada data transaksi pada sumber &amp; periode yang dipilih.
+                        </td>
+                      </tr>
+                    ) : (
+                      pivotRows.map((row, idx) => (
+                        <tr key={row.entityId || idx} className={idx % 2 === 1 ? 'bg-slate-50/60 hover:bg-emerald-50/40' : 'bg-white hover:bg-emerald-50/40'}>
+                          <td className="px-2.5 py-1.5 border-r border-slate-200 text-center font-mono text-slate-500">
+                            {row.no}
+                          </td>
+                          <td className="px-3 py-1.5 border-r border-slate-200 font-medium text-slate-900">
+                            {row.entityName}
+                            {row.entityCode && (
+                              <span className="ml-1.5 text-[10px] font-mono text-slate-400">({row.entityCode})</span>
+                            )}
+                          </td>
+                          {pivotCols.map((col) => {
+                            const v = row.values[col] ?? 0;
+                            return (
+                              <td key={col} className="px-3 py-1.5 border-r border-slate-200 text-right font-mono text-slate-800">
+                                {v > 0 ? Math.round(v).toLocaleString('id-ID') : ''}
+                              </td>
+                            );
+                          })}
+                          <td className="px-3 py-1.5 text-right font-mono font-bold text-emerald-800 bg-emerald-50/40">
+                            {Math.round(row.rowTotal).toLocaleString('id-ID')}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  {pivotData && pivotRows.length > 0 && (
+                    <tfoot>
+                      <tr className="bg-slate-100 border-t-2 border-slate-500 font-black text-slate-900">
+                        <td colSpan={2} className="px-3 py-2 border-r border-slate-300 text-right uppercase">
+                          Grand Total ({pivotRows.length} baris)
+                        </td>
+                        {pivotCols.map((col) => (
+                          <td key={col} className="px-3 py-2 border-r border-slate-300 text-right font-mono">
+                            {Math.round(pivotData.columnTotals[col] ?? 0).toLocaleString('id-ID')}
+                          </td>
+                        ))}
+                        <td className="px-3 py-2 text-right font-mono text-emerald-800 bg-emerald-100/70">
+                          {Math.round(pivotData.grandTotal).toLocaleString('id-ID')}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* VIEW 2: COMPARISON ANALYSIS */}
       {viewMode === 'comparison' && (
         <div className="space-y-4">
           <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
@@ -347,7 +733,7 @@ export const MarketAnalysisTab: React.FC = () => {
 
           {tableStyle === 'excel' ? (
             <ExcelSpreadsheetTable
-              title={`Analisa Market (${dimension.replace('by-', '').toUpperCase()}) — Tabel Excel`}
+              title={`Analisa Market (${source} • ${dimension.replace('by-', '').toUpperCase()}) — Tabel Excel`}
               columns={compExcelColumns}
               rows={rows}
               rowKey={(r, idx) => r.entityId || String(idx)}
@@ -420,7 +806,7 @@ export const MarketAnalysisTab: React.FC = () => {
         </div>
       )}
 
-      {/* VIEW 2: VISUALIZATIONS */}
+      {/* VIEW 3: VISUALIZATIONS */}
       {viewMode === 'visualizations' && (
         <div className="space-y-4">
           <div className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
@@ -457,11 +843,13 @@ export const MarketAnalysisTab: React.FC = () => {
             <>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="bg-white rounded-xl border border-slate-200 p-4">
-                  <div className="text-xs font-bold text-slate-500 uppercase">Total Penjualan ({vizYear})</div>
+                  <div className="text-xs font-bold text-slate-500 uppercase">
+                    Total {source === 'INCOMING_ORDER' ? 'Incoming Order' : 'Sales Invoice'} ({vizYear})
+                  </div>
                   <div className="text-base font-black font-mono text-emerald-700 mt-1">{formatIDR(vizData.kpis.totalSales)}</div>
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200 p-4">
-                  <div className="text-xs font-bold text-slate-500 uppercase">Total Invoice</div>
+                  <div className="text-xs font-bold text-slate-500 uppercase">Total Dokumen</div>
                   <div className="text-base font-black font-mono text-slate-900 mt-1">{vizData.kpis.totalInvoices}</div>
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200 p-4">
@@ -475,7 +863,9 @@ export const MarketAnalysisTab: React.FC = () => {
               </div>
 
               <div className="bg-white rounded-xl border border-slate-300 p-5 space-y-3">
-                <h3 className="text-xs font-black text-slate-800 uppercase">Tren Penjualan Bulanan ({vizYear})</h3>
+                <h3 className="text-xs font-black text-slate-800 uppercase">
+                  Tren Penjualan Bulanan ({source === 'INCOMING_ORDER' ? 'Incoming Order' : 'Sales Invoice'} • {vizYear})
+                </h3>
                 <div className="grid grid-cols-12 gap-2 items-end h-44 pt-4">
                   {vizData.salesTrend.map((m) => {
                     const pct = Math.max(4, Math.round((m.totalSales / maxTrendVal) * 100));
@@ -485,7 +875,7 @@ export const MarketAnalysisTab: React.FC = () => {
                           {m.totalSales > 0 ? `${Math.round(m.totalSales / 1_000_000)}Jt` : '0'}
                         </div>
                         <div
-                          title={`${m.period}: ${formatIDR(m.totalSales)} (${m.invoiceCount} inv)`}
+                          title={`${m.period}: ${formatIDR(m.totalSales)} (${m.invoiceCount} dok)`}
                           className="w-full max-w-[36px] rounded-t-lg bg-gradient-to-t from-emerald-600 to-emerald-400"
                           style={{ height: `${m.totalSales > 0 ? pct : 3}%` }}
                         />
@@ -498,8 +888,27 @@ export const MarketAnalysisTab: React.FC = () => {
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="bg-white rounded-xl border border-slate-300 overflow-hidden">
-                  <div className="px-4 py-2.5 bg-slate-100 border-b border-slate-300 text-xs font-black text-slate-800 uppercase">
-                    Sebaran Pelanggan &amp; Penjualan per Zonasi
+                  <div className="px-4 py-2.5 bg-slate-100 border-b border-slate-300 text-xs font-black text-slate-800 uppercase flex items-center justify-between">
+                    <span>Sebaran Pelanggan &amp; Penjualan per Zonasi</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportExcelCsv(
+                          `market-sebaran-zonasi-${vizYear}`,
+                          [
+                            { key: 'zoning', header: 'Zonasi', getValue: (z) => z.zoning },
+                            { key: 'customerCount', header: 'Total Customer', getValue: (z) => z.customerCount },
+                            { key: 'newCustomers', header: 'Customer Baru', getValue: (z) => z.newCustomers },
+                            { key: 'oldCustomers', header: 'Customer Lama', getValue: (z) => z.oldCustomers },
+                            { key: 'totalSales', header: 'Total Penjualan (IDR)', getValue: (z) => z.totalSales },
+                          ],
+                          vizData.byZoning
+                        )
+                      }
+                      className="text-emerald-700 hover:underline font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" /> CSV
+                    </button>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs border-collapse">

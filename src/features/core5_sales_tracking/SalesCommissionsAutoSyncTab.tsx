@@ -6,7 +6,6 @@ import {
   Pencil,
   Trash2,
   Save,
-  X,
   CheckCircle2,
   Wallet,
   Sparkles,
@@ -24,6 +23,7 @@ import {
   printSalesCommissionV2Api,
   listSalesDropdownEmployeesApi,
   extractSalesErrorMessage,
+  MarketSource,
   SalesCommissionSyncParams,
   SalesCommissionSyncPreview,
   SalesCommissionManualPayload,
@@ -32,13 +32,16 @@ import {
 import { approveSalesCommissionApi, markPaidSalesCommissionApi } from '../../services/financeService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import {
+  PaperFormFooter,
+  PaperFormHeader,
+  PaperFormModal,
+} from '../core1_hrd/PaperFormSheet';
 import { useRBAC } from '../../hooks/useRBAC';
 import {
-  EXCEL_CELL,
   ExcelColumn,
   ExcelSpreadsheetTable,
   ExcelViewToggle,
-  ExcelWorksheetShell,
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
@@ -50,6 +53,7 @@ const emptySyncForm = (): SalesCommissionSyncParams => ({
   employeeId: '',
   periodMonth: now.getMonth() + 1,
   periodYear: now.getFullYear(),
+  source: 'SALES_INVOICE',
   existingSalesRate: 1.0,
   newCustomerRate: 2.0,
   bonusPerNewCustomer: 0,
@@ -257,196 +261,11 @@ export const SalesCommissionsAutoSyncTab: React.FC = () => {
     },
   ];
 
-  // Full-page Worksheet: Auto-Sync Komisi dari SDA
-  if (syncOpen) {
-    return (
-      <ExcelWorksheetShell
-        onBack={() => setSyncOpen(false)}
-        docTitle="SYNC-SDA-KOM"
-        badge={<span className="px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 text-xs font-bold">AUTO-SYNC SDA</span>}
-        formCode="FORM SINKRONISASI OTOMATIS KOMISI SALES (6.3)"
-        sheetTitle="Sinkronisasi Komisi Sales dari Kinerja Harian (SDA) & Sales Invoice"
-        modeHint="Worksheet Auto-Sync Komisi"
-        actions={
-          <>
-            <button type="button" onClick={() => setSyncOpen(false)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-bold cursor-pointer">
-              <X className="w-4 h-4" /> Batal
-            </button>
-            <button type="button" disabled={previewMut.isPending} onClick={() => previewMut.mutate()} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-900 text-sm font-bold cursor-pointer">
-              {previewMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-              <span>Preview Hitung</span>
-            </button>
-            <button type="button" disabled={syncMut.isPending} onClick={() => syncMut.mutate()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer">
-              {syncMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-              <span>Sinkronisasi &amp; Simpan</span>
-            </button>
-          </>
-        }
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse">
-            <tbody>
-              <tr>
-                <td className={`${EXCEL_CELL.label} w-52`}>Sales Person *</td>
-                <td className={EXCEL_CELL.value}>
-                  <select value={syncForm.employeeId} onChange={(e) => setSyncForm({ ...syncForm, employeeId: e.target.value })} className={`${EXCEL_CELL.input} font-bold`}>
-                    <option value="">-- Pilih Sales Person --</option>
-                    {salesEmployees.map((emp) => <option key={emp.id} value={emp.id}>{emp.fullName} {emp.nik ? `(${emp.nik})` : ''}</option>)}
-                  </select>
-                </td>
-                <td className={`${EXCEL_CELL.label} w-52`}>Periode (Bulan / Tahun)</td>
-                <td className={EXCEL_CELL.value}>
-                  <div className="flex divide-x divide-slate-200">
-                    <select value={syncForm.periodMonth} onChange={(e) => setSyncForm({ ...syncForm, periodMonth: Number(e.target.value) })} className={EXCEL_CELL.input}>
-                      {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-                    </select>
-                    <input type="number" value={syncForm.periodYear} onChange={(e) => setSyncForm({ ...syncForm, periodYear: Number(e.target.value) || now.getFullYear() })} className="w-28 px-3 py-2.5 text-sm font-mono focus:outline-none" />
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Rate Existing Sales (%)</td>
-                <td className={EXCEL_CELL.value}><input type="number" step="0.1" min={0} value={syncForm.existingSalesRate} onChange={(e) => setSyncForm({ ...syncForm, existingSalesRate: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-                <td className={EXCEL_CELL.label}>Rate New Customer (%)</td>
-                <td className={EXCEL_CELL.value}><input type="number" step="0.1" min={0} value={syncForm.newCustomerRate} onChange={(e) => setSyncForm({ ...syncForm, newCustomerRate: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Bonus per New Customer (IDR)</td>
-                <td className={EXCEL_CELL.value}><input type="number" min={0} value={syncForm.bonusPerNewCustomer} onChange={(e) => setSyncForm({ ...syncForm, bonusPerNewCustomer: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-                <td className={EXCEL_CELL.label}>Bonus Pencapaian Target (IDR)</td>
-                <td className={EXCEL_CELL.value}><input type="number" min={0} value={syncForm.targetAchievementBonus} onChange={(e) => setSyncForm({ ...syncForm, targetAchievementBonus: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Potongan (IDR)</td>
-                <td className={EXCEL_CELL.value}><input type="number" min={0} value={syncForm.deductionAmount} onChange={(e) => setSyncForm({ ...syncForm, deductionAmount: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-                <td className={EXCEL_CELL.label}>Catatan</td>
-                <td className={EXCEL_CELL.value}><input type="text" value={syncForm.notes || ''} onChange={(e) => setSyncForm({ ...syncForm, notes: e.target.value })} className={EXCEL_CELL.input} /></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        {previewData && (
-          <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-300 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            <div className="space-y-1">
-              <div className="font-black text-emerald-900 uppercase">Ringkasan SDA ({previewData.sourceMode})</div>
-              <div>Hari Lapor: <strong>{previewData.sdaSummary.totalDaysReported}</strong></div>
-              <div>Target SDA: <strong className="font-mono">{formatIDR(previewData.sdaSummary.targetSalesAmount)}</strong></div>
-              <div>Actual SDA: <strong className="font-mono">{formatIDR(previewData.sdaSummary.actualSalesAmount)}</strong> ({previewData.sdaSummary.achievementPercent}%)</div>
-              <div>Visit / Call / NewCo: <strong>{previewData.sdaSummary.visitingCount} / {previewData.sdaSummary.callingCount} / {previewData.sdaSummary.newCompanyCount}</strong></div>
-            </div>
-            <div className="space-y-1">
-              <div className="font-black text-slate-800 uppercase">Rincian Kalkulasi</div>
-              <div>Komisi Existing ({previewData.existingSalesRate}%): <strong className="font-mono">{formatIDR(previewData.existingSalesCommission)}</strong></div>
-              <div>Komisi New Cust ({previewData.newCustomerRate}% × {previewData.newCustomerCount}): <strong className="font-mono">{formatIDR(previewData.newCustomerCommission)}</strong></div>
-              <div>Bonus: <strong className="font-mono text-emerald-700">{formatIDR(previewData.bonusAmount)}</strong></div>
-              <div>Potongan: <strong className="font-mono text-rose-600">-{formatIDR(previewData.deductionAmount)}</strong></div>
-            </div>
-            <div className="flex flex-col justify-center items-end bg-white p-4 rounded-xl border border-emerald-300">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Total Estimasi Komisi</div>
-              <div className="text-xl font-black font-mono text-emerald-700">{formatIDR(previewData.totalCommission)}</div>
-            </div>
-          </div>
-        )}
-      </ExcelWorksheetShell>
-    );
-  }
-
-  // Full-page Worksheet: Manual Commission Create / Edit
-  if (manualOpen) {
-    const estTotal =
-      (manualDraft.existingSalesAmount * manualDraft.existingSalesRate) / 100 +
-      (manualDraft.newCustomerSalesAmount * manualDraft.newCustomerRate) / 100 +
-      manualDraft.bonusAmount -
-      manualDraft.deductionAmount;
-    return (
-      <ExcelWorksheetShell
-        onBack={() => { setManualOpen(false); setEditingId(null); }}
-        docTitle={editingId ? editingNum : 'AUTO-KOM'}
-        badge={<span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-bold">{editingId ? 'EDIT KOMISI' : 'INPUT MANUAL'}</span>}
-        formCode="FORM KOMISI SALES (6.3)"
-        sheetTitle={editingId ? `Edit Komisi Sales — ${editingNum}` : 'Input Kalkulasi Komisi Sales Manual'}
-        modeHint="Worksheet Komisi Sales"
-        actions={
-          <>
-            <button type="button" onClick={() => { setManualOpen(false); setEditingId(null); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-bold cursor-pointer">
-              <X className="w-4 h-4" /> Batal
-            </button>
-            <button
-              type="button"
-              disabled={saveManualMut.isPending}
-              onClick={() => {
-                if (!manualDraft.employeeId) return toast.error('Pilih Sales Person terlebih dahulu');
-                saveManualMut.mutate();
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer"
-            >
-              {saveManualMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>Simpan Komisi</span>
-            </button>
-          </>
-        }
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse">
-            <tbody>
-              <tr>
-                <td className={`${EXCEL_CELL.label} w-52`}>Sales Person *</td>
-                <td className={EXCEL_CELL.value}>
-                  <select disabled={Boolean(editingId)} value={manualDraft.employeeId} onChange={(e) => setManualDraft({ ...manualDraft, employeeId: e.target.value })} className={`${EXCEL_CELL.input} font-bold`}>
-                    <option value="">-- Pilih Sales Person --</option>
-                    {salesEmployees.map((emp) => <option key={emp.id} value={emp.id}>{emp.fullName}</option>)}
-                  </select>
-                </td>
-                <td className={`${EXCEL_CELL.label} w-52`}>Periode (Bulan / Tahun)</td>
-                <td className={EXCEL_CELL.value}>
-                  <div className="flex divide-x divide-slate-200">
-                    <select value={manualDraft.periodMonth} onChange={(e) => setManualDraft({ ...manualDraft, periodMonth: Number(e.target.value) })} className={EXCEL_CELL.input}>
-                      {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-                    </select>
-                    <input type="number" value={manualDraft.periodYear} onChange={(e) => setManualDraft({ ...manualDraft, periodYear: Number(e.target.value) || now.getFullYear() })} className="w-28 px-3 py-2.5 text-sm font-mono focus:outline-none" />
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Existing Sales (IDR)</td>
-                <td className={EXCEL_CELL.value}><input type="number" min={0} value={manualDraft.existingSalesAmount} onChange={(e) => setManualDraft({ ...manualDraft, existingSalesAmount: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-                <td className={EXCEL_CELL.label}>Rate Existing (%)</td>
-                <td className={EXCEL_CELL.value}><input type="number" step="0.1" min={0} value={manualDraft.existingSalesRate} onChange={(e) => setManualDraft({ ...manualDraft, existingSalesRate: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>New Customer Sales (IDR)</td>
-                <td className={EXCEL_CELL.value}><input type="number" min={0} value={manualDraft.newCustomerSalesAmount} onChange={(e) => setManualDraft({ ...manualDraft, newCustomerSalesAmount: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-                <td className={EXCEL_CELL.label}>Rate New (%) &amp; Jml Klien</td>
-                <td className={EXCEL_CELL.value}>
-                  <div className="flex divide-x divide-slate-200">
-                    <input type="number" step="0.1" min={0} value={manualDraft.newCustomerRate} onChange={(e) => setManualDraft({ ...manualDraft, newCustomerRate: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} />
-                    <input type="number" min={0} placeholder="Jml" value={manualDraft.newCustomerCount} onChange={(e) => setManualDraft({ ...manualDraft, newCustomerCount: Number(e.target.value) || 0 })} className="w-28 px-3 py-2.5 text-sm font-mono text-right focus:outline-none" />
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Bonus (IDR)</td>
-                <td className={EXCEL_CELL.value}><input type="number" min={0} value={manualDraft.bonusAmount} onChange={(e) => setManualDraft({ ...manualDraft, bonusAmount: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-                <td className={EXCEL_CELL.label}>Potongan (IDR)</td>
-                <td className={EXCEL_CELL.value}><input type="number" min={0} value={manualDraft.deductionAmount} onChange={(e) => setManualDraft({ ...manualDraft, deductionAmount: Number(e.target.value) || 0 })} className={`${EXCEL_CELL.input} font-mono text-right`} /></td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Estimasi Total Komisi</td>
-                <td className={`${EXCEL_CELL.readValue} font-mono font-black text-emerald-700 border border-slate-300 bg-emerald-50/40`} colSpan={3}>
-                  {formatIDR(Math.max(0, estTotal))}
-                </td>
-              </tr>
-              <tr>
-                <td className={EXCEL_CELL.label}>Catatan</td>
-                <td className={EXCEL_CELL.value} colSpan={3}><input type="text" value={manualDraft.notes || ''} onChange={(e) => setManualDraft({ ...manualDraft, notes: e.target.value })} className={EXCEL_CELL.input} /></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </ExcelWorksheetShell>
-    );
-  }
+  const estManualTotal =
+    (manualDraft.existingSalesAmount * manualDraft.existingSalesRate) / 100 +
+    (manualDraft.newCustomerSalesAmount * manualDraft.newCustomerRate) / 100 +
+    manualDraft.bonusAmount -
+    manualDraft.deductionAmount;
 
   return (
     <div className="space-y-4">
@@ -584,6 +403,239 @@ export const SalesCommissionsAutoSyncTab: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* 1. HRD PaperFormModal: Auto-Sync Komisi dari SDA & Penjualan (RM-SLS-603A) */}
+      <PaperFormModal
+        open={syncOpen}
+        toolbarTitle="SINKRONISASI OTOMATIS KOMISI SALES DARI SDA & PENJUALAN (RM-SLS-603A)"
+        onClose={() => setSyncOpen(false)}
+        maxWidthClass="max-w-[840px]"
+      >
+        <div className="space-y-3">
+          <PaperFormHeader title="KALKULASI AUTO-SYNC KOMISI SALES" subtitle="MODUL 6.3 — SINKRONISASI SDA & REALISASI PENJUALAN" />
+
+          <div className="border border-black text-xs">
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">SALES PERSON *</div>
+              <div className="col-span-4 border-r border-black p-1">
+                <select value={syncForm.employeeId} onChange={(e) => setSyncForm({ ...syncForm, employeeId: e.target.value })} className="w-full px-1.5 py-1 font-bold border border-slate-300 bg-white">
+                  <option value="">-- Pilih Sales Person --</option>
+                  {salesEmployees.map((emp) => <option key={emp.id} value={emp.id}>{emp.fullName} {emp.nik ? `(${emp.nik})` : ''}</option>)}
+                </select>
+              </div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">PERIODE</div>
+              <div className="col-span-3 p-1 flex gap-1">
+                <select value={syncForm.periodMonth} onChange={(e) => setSyncForm({ ...syncForm, periodMonth: Number(e.target.value) })} className="w-1/2 px-1 py-1 border border-slate-300 bg-white">
+                  {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                </select>
+                <input type="number" value={syncForm.periodYear} onChange={(e) => setSyncForm({ ...syncForm, periodYear: Number(e.target.value) || now.getFullYear() })} className="w-1/2 px-1 py-1 font-mono border border-slate-300" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">SUMBER REALISASI *</div>
+              <div className="col-span-9 px-2 py-1.5 flex items-center gap-5">
+                {(['SALES_INVOICE', 'INCOMING_ORDER'] as MarketSource[]).map((src) => (
+                  <label key={src} className="inline-flex items-center gap-1.5 font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={(syncForm.source || 'SALES_INVOICE') === src}
+                      onChange={() => setSyncForm({ ...syncForm, source: src })}
+                      className="w-3.5 h-3.5 accent-black"
+                    />
+                    <span>{src === 'SALES_INVOICE' ? 'Sales Invoice (Penagihan)' : 'Incoming Order (Sales Order)'}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">RATE EXISTING (%)</div>
+              <div className="col-span-3 border-r border-black p-1">
+                <input type="number" step="0.1" min={0} value={syncForm.existingSalesRate} onChange={(e) => setSyncForm({ ...syncForm, existingSalesRate: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right border border-slate-300" />
+              </div>
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">RATE NEW CUST (%)</div>
+              <div className="col-span-3 p-1">
+                <input type="number" step="0.1" min={0} value={syncForm.newCustomerRate} onChange={(e) => setSyncForm({ ...syncForm, newCustomerRate: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right border border-slate-300" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">BONUS / NEW CUST</div>
+              <div className="col-span-3 border-r border-black p-1">
+                <input type="number" min={0} value={syncForm.bonusPerNewCustomer} onChange={(e) => setSyncForm({ ...syncForm, bonusPerNewCustomer: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right border border-slate-300" />
+              </div>
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">BONUS TARGET ≥100%</div>
+              <div className="col-span-3 p-1">
+                <input type="number" min={0} value={syncForm.targetAchievementBonus} onChange={(e) => setSyncForm({ ...syncForm, targetAchievementBonus: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right border border-slate-300" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">POTONGAN (IDR)</div>
+              <div className="col-span-3 border-r border-black p-1">
+                <input type="number" min={0} value={syncForm.deductionAmount} onChange={(e) => setSyncForm({ ...syncForm, deductionAmount: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right border border-slate-300" />
+              </div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">CATATAN</div>
+              <div className="col-span-4 p-1">
+                <input type="text" value={syncForm.notes || ''} onChange={(e) => setSyncForm({ ...syncForm, notes: e.target.value })} className="w-full px-1.5 py-1 border border-slate-300" />
+              </div>
+            </div>
+          </div>
+
+          {previewData && (
+            <div className="border border-black bg-emerald-50/40 p-3 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="space-y-1">
+                <div className="font-black uppercase">Ringkasan SDA ({previewData.sourceMode})</div>
+                <div>Hari Lapor: <strong>{previewData.sdaSummary.totalDaysReported}</strong></div>
+                <div>Target SDA: <strong className="font-mono">{formatIDR(previewData.sdaSummary.targetSalesAmount)}</strong></div>
+                <div>Actual SDA: <strong className="font-mono">{formatIDR(previewData.sdaSummary.actualSalesAmount)}</strong> ({previewData.sdaSummary.achievementPercent}%)</div>
+                <div>Visit / Call / NewCo: <strong>{previewData.sdaSummary.visitingCount} / {previewData.sdaSummary.callingCount} / {previewData.sdaSummary.newCompanyCount}</strong></div>
+              </div>
+              <div className="space-y-1">
+                <div className="font-black uppercase">Rincian Kalkulasi</div>
+                <div>Komisi Existing ({previewData.existingSalesRate}%): <strong className="font-mono">{formatIDR(previewData.existingSalesCommission)}</strong></div>
+                <div>Komisi New Cust ({previewData.newCustomerRate}% × {previewData.newCustomerCount}): <strong className="font-mono">{formatIDR(previewData.newCustomerCommission)}</strong></div>
+                <div>Bonus: <strong className="font-mono text-emerald-700">{formatIDR(previewData.bonusAmount)}</strong></div>
+                <div>Potongan: <strong className="font-mono text-rose-600">-{formatIDR(previewData.deductionAmount)}</strong></div>
+              </div>
+              <div className="flex flex-col justify-center items-end bg-white p-3 border border-black">
+                <div className="text-[11px] font-bold text-slate-600 uppercase">Total Estimasi Komisi</div>
+                <div className="text-lg font-black font-mono text-emerald-800">{formatIDR(previewData.totalCommission)}</div>
+              </div>
+            </div>
+          )}
+
+          <PaperFormFooter formCode="RM-SLS-603A" />
+
+          <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-200">
+            <button type="button" onClick={() => setSyncOpen(false)} className="px-4 py-1.5 rounded-lg border border-slate-400 text-xs font-bold text-slate-700 cursor-pointer">Batal</button>
+            <button type="button" disabled={previewMut.isPending} onClick={() => previewMut.mutate()} className="px-4 py-1.5 rounded-lg border border-purple-700 bg-purple-50 hover:bg-purple-100 text-purple-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+              {previewMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              <span>Preview Hitung</span>
+            </button>
+            <button type="button" disabled={syncMut.isPending} onClick={() => syncMut.mutate()} className="px-5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+              {syncMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              <span>Sinkronisasi &amp; Simpan</span>
+            </button>
+          </div>
+        </div>
+      </PaperFormModal>
+
+      {/* 2. HRD PaperFormModal: Manual Commission Create / Edit (RM-SLS-603B) */}
+      <PaperFormModal
+        open={manualOpen}
+        toolbarTitle={editingId ? `EDIT KOMISI SALES — ${editingNum} (RM-SLS-603B)` : 'FORM KALKULASI KOMISI SALES MANUAL (RM-SLS-603B)'}
+        onClose={() => { setManualOpen(false); setEditingId(null); }}
+        onPrint={editingId ? () => printSalesCommissionV2Api(editingId).catch((e) => toast.error(extractSalesErrorMessage(e))) : undefined}
+        maxWidthClass="max-w-[820px]"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!manualDraft.employeeId) {
+              toast.error('Pilih Sales Person terlebih dahulu');
+              return;
+            }
+            saveManualMut.mutate();
+          }}
+          className="space-y-3"
+        >
+          <PaperFormHeader title="SLIP PERHITUNGAN KOMISI SALES" subtitle="MODUL 6.3 — INSENTIF EXISTING, NEW CUSTOMER & BONUS" />
+
+          <div className="border border-black text-xs">
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">SALES PERSON *</div>
+              <div className="col-span-4 border-r border-black p-1">
+                <select required disabled={Boolean(editingId)} value={manualDraft.employeeId} onChange={(e) => setManualDraft({ ...manualDraft, employeeId: e.target.value })} className="w-full px-1.5 py-1 font-bold border border-slate-300 bg-white disabled:bg-slate-100">
+                  <option value="">-- Pilih Sales Person --</option>
+                  {salesEmployees.map((emp) => <option key={emp.id} value={emp.id}>{emp.fullName}</option>)}
+                </select>
+              </div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">PERIODE</div>
+              <div className="col-span-3 p-1 flex gap-1">
+                <select value={manualDraft.periodMonth} onChange={(e) => setManualDraft({ ...manualDraft, periodMonth: Number(e.target.value) })} className="w-1/2 px-1 py-1 border border-slate-300 bg-white">
+                  {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                </select>
+                <input type="number" value={manualDraft.periodYear} onChange={(e) => setManualDraft({ ...manualDraft, periodYear: Number(e.target.value) || now.getFullYear() })} className="w-1/2 px-1 py-1 font-mono border border-slate-300" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">EXISTING SALES (IDR)</div>
+              <div className="col-span-4 border-r border-black p-1">
+                <input type="number" min={0} value={manualDraft.existingSalesAmount} onChange={(e) => setManualDraft({ ...manualDraft, existingSalesAmount: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right border border-slate-300" />
+              </div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">RATE EXT (%)</div>
+              <div className="col-span-3 p-1">
+                <input type="number" step="0.1" min={0} value={manualDraft.existingSalesRate} onChange={(e) => setManualDraft({ ...manualDraft, existingSalesRate: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right border border-slate-300" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">NEW CUST SALES (IDR)</div>
+              <div className="col-span-4 border-r border-black p-1">
+                <input type="number" min={0} value={manualDraft.newCustomerSalesAmount} onChange={(e) => setManualDraft({ ...manualDraft, newCustomerSalesAmount: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right border border-slate-300" />
+              </div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">RATE% / JML</div>
+              <div className="col-span-3 p-1 flex gap-1">
+                <input type="number" step="0.1" min={0} value={manualDraft.newCustomerRate} onChange={(e) => setManualDraft({ ...manualDraft, newCustomerRate: Number(e.target.value) || 0 })} className="w-1/2 px-1 py-1 font-mono text-right border border-slate-300" title="Rate %" />
+                <input type="number" min={0} value={manualDraft.newCustomerCount} onChange={(e) => setManualDraft({ ...manualDraft, newCustomerCount: Number(e.target.value) || 0 })} className="w-1/2 px-1 py-1 font-mono text-right border border-slate-300" title="Jumlah Klien Baru" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">BONUS (IDR)</div>
+              <div className="col-span-4 border-r border-black p-1">
+                <input type="number" min={0} value={manualDraft.bonusAmount} onChange={(e) => setManualDraft({ ...manualDraft, bonusAmount: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right border border-slate-300" />
+              </div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">POTONGAN</div>
+              <div className="col-span-3 p-1">
+                <input type="number" min={0} value={manualDraft.deductionAmount} onChange={(e) => setManualDraft({ ...manualDraft, deductionAmount: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right border border-slate-300" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black bg-emerald-50/50">
+              <div className="col-span-3 border-r border-black px-2 py-2 font-extrabold flex items-center">ESTIMASI TOTAL KOMISI</div>
+              <div className="col-span-9 px-2.5 py-2 font-mono font-black text-sm text-emerald-800">
+                {formatIDR(Math.max(0, estManualTotal))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">CATATAN</div>
+              <div className="col-span-9 p-1">
+                <input type="text" value={manualDraft.notes || ''} onChange={(e) => setManualDraft({ ...manualDraft, notes: e.target.value })} className="w-full px-1.5 py-1 border border-slate-300" />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 border border-black divide-x divide-black text-center text-xs">
+            <div>
+              <div className="py-1 border-b border-black font-bold bg-slate-50">SALES PERSON</div>
+              <div className="h-12 flex items-center justify-center text-[11px] text-slate-600">Penerima</div>
+            </div>
+            <div>
+              <div className="py-1 border-b border-black font-bold bg-slate-50">MANAGER MARKETING</div>
+              <div className="h-12 flex items-center justify-center text-[11px] text-slate-600">Mengetahui</div>
+            </div>
+            <div>
+              <div className="py-1 border-b border-black font-bold bg-slate-50">FINANCE</div>
+              <div className="h-12 flex items-center justify-center text-[11px] text-slate-600">Approve &amp; Bayar</div>
+            </div>
+          </div>
+
+          <PaperFormFooter formCode="RM-SLS-603B" />
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+            <button type="button" onClick={() => { setManualOpen(false); setEditingId(null); }} className="px-4 py-1.5 rounded-lg border border-slate-400 text-xs font-bold text-slate-700 cursor-pointer">Batal</button>
+            <button type="submit" disabled={saveManualMut.isPending} className="px-5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+              {saveManualMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              <span>Simpan Komisi</span>
+            </button>
+          </div>
+        </form>
+      </PaperFormModal>
 
       <ConfirmActionModal
         isOpen={Boolean(deleteTarget)}
