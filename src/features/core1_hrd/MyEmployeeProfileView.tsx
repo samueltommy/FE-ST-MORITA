@@ -27,6 +27,12 @@ export const MyEmployeeProfileView: React.FC = () => {
   const phone = profile?.phone || '-';
   const joinDate = profile?.joinDate?.slice(0, 10) || '-';
   const status = profile?.employmentStatus || 'AKTIF';
+  const bloodType = (profile as any)?.bloodType || (profile as any)?.blood_type || '-';
+  const motherName = (profile as any)?.motherName || (profile as any)?.mother_name || '';
+  const maritalStatus = (profile as any)?.maritalStatus || (profile as any)?.marital_status || '';
+  const contractStart = ((profile as any)?.contractStartDate || (profile as any)?.contract_start_date || '').slice(0, 10);
+  const contractEnd = ((profile as any)?.contractEndDate || (profile as any)?.contract_end_date || '').slice(0, 10);
+  const contractExt = (profile as any)?.contractExtensionCount ?? (profile as any)?.contract_extension_count;
 
   const quota = profile?.hakCutiTahunan ?? profile?.annualLeaveQuota ?? 12;
   const used = profile?.cutiTerpakai ?? profile?.annualLeaveUsed ?? 0;
@@ -81,6 +87,29 @@ export const MyEmployeeProfileView: React.FC = () => {
             </div>
             <div className="font-bold text-slate-900">{joinDate}</div>
           </div>
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div className="text-xs text-slate-500 mb-1">Golongan Darah</div>
+            <div className="font-bold text-slate-900">{bloodType}</div>
+          </div>
+          {maritalStatus === 'SINGLE' && motherName && (
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="text-xs text-slate-500 mb-1">Nama Ibu Kandung</div>
+              <div className="font-bold text-slate-900">{motherName}</div>
+            </div>
+          )}
+          {(status === 'CONTRACT' || contractStart || contractEnd) && (
+            <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 sm:col-span-2">
+              <div className="text-xs text-blue-700 font-semibold mb-1">Detail Kontrak Kerja (PKWT)</div>
+              <div className="font-bold text-slate-900 text-xs sm:text-sm">
+                {contractStart || '-'} s/d {contractEnd || '-'}
+                {contractExt !== undefined && contractExt !== null && (
+                  <span className="ml-2 px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-xs">
+                    {Number(contractExt) === 0 ? 'Kontrak Awal (0x)' : `Diperpanjang ${contractExt}x`}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

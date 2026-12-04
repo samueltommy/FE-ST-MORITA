@@ -181,6 +181,7 @@ export const UniversalDataEntryModal: React.FC<Props> = ({ isOpen, onClose }) =>
       badge: 'HRD',
       items: [
         ...(isHrdAdmin ? [{ label: 'Database Karyawan', subFeatureId: 'employees' }] : []),
+        { label: 'Training & Sertifikat', subFeatureId: 'trainings' },
         { label: 'Pengajuan Cuti', subFeatureId: 'cuti' },
         { label: 'Sakit / Izin Lainnya', subFeatureId: 'sakit_izin' },
         { label: 'Izin Meninggalkan Tempat Kerja', subFeatureId: 'exit_permits' },

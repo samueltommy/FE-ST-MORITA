@@ -55,11 +55,21 @@ export async function getEmployeesApi(
   page: number = 1,
   limit: number = 10,
   search?: string,
-  department?: string
+  department?: string,
+  extra?: {
+    employmentStatus?: string;
+    hasAccount?: boolean | 'ALL';
+  }
 ) {
   const params: Record<string, unknown> = { page, limit };
   if (search) params.search = search;
   if (department && department !== 'ALL') params.department = department;
+  if (extra?.employmentStatus && extra.employmentStatus !== 'ALL') {
+    params.employment_status = extra.employmentStatus;
+  }
+  if (typeof extra?.hasAccount === 'boolean') {
+    params.has_account = extra.hasAccount;
+  }
   const response = await apiClient.get('/hrd/employees', { params });
   return {
     data: response.data?.data || response.data?.employees || (Array.isArray(response.data) ? response.data : []),
@@ -88,12 +98,19 @@ export interface CreateEmployeePayload {
   nik: string;                  // Example: "EMP-2026-001"
   full_name: string;
   department: string;           // 8 divisions: SALES | DELIVERY | WAREHOUSE_PPIC | PRODUKSI_QC | PURCHASING | FINANCE | RND | HRD
-  user_level: 'L0_SUPER_ADMIN' | 'L1_DIREKSI' | 'L2_MANAGER' | 'L3_STAFF' | 'L4_EXTERNAL' | string;
-  username: string;
-  email: string;
-  password: string;
-  employment_status: 'PERMANENT' | 'CONTRACT' | 'PROBATION' | 'INTERNSHIP' | 'RESIGNED' | string;
+  has_account?: boolean;        // true = buat akun login Keycloak/ERP; false = hanya simpan di Database Karyawan
+  department_access?: string[];
+  user_level?: 'L0_SUPER_ADMIN' | 'L1_DIREKSI' | 'L2_MANAGER' | 'L3_STAFF' | 'L4_EXTERNAL' | string | null;
+  username?: string | null;
+  email?: string | null;
+  password?: string | null;
+  employment_status: 'PERMANENT' | 'CONTRACT' | 'DAILY' | 'PROBATION' | 'INTERNSHIP' | 'RESIGNED' | string;
   role_id?: string;
+
+  // Contract Details (khusus CONTRACT / PKWT)
+  contract_start_date?: string | null;
+  contract_end_date?: string | null;
+  contract_extension_count?: number | null;
 
   // Identity & Legal Docs
   identity_card_number: string; // 16 digits KTP
@@ -110,6 +127,7 @@ export interface CreateEmployeePayload {
   // Personal Data
   place_of_birth?: string | null;
   date_of_birth?: string | null; // YYYY-MM-DD
+  blood_type?: string | null;
   religion?: string | null;
   phone_number: string;
   address?: string | null;
@@ -121,6 +139,7 @@ export interface CreateEmployeePayload {
   // Marital Status & Family
   marital_status?: 'SINGLE' | 'MARRIED' | null;
   spouse_name?: string | null;
+  mother_name?: string | null;
   children?: { name: string; age: number }[] | null;
 
   // Education & Trainings
@@ -221,6 +240,230 @@ export async function resetPasswordApi(
   newPassword: string
 ): Promise<void> {
   await apiClient.post(`/hrd/employees/${employeeId}/reset-password`, { new_password: newPassword });
+}
+
+export async function extendEmployeeContractApi(
+  employeeId: string,
+  payload: { new_start_date: string; new_end_date: string; notes?: string | null }
+): Promise<Employee> {
+  const res = await apiClient.post(`/hrd/employees/${employeeId}/extend-contract`, payload, {
+    headers: { 'X-Skip-Snake-Case': 'true' },
+  });
+  return (res.data?.data || res.data) as Employee;
+}
+
+export async function provisionEmployeeAccountApi(
+  employeeId: string,
+  payload: {
+    username?: string;
+    email?: string;
+    password?: string;
+    user_level?: string;
+    department_access?: string[];
+  }
+): Promise<KeycloakSyncResult> {
+  const res = await apiClient.post(`/hrd/employees/${employeeId}/provision-account`, payload, {
+    headers: { 'X-Skip-Snake-Case': 'true' },
+  });
+  const body = res.data || {};
+  const data = body.data || body;
+  const synced =
+    typeof body.keycloakSynced === 'boolean'
+      ? body.keycloakSynced
+      : typeof data?.keycloakSynced === 'boolean'
+      ? data.keycloakSynced
+      : true;
+  return { keycloakSynced: synced, data };
+}
+
+// ===========================================================================
+// MODUL TERPISAH: TRAINING & SERTIFIKASI (/api/v1/hrd/trainings)
+// ===========================================================================
+
+import type {
+  EmployeeTrainingRecordOut,
+  TrainingBulkAddPayload,
+  TrainingBulkUpdatePayload,
+  TrainingParticipantOut,
+  TrainingProgramCreatePayload,
+  TrainingProgramDetailOut,
+  TrainingProgramOut,
+} from '../types/hrd';
+
+export async function listTrainingProgramsApi(params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  category?: string;
+  status?: string;
+  department?: string;
+  year?: number | string;
+} = {}): Promise<{ data: TrainingProgramOut[]; meta: any }> {
+  const query: Record<string, unknown> = {
+    page: params.page || 1,
+    limit: Math.min(100, params.limit || 20),
+  };
+  if (params.search) query.search = params.search;
+  if (params.category && params.category !== 'ALL') query.category = params.category;
+  if (params.status && params.status !== 'ALL') query.status = params.status;
+  if (params.department && params.department !== 'ALL') query.department = params.department;
+  if (params.year && params.year !== 'ALL') query.year = Number(params.year);
+  const res = await apiClient.get('/hrd/trainings', { params: query });
+  const raw = res.data?.data || (Array.isArray(res.data) ? res.data : []);
+  return {
+    data: Array.isArray(raw) ? (raw as TrainingProgramOut[]) : [],
+    meta: res.data?.meta || { page: 1, totalPages: 1, total: Array.isArray(raw) ? raw.length : 0 },
+  };
+}
+
+export async function createTrainingProgramApi(
+  payload: TrainingProgramCreatePayload
+): Promise<TrainingProgramDetailOut> {
+  const res = await apiClient.post('/hrd/trainings', payload, {
+    headers: { 'X-Skip-Snake-Case': 'true' },
+  });
+  return (res.data?.data || res.data) as TrainingProgramDetailOut;
+}
+
+export async function getTrainingProgramDetailApi(
+  trainingId: string
+): Promise<TrainingProgramDetailOut> {
+  const res = await apiClient.get(`/hrd/trainings/${trainingId}`);
+  return (res.data?.data || res.data) as TrainingProgramDetailOut;
+}
+
+export async function updateTrainingProgramApi(
+  trainingId: string,
+  payload: Partial<TrainingProgramCreatePayload>
+): Promise<TrainingProgramDetailOut> {
+  const res = await apiClient.put(`/hrd/trainings/${trainingId}`, payload, {
+    headers: { 'X-Skip-Snake-Case': 'true' },
+  });
+  return (res.data?.data || res.data) as TrainingProgramDetailOut;
+}
+
+export async function deleteTrainingProgramApi(trainingId: string): Promise<void> {
+  await apiClient.delete(`/hrd/trainings/${trainingId}`);
+}
+
+export async function bulkAddTrainingParticipantsApi(
+  trainingId: string,
+  payload: TrainingBulkAddPayload
+): Promise<{
+  trainingId: string;
+  addedCount: number;
+  reactivatedCount: number;
+  skippedCount: number;
+  totalParticipants: number;
+  participants: TrainingParticipantOut[];
+}> {
+  const res = await apiClient.post(`/hrd/trainings/${trainingId}/participants/bulk`, payload, {
+    headers: { 'X-Skip-Snake-Case': 'true' },
+  });
+  return (res.data?.data || res.data) as any;
+}
+
+export async function bulkUpdateTrainingParticipantsApi(
+  trainingId: string,
+  payload: TrainingBulkUpdatePayload
+): Promise<{
+  trainingId: string;
+  updatedCount: number;
+  participants: TrainingParticipantOut[];
+}> {
+  const res = await apiClient.patch(`/hrd/trainings/${trainingId}/participants/bulk-update`, payload, {
+    headers: { 'X-Skip-Snake-Case': 'true' },
+  });
+  return (res.data?.data || res.data) as any;
+}
+
+export async function updateTrainingParticipantApi(
+  trainingId: string,
+  participantId: string,
+  payload: {
+    attendance_status?: string;
+    score?: number | null;
+    certificate_number?: string | null;
+    certificate_url?: string | null;
+    certificate_issued_date?: string | null;
+    certificate_expiry_date?: string | null;
+    notes?: string | null;
+  }
+): Promise<TrainingParticipantOut> {
+  const res = await apiClient.patch(
+    `/hrd/trainings/${trainingId}/participants/${participantId}`,
+    payload,
+    { headers: { 'X-Skip-Snake-Case': 'true' } }
+  );
+  return (res.data?.data || res.data) as TrainingParticipantOut;
+}
+
+export async function uploadTrainingCertificateApi(
+  trainingId: string,
+  participantId: string,
+  file: File,
+  meta?: {
+    certificate_number?: string;
+    certificate_issued_date?: string;
+    certificate_expiry_date?: string;
+  }
+): Promise<TrainingParticipantOut> {
+  const fd = new FormData();
+  fd.append('file', file);
+  if (meta?.certificate_number) fd.append('certificate_number', meta.certificate_number);
+  if (meta?.certificate_issued_date) fd.append('certificate_issued_date', meta.certificate_issued_date);
+  if (meta?.certificate_expiry_date) fd.append('certificate_expiry_date', meta.certificate_expiry_date);
+  const res = await apiClient.post(
+    `/hrd/trainings/${trainingId}/participants/${participantId}/certificate`,
+    fd,
+    { headers: { 'Content-Type': 'multipart/form-data' } }
+  );
+  return (res.data?.data || res.data) as TrainingParticipantOut;
+}
+
+export async function removeTrainingParticipantApi(
+  trainingId: string,
+  participantId: string
+): Promise<void> {
+  await apiClient.delete(`/hrd/trainings/${trainingId}/participants/${participantId}`);
+}
+
+export async function getMyTrainingsApi(): Promise<EmployeeTrainingRecordOut[]> {
+  const res = await apiClient.get('/hrd/trainings/me');
+  const raw = res.data?.data || (Array.isArray(res.data) ? res.data : []);
+  return Array.isArray(raw) ? (raw as EmployeeTrainingRecordOut[]) : [];
+}
+
+export async function getTrainingsByEmployeeApi(
+  employeeId: string
+): Promise<EmployeeTrainingRecordOut[]> {
+  const res = await apiClient.get(`/hrd/trainings/by-employee/${employeeId}`);
+  const raw = res.data?.data || (Array.isArray(res.data) ? res.data : []);
+  return Array.isArray(raw) ? (raw as EmployeeTrainingRecordOut[]) : [];
+}
+
+export async function listTrainingCertificatesApi(params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  department?: string;
+  onlyCertified?: boolean;
+  expiringWithinDays?: number;
+} = {}): Promise<{ data: EmployeeTrainingRecordOut[]; meta: any }> {
+  const query: Record<string, unknown> = {
+    page: params.page || 1,
+    limit: Math.min(100, params.limit || 20),
+  };
+  if (params.search) query.search = params.search;
+  if (params.department && params.department !== 'ALL') query.department = params.department;
+  if (params.onlyCertified !== undefined) query.only_certified = params.onlyCertified;
+  if (params.expiringWithinDays !== undefined) query.expiring_within_days = params.expiringWithinDays;
+  const res = await apiClient.get('/hrd/trainings/certificates', { params: query });
+  const raw = res.data?.data || (Array.isArray(res.data) ? res.data : []);
+  return {
+    data: Array.isArray(raw) ? (raw as EmployeeTrainingRecordOut[]) : [],
+    meta: res.data?.meta || { page: 1, totalPages: 1, total: Array.isArray(raw) ? raw.length : 0 },
+  };
 }
 
 /**

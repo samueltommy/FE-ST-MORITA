@@ -31,7 +31,7 @@ import { useAppStore, appStore } from '../../store/useAppStore';
 import { PermissionClaim, RoleTier, UserProfile, UserRole, OFFICIAL_DIVISIONS } from '../../types';
 import { ROLE_DEFINITIONS, getTierBadge, canManageUsers } from '../../utils/rbac';
 import { useAuthStore } from '../../store/useAuthStore';
-import { createEmployeeApi, getEmployeesApi, updateEmployeeApi, deleteEmployeeApi, suspendEmployeeApi, resetPasswordApi, updateEmployeeAccessApi } from '../../services/hrdService';
+import { createEmployeeApi, getEmployeesApi, updateEmployeeApi, deleteEmployeeApi, suspendEmployeeApi, resetPasswordApi, updateEmployeeAccessApi, provisionEmployeeAccountApi } from '../../services/hrdService';
 import { getUserManagementRolesApi } from '../../services/userManagementService';
 import { toast } from 'sonner';
 import type { CreateEmployeePayload } from '../../services/hrdService';
@@ -344,6 +344,10 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTierFilter, setSelectedTierFilter] = useState<string>('ALL');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>('ALL');
+  const [employmentStatusFilter, setEmploymentStatusFilter] = useState<
+    'ALL' | 'PERMANENT' | 'CONTRACT' | 'DAILY' | 'PROBATION' | 'INTERNSHIP' | 'RESIGNED'
+  >('ALL');
+  const [hasAccountFilter, setHasAccountFilter] = useState<'ALL' | 'true' | 'false'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [sortOption, setSortOption] = useState<string>('name_asc');
 
@@ -351,8 +355,21 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
 
   // Fetch employees from backend (paginated for table)
   const { data: employeeData, isLoading: isLoadingEmployees, refetch } = useQuery({
-    queryKey: ['hrd', 'employees', currentPage, pageSize, searchQuery],
-    queryFn: () => getEmployeesApi(currentPage, pageSize, searchQuery),
+    queryKey: [
+      'hrd',
+      'employees',
+      currentPage,
+      pageSize,
+      searchQuery,
+      selectedDeptFilter,
+      employmentStatusFilter,
+      hasAccountFilter,
+    ],
+    queryFn: () =>
+      getEmployeesApi(currentPage, pageSize, searchQuery, selectedDeptFilter, {
+        employmentStatus: employmentStatusFilter,
+        hasAccount: hasAccountFilter === 'ALL' ? 'ALL' : hasAccountFilter === 'true',
+      }),
   });
 
   const refreshAll = () => {
@@ -382,7 +399,33 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     queryFn: getUserManagementRolesApi,
   });
 
+  // Inline "+ Buat Akun" expandable sub-row state (POST /hrd/employees/{id}/provision-account)
+  const [inlineProvisionUserId, setInlineProvisionUserId] = useState<string | null>(null);
+  const [inlineProvisionSaving, setInlineProvisionSaving] = useState(false);
+  const [inlineProvisionForm, setInlineProvisionForm] = useState<{
+    username: string;
+    email: string;
+    password: string;
+    userLevel: string;
+    departmentAccess: string[];
+  }>({
+    username: '',
+    email: '',
+    password: '',
+    userLevel: 'L3_STAFF',
+    departmentAccess: ['HRD'],
+  });
+
+  const isNoLoginAccountError = (err: any) => {
+    const status = err?.response?.status;
+    const data = err?.response?.data;
+    const code = data?.code || data?.detail?.code || '';
+    const msg = typeof data?.detail === 'string' ? data.detail : data?.message || '';
+    return status === 400 && (code === 'NO_LOGIN_ACCOUNT' || String(msg).includes('NO_LOGIN_ACCOUNT'));
+  };
+
   const openInlineAccess = (u: any) => {
+    setInlineProvisionUserId(null);
     if (inlineAccessUserId === String(u.id)) {
       setInlineAccessUserId(null);
       return;
@@ -405,6 +448,68 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     });
   };
 
+  const openInlineProvision = (u: any) => {
+    setInlineAccessUserId(null);
+    if (inlineProvisionUserId === String(u.id)) {
+      setInlineProvisionUserId(null);
+      return;
+    }
+    const raw = apiUsers.find((x) => String(x.id) === String(u.id)) || u;
+    const fullName = String(raw.fullName || raw.full_name || u.name || '');
+    const parts = fullName.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).filter(Boolean);
+    const slug = parts.length > 1 ? `${parts[0]}.${parts[parts.length - 1]}` : parts[0] || '';
+    const dept = raw.department || u.department || 'HRD';
+    const existingEmail = raw.email && raw.email !== '-' ? raw.email : u.email && u.email !== '-' ? u.email : '';
+    setInlineProvisionUserId(String(u.id));
+    setInlineProvisionForm({
+      username: slug ? slug.replace(/\./g, '_') : '',
+      email: existingEmail || (slug ? `${slug}@stmorita.co.id` : ''),
+      password: '',
+      userLevel: raw.userLevel || u.userLevel || 'L3_STAFF',
+      departmentAccess: [dept],
+    });
+  };
+
+  const handleSaveInlineProvision = async (employeeId: string, userName: string) => {
+    if (inlineProvisionForm.username.trim().length < 3) {
+      toast.error('Username minimal 3 karakter.');
+      return;
+    }
+    if (!inlineProvisionForm.email.trim()) {
+      toast.error('Email wajib diisi.');
+      return;
+    }
+    if (inlineProvisionForm.password.length < 8) {
+      toast.error('Password sementara minimal 8 karakter.');
+      return;
+    }
+    setInlineProvisionSaving(true);
+    try {
+      const res = await provisionEmployeeAccountApi(employeeId, {
+        username: inlineProvisionForm.username.trim(),
+        email: inlineProvisionForm.email.trim(),
+        password: inlineProvisionForm.password,
+        user_level: inlineProvisionForm.userLevel,
+        department_access:
+          inlineProvisionForm.departmentAccess.length > 0
+            ? inlineProvisionForm.departmentAccess
+            : undefined,
+      });
+      if (res.keycloakSynced === false) {
+        toast.warning(`Akun login ${userName} dibuat di DB, namun sinkronisasi Keycloak sedang offline.`);
+      } else {
+        toast.success(`Akun login ${userName} berhasil dibuat & tersinkron ke Keycloak.`);
+      }
+      setInlineProvisionUserId(null);
+      refreshAll();
+    } catch (err: any) {
+      const d = err?.response?.data?.detail || err?.response?.data?.message || err?.message;
+      toast.error(typeof d === 'string' ? d : 'Gagal membuat akun login karyawan');
+    } finally {
+      setInlineProvisionSaving(false);
+    }
+  };
+
   const handleSaveInlineAccess = async (employeeId: string, userName: string) => {
     setInlineAccessSaving(true);
     try {
@@ -423,7 +528,11 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       setInlineAccessUserId(null);
       refreshAll();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || err?.message || 'Gagal memperbarui akses karyawan');
+      if (isNoLoginAccountError(err)) {
+        toast.error("Karyawan belum punya akun, klik '+ Buat Akun Login' terlebih dahulu.");
+      } else {
+        toast.error(err?.response?.data?.message || err?.message || 'Gagal memperbarui akses karyawan');
+      }
     } finally {
       setInlineAccessSaving(false);
     }
@@ -714,13 +823,27 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       selectedDeptFilter === 'ALL' || u.department.toLowerCase().includes(selectedDeptFilter.toLowerCase());
 
     let matchesStatus = true;
-    if (statusFilter === 'ACTIVE') {
+    if (employmentStatusFilter !== 'ALL') {
+      matchesStatus = u.employmentStatus === employmentStatusFilter;
+    } else if (statusFilter === 'ACTIVE') {
       matchesStatus = u.status === 'ACTIVE' && u.employmentStatus !== 'RESIGNED';
     } else if (statusFilter === 'INACTIVE') {
       matchesStatus = u.status === 'SUSPENDED' || u.employmentStatus === 'RESIGNED';
     }
 
-    return matchesSearch && matchesTier && matchesDept && matchesStatus;
+    let matchesHasAccount = true;
+    if (hasAccountFilter !== 'ALL') {
+      const raw = apiUsers.find((x) => String(x.id) === String(u.id)) || {};
+      const empHasAcc =
+        typeof raw.hasAccount === 'boolean'
+          ? raw.hasAccount
+          : typeof raw.has_account === 'boolean'
+            ? raw.has_account
+            : Boolean(raw.username || raw.keycloakUserId || raw.keycloak_user_id || raw.userId || raw.user_id);
+      matchesHasAccount = hasAccountFilter === 'true' ? empHasAcc : !empHasAcc;
+    }
+
+    return matchesSearch && matchesTier && matchesDept && matchesStatus && matchesHasAccount;
   }).sort((a, b) => {
     if (sortOption === 'name_asc') return a.name.localeCompare(b.name);
     if (sortOption === 'name_desc') return b.name.localeCompare(a.name);
@@ -831,6 +954,185 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
 
   const getRawEmp = (u: UserProfile) =>
     apiUsers.find((x) => String(x.id) === String(u.id)) || {};
+
+  const getHasAccount = (u: UserProfile): boolean => {
+    const raw = getRawEmp(u);
+    if (typeof raw.hasAccount === 'boolean') return raw.hasAccount;
+    if (typeof raw.has_account === 'boolean') return raw.has_account;
+    return Boolean(raw.username || raw.keycloakUserId || raw.keycloak_user_id || raw.userId || raw.user_id);
+  };
+
+  const getUsername = (u: UserProfile): string => {
+    const raw = getRawEmp(u);
+    return raw.username || '';
+  };
+
+  const getContractDaysRemaining = (u: UserProfile): number | null => {
+    const raw = getRawEmp(u);
+    const val = raw.contractDaysRemaining ?? raw.contract_days_remaining;
+    return typeof val === 'number' ? val : null;
+  };
+
+  const renderContractDaysPill = (days: number | null) => {
+    if (days === null) return null;
+    const cls =
+      days <= 14
+        ? 'bg-rose-100 text-rose-700 border-rose-200'
+        : days <= 30
+          ? 'bg-amber-100 text-amber-700 border-amber-200'
+          : 'bg-emerald-100 text-emerald-700 border-emerald-200';
+    const label = days < 0 ? `Habis ${Math.abs(days)}h` : days === 0 ? 'Habis Hari Ini' : `Sisa ${days}h`;
+    return (
+      <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full border text-[10px] font-bold ${cls}`}>
+        {label}
+      </span>
+    );
+  };
+
+  const renderAccountStatusBadge = (u: UserProfile) => {
+    const hasAcc = getHasAccount(u);
+    const uname = getUsername(u);
+    if (hasAcc) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold">
+          {uname ? `Aktif (@${uname})` : 'Aktif'}
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+        Tanpa Akun
+      </span>
+    );
+  };
+
+  const renderInlineProvisionEditor = (user: UserProfile) => (
+    <div className="bg-white rounded-xl border border-blue-200 p-3.5 space-y-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+        <div className="font-bold text-blue-800 flex items-center gap-1.5">
+          <UserPlus className="w-4 h-4" />
+          <span>Buat Akun Login ERP — {user.name}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setInlineProvisionUserId(null)}
+          className="text-slate-400 hover:text-slate-700 cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <label className="space-y-1">
+          <span className="font-semibold text-slate-600">Username *</span>
+          <input
+            type="text"
+            value={inlineProvisionForm.username}
+            onChange={(e) =>
+              setInlineProvisionForm({ ...inlineProvisionForm, username: e.target.value })
+            }
+            placeholder="nama_karyawan"
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+          />
+        </label>
+
+        <label className="space-y-1">
+          <span className="font-semibold text-slate-600">Email *</span>
+          <input
+            type="email"
+            value={inlineProvisionForm.email}
+            onChange={(e) =>
+              setInlineProvisionForm({ ...inlineProvisionForm, email: e.target.value })
+            }
+            placeholder="nama@stmorita.co.id"
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+          />
+        </label>
+
+        <label className="space-y-1">
+          <span className="font-semibold text-slate-600">Password Sementara *</span>
+          <input
+            type="text"
+            value={inlineProvisionForm.password}
+            onChange={(e) =>
+              setInlineProvisionForm({ ...inlineProvisionForm, password: e.target.value })
+            }
+            placeholder="Min. 8 karakter"
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+          />
+        </label>
+
+        <label className="space-y-1">
+          <span className="font-semibold text-slate-600">Level RBAC *</span>
+          <select
+            value={inlineProvisionForm.userLevel}
+            onChange={(e) =>
+              setInlineProvisionForm({ ...inlineProvisionForm, userLevel: e.target.value })
+            }
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+          >
+            {userLevels.map((lvl) => (
+              <option key={lvl.value} value={lvl.value}>
+                {lvl.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="space-y-1.5">
+        <span className="font-semibold text-slate-600 block">
+          Akses Lintas Departemen (department_access):
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {OFFICIAL_DIVISIONS.map((divCode) => {
+            const checked = inlineProvisionForm.departmentAccess.includes(divCode);
+            return (
+              <label
+                key={divCode}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                  checked
+                    ? 'bg-blue-50 border-blue-300 text-blue-800'
+                    : 'bg-white border-slate-200 text-slate-600'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => {
+                    const next = checked
+                      ? inlineProvisionForm.departmentAccess.filter((d) => d !== divCode)
+                      : [...inlineProvisionForm.departmentAccess, divCode];
+                    setInlineProvisionForm({ ...inlineProvisionForm, departmentAccess: next });
+                  }}
+                  className="accent-blue-600"
+                />
+                <span>{divCode}</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button
+          type="button"
+          onClick={() => setInlineProvisionUserId(null)}
+          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer"
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          disabled={inlineProvisionSaving}
+          onClick={() => handleSaveInlineProvision(user.id, user.name)}
+          className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer disabled:opacity-50"
+        >
+          {inlineProvisionSaving ? 'Membuat Akun...' : 'Buat Akun Login'}
+        </button>
+      </div>
+    </div>
+  );
 
   const renderInlineAccessEditor = (user: UserProfile) => (
     <div className="bg-white rounded-xl border border-violet-200 p-3.5 space-y-3 text-xs">
@@ -972,93 +1274,118 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     </div>
   );
 
-  const renderEmployeeActions = (user: UserProfile) => (
-    <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-      <button
-        onClick={() => {
-          const fullData = apiUsers.find((u) => String(u.id) === String(user.id)) || user;
-          setViewUserDetail(fullData);
-        }}
-        className="p-1.5 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 transition-colors cursor-pointer"
-        title="Lihat Detail Lengkap & Dokumen"
-      >
-        <Eye className="w-4 h-4" />
-      </button>
-
-      {isAuthorized && (
-        <button
-          onClick={() => handleSuspend(user.id, user.status, user.name)}
-          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-            user.status === 'ACTIVE'
-              ? 'border-amber-200 text-amber-700 hover:bg-amber-50'
-              : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
-          }`}
-          title={user.status === 'ACTIVE' ? t.actionSuspend : t.actionActivate}
-        >
-          {user.status === 'ACTIVE' ? (
-            <UserX className="w-4 h-4" />
-          ) : (
-            <UserCheck className="w-4 h-4" />
-          )}
-        </button>
-      )}
-
-      {isAuthorized && (
-        <button
-          onClick={() => handleEdit(user)}
-          className="p-1.5 rounded-lg border border-blue-200 text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
-          title="Edit Data Pegawai"
-        >
-          <Pencil className="w-4 h-4" />
-        </button>
-      )}
-
-      {isAuthorized && (
-        <button
-          onClick={() => handleDelete(user.id, user.name)}
-          className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-          title="Hapus Pegawai"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
-      )}
-
-      {isAuthorized && (
-        <button
-          type="button"
-          onClick={() => openInlineAccess(user)}
-          className={`px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-            inlineAccessUserId === String(user.id)
-              ? 'bg-violet-600 text-white border-violet-600'
-              : 'border-violet-200 text-violet-700 hover:bg-violet-50'
-          }`}
-          title="Atur Akses & Role Inline"
-        >
-          <Shield className="w-3.5 h-3.5" />
-          <span className="hidden xl:inline">Akses</span>
-        </button>
-      )}
-
-      {isAuthorized && (
+  const renderEmployeeActions = (user: UserProfile) => {
+    const hasAcc = getHasAccount(user);
+    return (
+      <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
         <button
           onClick={() => {
-            const tempPass = prompt(`Masukkan password sementara untuk ${user.name}:`);
-            if (tempPass) {
-              updateEmployeeApi(user.id, { password: tempPass } as any)
-                .then(() =>
-                  toast.success(`Password sementara untuk ${user.name} berhasil diatur.`)
-                )
-                .catch((err) => toast.error(`Gagal mengatur password: ${err.message}`));
-            }
+            const fullData = apiUsers.find((u) => String(u.id) === String(user.id)) || user;
+            setViewUserDetail(fullData);
           }}
-          className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-          title={t.actionReset}
+          className="p-1.5 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 transition-colors cursor-pointer"
+          title="Lihat Detail Lengkap & Dokumen"
         >
-          <Key className="w-4 h-4" />
+          <Eye className="w-4 h-4" />
         </button>
-      )}
-    </div>
-  );
+
+        {isAuthorized && (
+          <button
+            onClick={() => handleSuspend(user.id, user.status, user.name)}
+            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+              user.status === 'ACTIVE'
+                ? 'border-amber-200 text-amber-700 hover:bg-amber-50'
+                : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+            }`}
+            title={user.status === 'ACTIVE' ? t.actionSuspend : t.actionActivate}
+          >
+            {user.status === 'ACTIVE' ? (
+              <UserX className="w-4 h-4" />
+            ) : (
+              <UserCheck className="w-4 h-4" />
+            )}
+          </button>
+        )}
+
+        {isAuthorized && (
+          <button
+            onClick={() => handleEdit(user)}
+            className="p-1.5 rounded-lg border border-blue-200 text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
+            title="Edit Data Pegawai"
+          >
+            <Pencil className="w-4 h-4" />
+          </button>
+        )}
+
+        {isAuthorized && (
+          <button
+            onClick={() => handleDelete(user.id, user.name)}
+            className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+            title="Hapus Pegawai"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
+
+        {isAuthorized && !hasAcc && (
+          <button
+            type="button"
+            onClick={() => openInlineProvision(user)}
+            className={`px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              inlineProvisionUserId === String(user.id)
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'border-blue-200 text-blue-700 hover:bg-blue-50'
+            }`}
+            title="Buat Akun Login ERP"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>+ Buat Akun</span>
+          </button>
+        )}
+
+        {isAuthorized && hasAcc && (
+          <button
+            type="button"
+            onClick={() => openInlineAccess(user)}
+            className={`px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              inlineAccessUserId === String(user.id)
+                ? 'bg-violet-600 text-white border-violet-600'
+                : 'border-violet-200 text-violet-700 hover:bg-violet-50'
+            }`}
+            title="Atur Akses & Role Inline"
+          >
+            <Shield className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Akses</span>
+          </button>
+        )}
+
+        {isAuthorized && hasAcc && (
+          <button
+            onClick={() => {
+              const tempPass = prompt(`Masukkan password sementara untuk ${user.name}:`);
+              if (tempPass) {
+                resetPasswordApi(user.id, tempPass)
+                  .then(() =>
+                    toast.success(`Password sementara untuk ${user.name} berhasil diatur.`)
+                  )
+                  .catch((err) => {
+                    if (isNoLoginAccountError(err)) {
+                      toast.error("Karyawan belum punya akun, klik '+ Buat Akun Login' terlebih dahulu.");
+                    } else {
+                      toast.error(`Gagal mengatur password: ${err?.response?.data?.message || err?.message}`);
+                    }
+                  });
+              }
+            }}
+            className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            title={t.actionReset}
+          >
+            <Key className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const employeeExcelDataColumns: ExcelColumn<UserProfile>[] = [
     {
@@ -1098,7 +1425,69 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       key: 'employmentStatus',
       header: 'Status Kerja',
       align: 'center',
-      getValue: (u) => u.employmentStatus || '-',
+      getValue: (u) => {
+        if (u.employmentStatus === 'DAILY') return 'Harian';
+        return findOptionLabel(employmentStatuses, u.employmentStatus) || u.employmentStatus || '-';
+      },
+      render: (u) => {
+        const label =
+          u.employmentStatus === 'DAILY'
+            ? 'Harian'
+            : findOptionLabel(employmentStatuses, u.employmentStatus) || u.employmentStatus || '-';
+        const days = u.employmentStatus === 'CONTRACT' ? getContractDaysRemaining(u) : null;
+        return (
+          <div className="inline-flex items-center gap-1.5 flex-wrap justify-center">
+            <span className="font-semibold">{label}</span>
+            {renderContractDaysPill(days)}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'contractPeriod',
+      header: 'Periode Kontrak',
+      mono: true,
+      getValue: (u) => {
+        const raw = getRawEmp(u);
+        const start = String(raw.contractStartDate || raw.contract_start_date || '').slice(0, 10);
+        const end = String(raw.contractEndDate || raw.contract_end_date || '').slice(0, 10);
+        if (!start && !end) return '-';
+        return `${start || '?'} s/d ${end || '?'}`;
+      },
+    },
+    {
+      key: 'contractExtensionCount',
+      header: 'Perpanjangan Kontrak',
+      align: 'center',
+      getValue: (u) => {
+        if (u.employmentStatus !== 'CONTRACT') return '-';
+        const raw = getRawEmp(u);
+        const ext = raw.contractExtensionCount ?? raw.contract_extension_count;
+        if (ext === undefined || ext === null) return '-';
+        return Number(ext) === 0 ? 'Kontrak Awal (0x)' : `${ext}x`;
+      },
+    },
+    {
+      key: 'bloodType',
+      header: 'Gol. Darah',
+      align: 'center',
+      getValue: (u) => {
+        const raw = getRawEmp(u);
+        return raw.bloodType || raw.blood_type || '-';
+      },
+    },
+    {
+      key: 'maritalAndFamily',
+      header: 'Status Nikah / Ibu Kandung',
+      getValue: (u) => {
+        const raw = getRawEmp(u);
+        const marital = String(raw.maritalStatus || raw.marital_status || '').toUpperCase();
+        const spouse = raw.spouseName || raw.spouse_name || '';
+        const mother = raw.motherName || raw.mother_name || '';
+        if (marital === 'MARRIED') return spouse ? `Nikah (${spouse})` : 'Nikah';
+        if (marital === 'SINGLE') return mother ? `Single • Ibu: ${mother}` : 'Single';
+        return mother ? `Ibu: ${mother}` : '-';
+      },
     },
     {
       key: 'joinDate',
@@ -1149,18 +1538,12 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       key: 'status',
       header: 'Status Akun',
       align: 'center',
-      getValue: (u) => (u.status === 'ACTIVE' ? t.statusActive : t.statusSuspended),
-      render: (u) => (
-        <span
-          className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-bold ${
-            u.status === 'ACTIVE'
-              ? 'bg-emerald-100 text-emerald-700'
-              : 'bg-rose-100 text-rose-700'
-          }`}
-        >
-          {u.status === 'ACTIVE' ? t.statusActive : t.statusSuspended}
-        </span>
-      ),
+      getValue: (u) => {
+        const hasAcc = getHasAccount(u);
+        const uname = getUsername(u);
+        return hasAcc ? (uname ? `Aktif (@${uname})` : 'Aktif') : 'Tanpa Akun';
+      },
+      render: (u) => renderAccountStatusBadge(u),
     },
   ];
 
@@ -1177,6 +1560,9 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
 
   const inlineAccessTargetUser = inlineAccessUserId
     ? filteredUsers.find((u) => String(u.id) === inlineAccessUserId) || null
+    : null;
+  const inlineProvisionTargetUser = inlineProvisionUserId
+    ? filteredUsers.find((u) => String(u.id) === inlineProvisionUserId) || null
     : null;
 
   return (
@@ -1356,7 +1742,10 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   placeholder={t.searchPlc}
                   className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-900 placeholder-slate-400 focus:bg-white focus:border-blue-600 outline-none transition-all"
                 />
@@ -1364,13 +1753,46 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
 
               <select
                 value={selectedDeptFilter}
-                onChange={(e) => setSelectedDeptFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 text-slate-800 text-sm font-semibold rounded-xl px-3 py-2 focus:border-blue-600 focus:bg-white outline-none w-full sm:w-auto min-w-[170px] transition-all cursor-pointer"
+                onChange={(e) => {
+                  setSelectedDeptFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="bg-slate-50 border border-slate-200 text-slate-800 text-sm font-semibold rounded-xl px-3 py-2 focus:border-blue-600 focus:bg-white outline-none w-full sm:w-auto min-w-[155px] transition-all cursor-pointer"
               >
                 <option value="ALL">Semua Divisi</option>
                 {departments.map((d: any) => (
                   <option key={d.value} value={d.value}>{d.label}</option>
                 ))}
+              </select>
+
+              <select
+                value={employmentStatusFilter}
+                onChange={(e) => {
+                  setEmploymentStatusFilter(e.target.value as any);
+                  setCurrentPage(1);
+                }}
+                className="bg-slate-50 border border-slate-200 text-slate-800 text-sm font-semibold rounded-xl px-3 py-2 focus:border-blue-600 focus:bg-white outline-none w-full sm:w-auto min-w-[150px] transition-all cursor-pointer"
+              >
+                <option value="ALL">Semua Status Kerja</option>
+                <option value="PERMANENT">Tetap (PKWTT)</option>
+                <option value="CONTRACT">Kontrak (PKWT)</option>
+                <option value="DAILY">Harian</option>
+                <option value="PROBATION">Probation</option>
+                <option value="INTERNSHIP">Magang</option>
+                <option value="RESIGNED">Resign</option>
+              </select>
+
+              <select
+                value={hasAccountFilter}
+                onChange={(e) => {
+                  setHasAccountFilter(e.target.value as 'ALL' | 'true' | 'false');
+                  setCurrentPage(1);
+                }}
+                className="bg-slate-50 border border-slate-200 text-slate-800 text-sm font-semibold rounded-xl px-3 py-2 focus:border-blue-600 focus:bg-white outline-none w-full sm:w-auto min-w-[140px] transition-all cursor-pointer"
+              >
+                <option value="ALL">Semua Akun</option>
+                <option value="true">Punya Akun ERP</option>
+                <option value="false">Tanpa Akun</option>
               </select>
 
               <select
@@ -1419,6 +1841,11 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
               {isAuthorized && inlineAccessTargetUser && (
                 <div className="p-3 rounded-xl bg-violet-50 border border-violet-200">
                   {renderInlineAccessEditor(inlineAccessTargetUser)}
+                </div>
+              )}
+              {isAuthorized && inlineProvisionTargetUser && (
+                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                  {renderInlineProvisionEditor(inlineProvisionTargetUser)}
                 </div>
               )}
               <ExcelSpreadsheetTable
@@ -1511,32 +1938,50 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
                             <div className="font-semibold text-slate-800 text-sm">
                               {findOptionLabel(departments, user.department) || user.department}
                             </div>
-                            <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
+                            <div className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap mt-0.5">
                               <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                               <span>{user.plantLocation}</span>
+                              {user.employmentStatus && (
+                                <>
+                                  <span>&bull;</span>
+                                  <span className="font-semibold text-slate-600">
+                                    {user.employmentStatus === 'DAILY'
+                                      ? 'Harian'
+                                      : findOptionLabel(employmentStatuses, user.employmentStatus) || user.employmentStatus}
+                                  </span>
+                                </>
+                              )}
+                              {user.employmentStatus === 'CONTRACT' &&
+                                renderContractDaysPill(getContractDaysRemaining(user))}
                             </div>
                           </td>
 
-                          {/* Role & Tier Badge */}
+                          {/* Role, Tier & Account Status Badge */}
                           <td className="py-3.5 px-4 border-r border-slate-200">
-                            <div className="flex flex-col gap-0.5 items-start">
-                              {user.userLevel ? (
-                                <span
-                                  className={`text-xs font-semibold px-2 py-0.5 rounded-md border ${getBadgeClass(findOptionBadge(userLevels, user.userLevel))}`}
-                                  title={findOptionDescription(userLevels, user.userLevel)}
-                                >
-                                  {findOptionLabel(userLevels, user.userLevel)}
-                                </span>
-                              ) : (
-                                <span
-                                  className={`text-xs font-semibold px-2 py-0.5 rounded-md border ${tierMeta.badgeClass}`}
-                                >
-                                  {tierMeta.pillText} &bull; Level {user.tier}
+                            <div className="flex flex-col gap-1 items-start">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {renderAccountStatusBadge(user)}
+                                {getHasAccount(user) &&
+                                  (user.userLevel ? (
+                                    <span
+                                      className={`text-xs font-semibold px-2 py-0.5 rounded-md border ${getBadgeClass(findOptionBadge(userLevels, user.userLevel))}`}
+                                      title={findOptionDescription(userLevels, user.userLevel)}
+                                    >
+                                      {findOptionLabel(userLevels, user.userLevel)}
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className={`text-xs font-semibold px-2 py-0.5 rounded-md border ${tierMeta.badgeClass}`}
+                                    >
+                                      {tierMeta.pillText} &bull; Level {user.tier}
+                                    </span>
+                                  ))}
+                              </div>
+                              {getHasAccount(user) && (
+                                <span className="text-xs text-slate-500 font-medium">
+                                  {ROLE_DEFINITIONS[user.role]?.label || user.role}
                                 </span>
                               )}
-                              <span className="text-xs text-slate-500 font-medium">
-                                {ROLE_DEFINITIONS[user.role]?.label || user.role}
-                              </span>
                             </div>
                           </td>
 
@@ -1551,6 +1996,15 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
                           <tr className="bg-violet-50/70 border-b border-violet-200">
                             <td colSpan={4} className="p-3.5">
                               {renderInlineAccessEditor(user)}
+                            </td>
+                          </tr>
+                        )}
+
+                        {/* Expandable Sub-Row: + Buat Akun Login ERP Inline */}
+                        {isAuthorized && inlineProvisionUserId === String(user.id) && (
+                          <tr className="bg-blue-50/70 border-b border-blue-200">
+                            <td colSpan={4} className="p-3.5">
+                              {renderInlineProvisionEditor(user)}
                             </td>
                           </tr>
                         )}

@@ -117,6 +117,7 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
   hrd: [
     { id: 'user_management', label: 'User Management', icon: ShieldCheck, endpoint: '/user-management' },
     { id: 'employees', label: 'Database Karyawan', icon: Users, endpoint: '/hrd/employees' },
+    { id: 'trainings', label: 'Training & Sertifikat', icon: Award, endpoint: '/hrd/trainings' },
     { id: 'cuti', label: 'Pengajuan Cuti', icon: Calendar, endpoint: '/hrd/leave-requests' },
     { id: 'sakit_izin', label: 'Sakit / Izin Lainnya', icon: FileText, endpoint: '/hrd/leave-requests' },
     { id: 'exit_permits', label: 'Izin Meninggalkan Tempat Kerja', icon: Navigation, endpoint: '/hrd/exit-permits' },

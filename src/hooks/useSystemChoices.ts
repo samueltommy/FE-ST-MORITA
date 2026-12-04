@@ -56,9 +56,25 @@ export const DEFAULT_USER_LEVELS: SelectOption[] = [
 export const DEFAULT_EMPLOYMENT_STATUSES: SelectOption[] = [
   { value: 'PERMANENT', label: 'Permanent (Karyawan Tetap)', badgeVariant: 'success', badge_variant: 'success' },
   { value: 'CONTRACT', label: 'Contract (PKWT)', badgeVariant: 'primary', badge_variant: 'primary' },
+  { value: 'DAILY', label: 'Harian (Pekerja Harian Lepas)', badgeVariant: 'secondary', badge_variant: 'secondary' },
   { value: 'PROBATION', label: 'Probation (Masa Percobaan)', badgeVariant: 'warning', badge_variant: 'warning' },
   { value: 'INTERNSHIP', label: 'Internship (Magang)', badgeVariant: 'info', badge_variant: 'info' },
   { value: 'RESIGNED', label: 'Resigned (Non-Aktif)', badgeVariant: 'destructive', badge_variant: 'destructive' },
+];
+
+export const BLOOD_TYPE_OPTIONS: SelectOption[] = [
+  { value: 'A', label: 'A' },
+  { value: 'B', label: 'B' },
+  { value: 'AB', label: 'AB' },
+  { value: 'O', label: 'O' },
+  { value: 'A+', label: 'A+' },
+  { value: 'A-', label: 'A-' },
+  { value: 'B+', label: 'B+' },
+  { value: 'B-', label: 'B-' },
+  { value: 'AB+', label: 'AB+' },
+  { value: 'AB-', label: 'AB-' },
+  { value: 'O+', label: 'O+' },
+  { value: 'O-', label: 'O-' },
 ];
 
 export const DEFAULT_MARITAL_STATUSES: SelectOption[] = [

@@ -18,6 +18,7 @@ import {
   DoorOpen,
   Plane,
   UserCog,
+  Award,
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { VehicleBooking, SalesOutdoorVisit } from '../../types';
@@ -33,6 +34,7 @@ import { LeaveAndSickTab } from './LeaveAndSickTab';
 import { ExitPermitsTab } from './ExitPermitsTab';
 import { VehiclesAndBookingsTab } from './VehiclesAndBookingsTab';
 import { OutOfTownVisitsTab } from './OutOfTownVisitsTab';
+import { TrainingsTab } from './TrainingsTab';
 import { MyEmployeeProfileView } from './MyEmployeeProfileView';
 import { ModulePageHeader, PageOptionItem } from '../../components/layout/ModulePageHeader';
 import { ModuleFeatureHub, ModuleFeatureHubItem } from '../../components/layout/ModuleFeatureHub';
@@ -184,9 +186,15 @@ export const HrdModule: React.FC = () => {
       id: 'employees',
       label: isHrdAdmin ? 'Database Karyawan' : 'Profil & Sisa Cuti Saya',
       subtitle: isHrdAdmin
-        ? '17 grup profil & berkas karyawan'
+        ? 'Profil lengkap & berkas karyawan'
         : 'Profil pribadi & sisa cuti aktif',
       icon: Users,
+    },
+    {
+      id: 'trainings',
+      label: 'Training & Sertifikat',
+      subtitle: 'Pendaftaran massal & riwayat sertifikat',
+      icon: Award,
     },
     {
       id: 'cuti',
@@ -243,13 +251,23 @@ export const HrdModule: React.FC = () => {
         id: 'employees',
         label: isHrdAdmin ? 'Database Karyawan' : 'Profil & Sisa Cuti Saya',
         subtitle: isHrdAdmin
-          ? 'Direktori data induk karyawan, 17 grup profil lengkap & berkas KTP/KK/NPWP/Ijazah'
+          ? 'Direktori data induk karyawan, profil lengkap & berkas KTP/KK/NPWP/Ijazah'
           : 'Lihat profil kepegawaian dan sisa kuota cuti tahunan Anda',
         icon: Users,
         iconColor: 'text-purple-600',
-        badge: isHrdAdmin ? '17 Field Group' : 'Profil Saya',
+        badge: isHrdAdmin ? 'Master Data' : 'Profil Saya',
         badgeColor: 'bg-purple-100 text-purple-800 border-purple-200',
         onClick: () => appStore.setActiveSubFeature('hrd', 'employees'),
+      },
+      {
+        id: 'trainings',
+        label: 'Training & Sertifikat',
+        subtitle: 'Pendaftaran pelatihan karyawan secara massal maupun perorangan beserta unggah sertifikat',
+        icon: Award,
+        iconColor: 'text-indigo-600',
+        badge: 'Massal',
+        badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+        onClick: () => appStore.setActiveSubFeature('hrd', 'trainings'),
       },
       {
         id: 'cuti',
@@ -313,7 +331,9 @@ export const HrdModule: React.FC = () => {
         : 'employees'
       : rawSub === 'employees'
         ? 'employees'
-        : rawSub === 'cuti' || rawSub === 'leave_requests' || rawSub === 'requests'
+        : rawSub === 'trainings'
+          ? 'trainings'
+          : rawSub === 'cuti' || rawSub === 'leave_requests' || rawSub === 'requests'
           ? 'cuti'
           : rawSub === 'sakit_izin'
             ? 'sakit_izin'
@@ -347,6 +367,8 @@ export const HrdModule: React.FC = () => {
       {currentTab === 'employees' && (
         isHrdAdmin ? <UserManagementModule hideHeader={true} /> : <MyEmployeeProfileView />
       )}
+
+      {currentTab === 'trainings' && <TrainingsTab />}
 
       {currentTab === 'cuti' && <LeaveAndSickTab requestGroup="CUTI" />}
 
