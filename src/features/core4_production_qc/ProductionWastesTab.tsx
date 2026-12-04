@@ -2,8 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Plus,
   Search,
-  ChevronRight,
-  ChevronDown,
   Pencil,
   Trash2,
   Printer,
@@ -73,7 +71,6 @@ export const ProductionWastesTab: React.FC = () => {
   const [selectedWaste, setSelectedWaste] = useState<WasteRecord | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<WastePayload>(emptyDraft);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [voidTarget, setVoidTarget] = useState<WasteRecord | null>(null);
 
   const { data: res, isLoading } = useQuery({
@@ -810,139 +807,99 @@ export const ProductionWastesTab: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  list.map((w) => {
-                    const isExp = expandedId === w.id;
-                    return (
-                      <React.Fragment key={w.id}>
-                        <tr className="hover:bg-slate-50/80">
-                          <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
+                  list.map((w) => (
+                    <tr
+                      key={w.id}
+                      onClick={() => openDetail(w)}
+                      className="hover:bg-slate-50/80 cursor-pointer"
+                    >
+                      <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
+                        <div className="font-mono font-bold text-slate-800">{w.wasteCode}</div>
+                        <div className="text-xs text-slate-400">
+                          {w.wasteDate || w.createdAt || '-'}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
+                        <span
+                          className={`px-2 py-0.5 rounded text-xs font-bold ${
+                            w.type === 'PRODUCT_WASTE'
+                              ? 'bg-rose-50 text-rose-700'
+                              : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {w.type === 'PRODUCT_WASTE' ? '3.6.1 PRODUCT' : '3.5.1 RM'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 border-r border-slate-100">
+                        <div className="font-semibold text-slate-800">{w.itemName}</div>
+                        <div className="text-xs font-mono text-slate-400">
+                          LOT: {w.lotNumber || '-'}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 border-r border-slate-100 text-right font-mono font-bold whitespace-nowrap">
+                        {w.qty}{' '}
+                        <span className="text-xs font-normal text-slate-500">
+                          {w.unit || ''}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 border-r border-slate-100 text-center">
+                        {renderSeverityBadge(w.severity)}
+                      </td>
+                      <td className="px-4 py-3 border-r border-slate-100 truncate max-w-[220px]">
+                        {w.reason || '-'}
+                      </td>
+                      <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
+                        {w.reportedByName || '-'}
+                      </td>
+                      <td
+                        className="px-4 py-3 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openDetail(w)}
+                            title="Buka Lembar Kerja"
+                            className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              printProductionHtmlReport(`/production/wastes/${w.id}/print`).catch(
+                                (e) => toast.error(e?.message || 'Gagal mencetak laporan waste')
+                              )
+                            }
+                            title="Cetak Laporan Waste"
+                            className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                          {canWrite && (
                             <button
                               type="button"
-                              onClick={() => setExpandedId(isExp ? null : w.id)}
-                              className="inline-flex items-center gap-1 font-mono font-bold text-slate-800 hover:text-blue-700 cursor-pointer"
+                              onClick={() => openEdit(w)}
+                              title="Edit Limbah"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
                             >
-                              {isExp ? (
-                                <ChevronDown className="w-4 h-4" />
-                              ) : (
-                                <ChevronRight className="w-4 h-4" />
-                              )}
-                              <span>{w.wasteCode}</span>
+                              <Pencil className="w-4 h-4" />
                             </button>
-                            <div className="text-xs text-slate-400 pl-5">
-                              {w.wasteDate || w.createdAt || '-'}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
-                            <span
-                              className={`px-2 py-0.5 rounded text-xs font-bold ${
-                                w.type === 'PRODUCT_WASTE'
-                                  ? 'bg-rose-50 text-rose-700'
-                                  : 'bg-amber-50 text-amber-800'
-                              }`}
+                          )}
+                          {canWrite && (
+                            <button
+                              type="button"
+                              onClick={() => setVoidTarget(w)}
+                              title="Batalkan"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
                             >
-                              {w.type === 'PRODUCT_WASTE' ? '3.6.1 PRODUCT' : '3.5.1 RM'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            <div className="font-semibold text-slate-800">{w.itemName}</div>
-                            <div className="text-xs font-mono text-slate-400">
-                              LOT: {w.lotNumber || '-'}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-right font-mono font-bold whitespace-nowrap">
-                            {w.qty}{' '}
-                            <span className="text-xs font-normal text-slate-500">
-                              {w.unit || ''}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-center">
-                            {renderSeverityBadge(w.severity)}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 truncate max-w-[220px]">
-                            {w.reason || '-'}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
-                            {w.reportedByName || '-'}
-                          </td>
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex gap-1">
-                              <button
-                                type="button"
-                                onClick={() => openDetail(w)}
-                                title="Buka Lembar Kerja"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                              >
-                                <Eye className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  printProductionHtmlReport(`/production/wastes/${w.id}/print`).catch(
-                                    (e) => toast.error(e?.message || 'Gagal mencetak laporan waste')
-                                  )
-                                }
-                                title="Cetak Laporan Waste"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                              >
-                                <Printer className="w-4 h-4" />
-                              </button>
-                              {canWrite && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEdit(w)}
-                                  title="Edit Limbah"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                              )}
-                              {canWrite && (
-                                <button
-                                  type="button"
-                                  onClick={() => setVoidTarget(w)}
-                                  title="Batalkan"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-
-                        {isExp && (
-                          <tr className="bg-slate-50/90 border-b border-slate-200">
-                            <td colSpan={8} className="p-4">
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm bg-white rounded-xl border border-slate-200 p-3.5">
-                                <div>
-                                  <div className="text-xs font-bold uppercase text-slate-400">
-                                    Root Cause (Akar Masalah)
-                                  </div>
-                                  <div className="mt-1 text-slate-800">{w.rootCause || '-'}</div>
-                                </div>
-                                <div>
-                                  <div className="text-xs font-bold uppercase text-slate-400">
-                                    Corrective Action
-                                  </div>
-                                  <div className="mt-1 text-slate-800">
-                                    {w.correctiveAction || '-'}
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className="text-xs font-bold uppercase text-slate-400">
-                                    Preventive Action
-                                  </div>
-                                  <div className="mt-1 text-slate-800">
-                                    {w.preventiveAction || '-'}
-                                  </div>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>

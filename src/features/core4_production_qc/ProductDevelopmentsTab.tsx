@@ -2,8 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Plus,
   Search,
-  ChevronRight,
-  ChevronDown,
   Pencil,
   Trash2,
   Printer,
@@ -35,6 +33,7 @@ import { formatIDR } from '../../utils/invoiceCalculator';
 import { decodeFormMeta, encodeFormMeta } from '../../utils/formMetaCodec';
 import type { ProductDevelopment } from '../../types/productionQc';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { ActionModal } from '../../components/shared/ActionModal';
 import { useRBAC } from '../../hooks/useRBAC';
 import {
   ExcelColumn,
@@ -214,7 +213,7 @@ export const ProductDevelopmentsTab: React.FC = () => {
   const [pdMeta, setPdMeta] = useState<PdSheetMeta>(emptyPdMeta);
   const [uploading, setUploading] = useState(false);
 
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [approvalTarget, setApprovalTarget] = useState<ProductDevelopment | null>(null);
   const [approvalDraft, setApprovalDraft] = useState({
     specVersion: 'v2.0-FINAL',
     specDocumentUrl: '',
@@ -300,7 +299,7 @@ export const ProductDevelopmentsTab: React.FC = () => {
           ? 'Permohonan Pengembangan Produk DISETUJUI (APPROVED)'
           : 'Permohonan Pengembangan Produk DITOLAK (REJECTED)'
       );
-      setExpandedId(null);
+      setApprovalTarget(null);
       if (worksheetMode === 'detail') {
         setWorksheetMode('list');
         setSelectedDev(null);
@@ -2082,252 +2081,126 @@ export const ProductDevelopmentsTab: React.FC = () => {
                   </tr>
                 ) : (
                   list.map((d) => {
-                    const isExp = expandedId === d.id;
                     const specHref = resolveProductionFileUrl(d.specDocumentUrl);
                     const specDecoded = decodeFormMeta<PdSheetMeta>(d.specNotes);
-                    const appDecoded = decodeFormMeta<ApprovalMeta>(d.approvalNotes);
-                    const rowMoq = appDecoded.meta.approvalMoq || specDecoded.meta.approvalMoq;
                     return (
-                      <React.Fragment key={d.id}>
-                        <tr className="hover:bg-slate-50/80">
-                          <td className="px-4 py-3 border-r border-slate-100 font-mono font-bold whitespace-nowrap">
+                      <tr
+                        key={d.id}
+                        onClick={() => openDetail(d)}
+                        className="hover:bg-slate-50/80 cursor-pointer"
+                      >
+                        <td className="px-4 py-3 border-r border-slate-100 font-mono font-bold text-slate-800 whitespace-nowrap">
+                          {d.projectCode}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100">
+                          <div className="font-semibold text-slate-800">{d.productName}</div>
+                          <div className="text-xs text-slate-400">
+                            {specDecoded.meta.productType
+                              ? `${specDecoded.meta.productType} • ${d.category}`
+                              : d.category}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100">
+                          {d.sizeSpec || '-'}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono">
+                          <div>{formatIDR(d.targetPrice)}</div>
+                          {specDecoded.meta.ppnMode && specDecoded.meta.ppnMode !== 'Blank' && (
+                            <div className="text-[11px] text-slate-400">
+                              {specDecoded.meta.ppnMode}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono">
+                          {d.monthlyQtyEstimate.toLocaleString('id-ID')}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100">
+                          <div className="font-medium">{d.customerName || '-'}</div>
+                          <div className="text-xs text-slate-400">
+                            {specDecoded.meta.signMadeByMarketing || d.requestedByName || '-'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
+                          <span className="font-mono font-bold text-slate-700">
+                            {d.specVersion}
+                          </span>
+                          {specHref && (
+                            <a
+                              href={specHref}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="ml-2 inline-flex items-center gap-0.5 text-blue-600 hover:underline text-xs"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" /> Spec
+                            </a>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-center">
+                          {renderBadge(d.status)}
+                        </td>
+                        <td
+                          className="px-4 py-3 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1 whitespace-nowrap">
+                            {canApproveRnd && d.status !== 'APPROVED' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setApprovalTarget(d);
+                                  initApprovalDraftFrom(d);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                              >
+                                Approval R&amp;D
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => {
-                                const next = isExp ? null : d.id;
-                                setExpandedId(next);
-                                if (next) initApprovalDraftFrom(d);
-                              }}
-                              className="inline-flex items-center gap-1 hover:text-blue-700 cursor-pointer"
+                              onClick={() => openDetail(d)}
+                              title="Buka Lembar Kerja PD Sheet"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
                             >
-                              {isExp ? (
-                                <ChevronDown className="w-4 h-4" />
-                              ) : (
-                                <ChevronRight className="w-4 h-4" />
-                              )}
-                              <span>{d.projectCode}</span>
+                              <Eye className="w-4 h-4" />
                             </button>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            <div className="font-semibold text-slate-800">{d.productName}</div>
-                            <div className="text-xs text-slate-400">
-                              {specDecoded.meta.productType
-                                ? `${specDecoded.meta.productType} • ${d.category}`
-                                : d.category}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            {d.sizeSpec || '-'}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-right font-mono">
-                            <div>{formatIDR(d.targetPrice)}</div>
-                            {specDecoded.meta.ppnMode && specDecoded.meta.ppnMode !== 'Blank' && (
-                              <div className="text-[11px] text-slate-400">
-                                {specDecoded.meta.ppnMode}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-right font-mono">
-                            {d.monthlyQtyEstimate.toLocaleString('id-ID')}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            <div className="font-medium">{d.customerName || '-'}</div>
-                            <div className="text-xs text-slate-400">
-                              {specDecoded.meta.signMadeByMarketing || d.requestedByName || '-'}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
-                            <span className="font-mono font-bold text-slate-700">
-                              {d.specVersion}
-                            </span>
-                            {specHref && (
-                              <a
-                                href={specHref}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="ml-2 inline-flex items-center gap-0.5 text-blue-600 hover:underline text-xs"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" /> Spec
-                              </a>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-center">
-                            {renderBadge(d.status)}
-                          </td>
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1 whitespace-nowrap">
-                              {canApproveRnd && d.status !== 'APPROVED' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setExpandedId(d.id);
-                                    initApprovalDraftFrom(d);
-                                  }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-                                >
-                                  Approval R&amp;D
-                                </button>
-                              )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                printProductionHtmlReport(
+                                  `/production/product-developments/${d.id}/print-approval`
+                                ).catch((e) =>
+                                  toast.error(e?.message || 'Gagal mencetak Approval Sheet')
+                                )
+                              }
+                              title="Cetak Approval Sheet"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            {canWriteDev && (
                               <button
                                 type="button"
-                                onClick={() => openDetail(d)}
-                                title="Buka Lembar Kerja PD Sheet"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                onClick={() => openEdit(d)}
+                                title="Edit PD Sheet"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
                               >
-                                <Eye className="w-4 h-4" />
+                                <Pencil className="w-4 h-4" />
                               </button>
+                            )}
+                            {canWriteDev && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  printProductionHtmlReport(
-                                    `/production/product-developments/${d.id}/print-approval`
-                                  ).catch((e) =>
-                                    toast.error(e?.message || 'Gagal mencetak Approval Sheet')
-                                  )
-                                }
-                                title="Cetak Approval Sheet"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                onClick={() => setVoidTarget(d)}
+                                title="Batalkan"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
                               >
-                                <Printer className="w-4 h-4" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
-                              {canWriteDev && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEdit(d)}
-                                  title="Edit PD Sheet"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                              )}
-                              {canWriteDev && (
-                                <button
-                                  type="button"
-                                  onClick={() => setVoidTarget(d)}
-                                  title="Batalkan"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-
-                        {isExp && (
-                          <tr className="bg-purple-50/70 border-b border-purple-200">
-                            <td colSpan={9} className="p-4 space-y-2.5 text-sm">
-                              <div className="text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
-                                <span>
-                                  <strong>Purpose:</strong> {getPurposeSummary(specDecoded.meta)}
-                                </span>
-                                <span>
-                                  <strong>MOQ:</strong> {rowMoq || '-'}
-                                </span>
-                                <span>
-                                  <strong>Catatan Spec:</strong> {specDecoded.text || '-'}
-                                </span>
-                                <span>
-                                  <strong>Catatan Trial:</strong> {d.trialNotes || '-'}
-                                </span>
-                              </div>
-                              {canApproveRnd && d.status !== 'APPROVED' ? (
-                                <div className="bg-white rounded-xl border border-purple-200 p-3.5 flex flex-wrap items-end gap-2.5">
-                                  <span className="font-bold text-purple-800 w-full text-xs">
-                                    4.2.2 Approval Sampel Akhir (Khusus R&amp;D)
-                                  </span>
-                                  <label className="space-y-0.5">
-                                    <span className="text-xs font-semibold">Versi Spec Final</span>
-                                    <input
-                                      type="text"
-                                      value={approvalDraft.specVersion}
-                                      onChange={(e) =>
-                                        setApprovalDraft({
-                                          ...approvalDraft,
-                                          specVersion: e.target.value,
-                                        })
-                                      }
-                                      className="w-28 px-2.5 py-1.5 rounded border border-slate-300 font-mono text-sm"
-                                    />
-                                  </label>
-                                  <label className="space-y-0.5">
-                                    <span className="text-xs font-semibold">MOQ</span>
-                                    <input
-                                      type="text"
-                                      placeholder="MOQ..."
-                                      value={approvalDraft.approvalMoq}
-                                      onChange={(e) =>
-                                        setApprovalDraft({
-                                          ...approvalDraft,
-                                          approvalMoq: e.target.value,
-                                        })
-                                      }
-                                      className="w-28 px-2.5 py-1.5 rounded border border-slate-300 text-sm"
-                                    />
-                                  </label>
-                                  <label className="inline-flex items-center gap-1 px-3 py-2 rounded border border-slate-300 bg-slate-50 text-xs font-semibold cursor-pointer">
-                                    {uploading ? (
-                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                    ) : (
-                                      <Upload className="w-3.5 h-3.5" />
-                                    )}
-                                    <span>
-                                      {approvalDraft.specDocumentUrl
-                                        ? 'Ganti Dok. Spec'
-                                        : 'Upload Dok. Spec'}
-                                    </span>
-                                    <input
-                                      type="file"
-                                      className="hidden"
-                                      accept=".pdf,image/*,.doc,.docx"
-                                      onChange={(e) =>
-                                        e.target.files?.[0] &&
-                                        handleUploadSpec(e.target.files[0], 'approval')
-                                      }
-                                    />
-                                  </label>
-                                  <input
-                                    type="text"
-                                    placeholder="Alasan / catatan approval R&D..."
-                                    value={approvalDraft.notes}
-                                    onChange={(e) =>
-                                      setApprovalDraft({ ...approvalDraft, notes: e.target.value })
-                                    }
-                                    className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded border border-slate-300 text-sm"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      approveMut.mutate({ id: d.id, action: 'APPROVE' })
-                                    }
-                                    disabled={approveMut.isPending}
-                                    className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
-                                  >
-                                    <CheckCircle2 className="w-3.5 h-3.5" /> Approve Sampel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      approveMut.mutate({ id: d.id, action: 'REJECT' })
-                                    }
-                                    disabled={approveMut.isPending}
-                                    className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg bg-rose-600 text-white text-xs font-bold cursor-pointer"
-                                  >
-                                    <XCircle className="w-3.5 h-3.5" /> Reject
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="text-slate-600">
-                                  <strong>Status:</strong> {getApprovalResultLabel(d.status)} •{' '}
-                                  <strong>Disetujui Oleh:</strong> {d.approvedBy || '-'} •{' '}
-                                  <strong>Alasan / Catatan Approval:</strong>{' '}
-                                  {appDecoded.text || '-'}
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })
                 )}
@@ -2360,6 +2233,117 @@ export const ProductDevelopmentsTab: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ActionModal
+        open={Boolean(approvalTarget)}
+        onClose={() => setApprovalTarget(null)}
+        title="4.2.2 Approval Sampel Akhir (Khusus R&D)"
+        subtitle={
+          approvalTarget
+            ? `${approvalTarget.projectCode} • ${approvalTarget.productName}${approvalTarget.customerName ? ` (${approvalTarget.customerName})` : ''}`
+            : undefined
+        }
+        icon={<CheckCircle2 className="w-5 h-5 text-purple-600" />}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setApprovalTarget(null)}
+              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                approvalTarget && approveMut.mutate({ id: approvalTarget.id, action: 'REJECT' })
+              }
+              disabled={approveMut.isPending}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              <XCircle className="w-3.5 h-3.5" /> Reject
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                approvalTarget && approveMut.mutate({ id: approvalTarget.id, action: 'APPROVE' })
+              }
+              disabled={approveMut.isPending}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" /> Approve Sampel
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="text-xs font-bold text-slate-600">Versi Spec Final</span>
+              <input
+                type="text"
+                value={approvalDraft.specVersion}
+                onChange={(e) =>
+                  setApprovalDraft({ ...approvalDraft, specVersion: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-sm"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-bold text-slate-600">MOQ</span>
+              <input
+                type="text"
+                placeholder="MOQ..."
+                value={approvalDraft.approvalMoq}
+                onChange={(e) =>
+                  setApprovalDraft({ ...approvalDraft, approvalMoq: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold cursor-pointer">
+              {uploading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {approvalDraft.specDocumentUrl ? 'Ganti Dok. Spec Final' : 'Upload Dok. Spec Final'}
+              </span>
+              <input
+                type="file"
+                className="hidden"
+                accept=".pdf,image/*,.doc,.docx"
+                onChange={(e) =>
+                  e.target.files?.[0] && handleUploadSpec(e.target.files[0], 'approval')
+                }
+              />
+            </label>
+            {approvalDraft.specDocumentUrl && (
+              <a
+                href={resolveProductionFileUrl(approvalDraft.specDocumentUrl) || '#'}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Lihat Dokumen Terlampir
+              </a>
+            )}
+          </div>
+          <label className="block space-y-1">
+            <span className="text-xs font-bold text-slate-600">Alasan / Catatan Approval R&amp;D</span>
+            <textarea
+              rows={3}
+              placeholder="Alasan / catatan approval R&D..."
+              value={approvalDraft.notes}
+              onChange={(e) => setApprovalDraft({ ...approvalDraft, notes: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+          </label>
+        </div>
+      </ActionModal>
 
       <ConfirmActionModal
         open={Boolean(voidTarget)}

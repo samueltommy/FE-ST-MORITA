@@ -2,8 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Plus,
   Search,
-  ChevronRight,
-  ChevronDown,
   Pencil,
   Trash2,
   Save,
@@ -159,7 +157,6 @@ export const ProductionOutputsTab: React.FC = () => {
   const [selectedOutput, setSelectedOutput] = useState<ProductionOutputRecord | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<OutputDraft>(emptyDraft);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [voidTarget, setVoidTarget] = useState<ProductionOutputRecord | null>(null);
 
   const { data: res, isLoading } = useQuery({
@@ -1675,151 +1672,86 @@ export const ProductionOutputsTab: React.FC = () => {
                   </tr>
                 ) : (
                   outputs.map((o) => {
-                    const isExp = expandedId === o.id;
                     const parsed = parseOutputRecord(o);
                     return (
-                      <React.Fragment key={o.id}>
-                        <tr className="hover:bg-slate-50/80">
-                          <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
+                      <tr
+                        key={o.id}
+                        onClick={() => openDetail(o)}
+                        className="hover:bg-slate-50/80 cursor-pointer"
+                      >
+                        <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
+                          <div className="font-mono font-bold text-slate-800">{o.spkNumber}</div>
+                          <div className="text-xs text-slate-400 font-mono">
+                            {parsed.docNumber} • {parsed.issuedDate}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100">
+                          <div className="font-semibold text-slate-800">{o.itemName}</div>
+                          <div className="text-xs font-mono text-blue-700">
+                            {o.lotNumber}
+                            {parsed.sizeSpec ? ` • ${parsed.sizeSpec}` : ''}
+                          </div>
+                          {parsed.customerName && (
+                            <div className="text-xs text-slate-500">{parsed.customerName}</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100">
+                          <div className="font-medium">{o.operatorName || '-'}</div>
+                          <div className="text-xs text-slate-400">
+                            Shift {o.shiftNumber} • {o.machineLine || '-'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono font-bold text-emerald-700">
+                          {o.goodQty}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono font-bold text-rose-600">
+                          {o.ngQty}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono text-amber-700">
+                          {o.reworkQty}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono text-slate-600">
+                          {o.wasteQty}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono">
+                          {o.downtimeMinutes}
+                        </td>
+                        <td
+                          className="px-4 py-3 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setExpandedId(isExp ? null : o.id)}
-                              className="inline-flex items-center gap-1 font-mono font-bold text-slate-800 hover:text-blue-700 cursor-pointer"
+                              onClick={() => openDetail(o)}
+                              title="Buka Lembar Kerja RM-PPIC-201"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
                             >
-                              {isExp ? (
-                                <ChevronDown className="w-4 h-4" />
-                              ) : (
-                                <ChevronRight className="w-4 h-4" />
-                              )}
-                              <span>{o.spkNumber}</span>
+                              <Eye className="w-4 h-4" />
                             </button>
-                            <div className="text-xs text-slate-400 pl-5 font-mono">
-                              {parsed.docNumber} • {parsed.issuedDate}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            <div className="font-semibold text-slate-800">{o.itemName}</div>
-                            <div className="text-xs font-mono text-blue-700">
-                              {o.lotNumber}
-                              {parsed.sizeSpec ? ` • ${parsed.sizeSpec}` : ''}
-                            </div>
-                            {parsed.customerName && (
-                              <div className="text-xs text-slate-500">{parsed.customerName}</div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            <div className="font-medium">{o.operatorName || '-'}</div>
-                            <div className="text-xs text-slate-400">
-                              Shift {o.shiftNumber} • {o.machineLine || '-'}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-right font-mono font-bold text-emerald-700">
-                            {o.goodQty}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-right font-mono font-bold text-rose-600">
-                            {o.ngQty}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-right font-mono text-amber-700">
-                            {o.reworkQty}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-right font-mono text-slate-600">
-                            {o.wasteQty}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-right font-mono">
-                            {o.downtimeMinutes}
-                          </td>
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
+                            {canWrite && (
                               <button
                                 type="button"
-                                onClick={() => openDetail(o)}
-                                title="Buka Lembar Kerja RM-PPIC-201"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                onClick={() => openEdit(o)}
+                                title="Edit Output"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
                               >
-                                <Eye className="w-4 h-4" />
+                                <Pencil className="w-4 h-4" />
                               </button>
-                              {canWrite && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEdit(o)}
-                                  title="Edit Output"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                              )}
-                              {canWrite && (
-                                <button
-                                  type="button"
-                                  onClick={() => setVoidTarget(o)}
-                                  title="Batalkan Output"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                        {isExp && (
-                          <tr className="bg-slate-50/90 border-b border-slate-200">
-                            <td colSpan={9} className="p-4 text-sm space-y-2.5">
-                              <div className="flex flex-wrap gap-3 text-xs text-slate-700">
-                                {parsed.proses1Name && (
-                                  <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200">
-                                    <strong>Proses I ({parsed.proses1Name}):</strong> OK{' '}
-                                    {parsed.proses1Ok} • NG {parsed.proses1Ng} • Sisa{' '}
-                                    {parsed.proses1Sisa}
-                                  </span>
-                                )}
-                                {parsed.proses2Name && (
-                                  <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200">
-                                    <strong>Proses II ({parsed.proses2Name}):</strong> OK{' '}
-                                    {parsed.proses2Ok} • NG {parsed.proses2Ng} • Sisa{' '}
-                                    {parsed.proses2Sisa}
-                                  </span>
-                                )}
-                                {(parsed.handedOverBy ||
-                                  parsed.receivedBy ||
-                                  parsed.acknowledgedBy) && (
-                                  <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200">
-                                    Diserahkan: <strong>{parsed.handedOverBy || '-'}</strong> •
-                                    Diterima: <strong>{parsed.receivedBy || '-'}</strong> •
-                                    Diketahui: <strong>{parsed.acknowledgedBy || '-'}</strong>
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="font-bold text-slate-700">
-                                Pemotongan Batch RM ({o.rmConsumptions.length})
-                              </div>
-                              {o.rmConsumptions.length === 0 ? (
-                                <div className="text-slate-400">
-                                  Tidak ada pemotongan RM tercatat.
-                                </div>
-                              ) : (
-                                <div className="flex flex-wrap gap-2">
-                                  {o.rmConsumptions.map((c, idx) => (
-                                    <span
-                                      key={idx}
-                                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-mono text-xs"
-                                    >
-                                      LOT: {c.lotNumber || c.stockInventoryId} • Dipakai:{' '}
-                                      <strong>{c.qtyUsed}</strong>
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                              {o.defectReason && (
-                                <div className="text-rose-700">Alasan NG: {o.defectReason}</div>
-                              )}
-                              {parsed.plainNotes && (
-                                <div className="text-slate-600">Catatan: {parsed.plainNotes}</div>
-                              )}
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
+                            )}
+                            {canWrite && (
+                              <button
+                                type="button"
+                                onClick={() => setVoidTarget(o)}
+                                title="Batalkan Output"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })
                 )}

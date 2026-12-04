@@ -2,8 +2,7 @@ import React, { useState, useMemo } from 'react';
 import {
   Plus,
   Search,
-  ChevronRight,
-  ChevronDown,
+  Eye,
   Pencil,
   Trash2,
   Save,
@@ -33,6 +32,7 @@ import {
 } from '../../services/financeService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { ActionModal } from '../../components/shared/ActionModal';
 import {
   EXCEL_CELL,
   ExcelColumn,
@@ -95,7 +95,7 @@ export const CustomerPosTab: React.FC<Props> = ({ canMutate }) => {
   const [draft, setDraft] = useState<PoDraft>(emptyDraft);
   const [uploading, setUploading] = useState(false);
 
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [detailPo, setDetailPo] = useState<CustomerPoRecord | null>(null);
   const [voidTarget, setVoidTarget] = useState<CustomerPoRecord | null>(null);
 
   const editingId = editingRecord?.id ?? null;
@@ -125,10 +125,14 @@ export const CustomerPosTab: React.FC<Props> = ({ canMutate }) => {
     queryFn: listMdmItemsApi,
   });
 
+  const activeDetailPo = detailPo
+    ? customerPos.find((po) => po.id === detailPo.id) || detailPo
+    : null;
+
   const { data: billingProgress, isLoading: isLoadingProgress } = useQuery({
-    queryKey: ['customerPoBillingProgress', expandedId],
-    queryFn: () => getCustomerPoBillingProgressApi(expandedId!),
-    enabled: Boolean(expandedId),
+    queryKey: ['customerPoBillingProgress', activeDetailPo?.id],
+    queryFn: () => getCustomerPoBillingProgressApi(activeDetailPo!.id),
+    enabled: Boolean(activeDetailPo?.id),
   });
 
   const invalidateAll = () => {
@@ -439,7 +443,15 @@ export const CustomerPosTab: React.FC<Props> = ({ canMutate }) => {
       render: (po) => {
         const isVoid = po.status === 'CANCELLED' || po.status === 'VOID';
         return (
-          <div className="inline-flex items-center gap-1">
+          <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setDetailPo(po)}
+              title="Detail Billing Progress & Rincian Item PO"
+              className="p-1.5 rounded-lg border border-slate-200 hover:bg-emerald-50 text-emerald-700 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+            </button>
             {canMutate && !isVoid && po.status !== 'CONVERTED_TO_IO' && (
               <button
                 type="button"
@@ -946,188 +958,94 @@ export const CustomerPosTab: React.FC<Props> = ({ canMutate }) => {
                   </tr>
                 ) : (
                   customerPos.map((po) => {
-                    const isExpanded = expandedId === po.id;
                     const fileHref = resolveFinanceFileUrl(po.fileUrl);
                     const isVoid = po.status === 'CANCELLED' || po.status === 'VOID';
 
                     return (
-                      <React.Fragment key={po.id}>
-                        <tr className={`hover:bg-slate-50/80 transition-colors ${isVoid ? 'opacity-60' : ''}`}>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">
+                      <tr
+                        key={po.id}
+                        onClick={() => setDetailPo(po)}
+                        className={`hover:bg-slate-50/80 transition-colors cursor-pointer ${isVoid ? 'opacity-60' : ''}`}
+                      >
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 text-blue-700 hover:underline">
+                            {po.poNumber}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">{po.date}</td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 font-semibold text-slate-800">{po.customerName}</td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200">
+                          <div className="flex items-center gap-1 text-slate-700">
+                            <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span className="truncate max-w-[180px]">{po.emailSender || '-'}</span>
+                          </div>
+                          <div className="text-xs text-slate-400 truncate max-w-[200px]">
+                            {po.emailSubject || '-'}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">{po.paymentTerm || '-'}</td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                          {formatIDR(po.totalAmount)}
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          {fileHref ? (
+                            <a
+                              href={fileHref}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-blue-600 hover:underline font-semibold text-xs"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" /> File PO
+                            </a>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 text-center">{getStatusBadge(po.status)}</td>
+                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setExpandedId(isExpanded ? null : po.id)}
-                              className="inline-flex items-center gap-1 hover:text-blue-700 cursor-pointer"
+                              onClick={() => setDetailPo(po)}
+                              title="Detail Billing Progress & Rincian Item PO"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-emerald-50 text-emerald-700 cursor-pointer"
                             >
-                              {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                              <span>{po.poNumber}</span>
+                              <Eye className="w-4 h-4" />
                             </button>
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">{po.date}</td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 font-semibold text-slate-800">{po.customerName}</td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200">
-                            <div className="flex items-center gap-1 text-slate-700">
-                              <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span className="truncate max-w-[180px]">{po.emailSender || '-'}</span>
-                            </div>
-                            <div className="text-xs text-slate-400 truncate max-w-[200px]">
-                              {po.emailSubject || '-'}
-                            </div>
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">{po.paymentTerm || '-'}</td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
-                            {formatIDR(po.totalAmount)}
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">
-                            {fileHref ? (
-                              <a
-                                href={fileHref}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-blue-600 hover:underline font-semibold text-xs"
+                            {canMutate && !isVoid && po.status !== 'CONVERTED_TO_IO' && (
+                              <button
+                                type="button"
+                                onClick={() => convertToIoMutation.mutate(po.id)}
+                                disabled={convertToIoMutation.isPending}
+                                title="Konversi PO menjadi Incoming Order (IO)"
+                                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                               >
-                                <ExternalLink className="w-3.5 h-3.5" /> File PO
-                              </a>
-                            ) : (
-                              <span className="text-slate-400">-</span>
+                                → Terbitkan IO
+                              </button>
                             )}
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 text-center">{getStatusBadge(po.status)}</td>
-                          <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              {canMutate && !isVoid && po.status !== 'CONVERTED_TO_IO' && (
-                                <button
-                                  type="button"
-                                  onClick={() => convertToIoMutation.mutate(po.id)}
-                                  disabled={convertToIoMutation.isPending}
-                                  title="Konversi PO menjadi Incoming Order (IO)"
-                                  className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                                >
-                                  → Terbitkan IO
-                                </button>
-                              )}
-                              {canMutate && !isVoid && (
-                                <button
-                                  type="button"
-                                  onClick={() => startEdit(po)}
-                                  title="Edit"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                              )}
-                              {canMutate && !isVoid && (
-                                <button
-                                  type="button"
-                                  onClick={() => setVoidTarget(po)}
-                                  title="Void / Batal"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-
-                        {isExpanded && (
-                          <tr className="bg-slate-50/90 border-b border-slate-200">
-                            <td colSpan={9} className="p-4 space-y-3">
-                              {/* PO Billing Progress Bar */}
-                              <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-1.5">
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                  <span className="font-bold text-slate-700">Progres Penagihan PO (Billing Progress)</span>
-                                  {isLoadingProgress ? (
-                                    <span className="text-slate-400">Memuat progres...</span>
-                                  ) : (
-                                    <span className="font-mono text-xs font-bold text-emerald-700">
-                                      {billingProgress?.billedPercentage ?? 0}% Tertagih ({billingProgress?.invoiceCount ?? 0} Inv)
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                                  <div
-                                    className="h-full bg-emerald-500 transition-all"
-                                    style={{ width: `${Math.min(100, billingProgress?.billedPercentage ?? 0)}%` }}
-                                  />
-                                </div>
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs pt-1">
-                                  <div>
-                                    <span className="text-slate-400">Total PO:</span>{' '}
-                                    <strong className="font-mono">{formatIDR(billingProgress?.totalPoAmount ?? po.totalAmount)}</strong>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-400">Sudah Ditagih:</span>{' '}
-                                    <strong className="font-mono text-emerald-700">{formatIDR(billingProgress?.billedAmount ?? 0)}</strong>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-400">Sisa Belum Ditagih:</span>{' '}
-                                    <strong className="font-mono text-amber-700">{formatIDR(billingProgress?.unbilledAmount ?? po.totalAmount)}</strong>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-400">Total DP:</span>{' '}
-                                    <strong className="font-mono text-blue-700">{formatIDR(billingProgress?.downPaymentTotal ?? 0)}</strong>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <div className="text-slate-600">
-                                  <strong>Diskon:</strong> {formatIDR(po.discount)} •{' '}
-                                  <strong>Freight:</strong> {formatIDR(po.freight)} •{' '}
-                                  <strong>PPN:</strong> {po.taxRate}%
-                                  {po.notes ? ` • Catatan: ${po.notes}` : ''}
-                                </div>
-                                {fileHref && (
-                                  <a
-                                    href={fileHref}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100"
-                                  >
-                                    <ExternalLink className="w-3.5 h-3.5" /> Download / Preview Lampiran PO
-                                  </a>
-                                )}
-                              </div>
-
-                              <div className="bg-white rounded-xl border border-slate-200 p-3">
-                                <div className="text-xs font-bold text-slate-700 mb-2">
-                                  Rincian Item Barang ({po.items?.length || 0})
-                                </div>
-                                {!po.items || po.items.length === 0 ? (
-                                  <div className="text-xs text-slate-400">Tidak ada rincian item barang pada PO ini.</div>
-                                ) : (
-                                  <table className="w-full text-xs">
-                                    <thead>
-                                      <tr className="text-[11px] text-slate-500 uppercase border-b border-slate-200">
-                                        <th className="py-1.5 text-left">Kode &amp; Nama Item</th>
-                                        <th className="py-1.5 text-right">Qty</th>
-                                        <th className="py-1.5 text-right">Harga Satuan</th>
-                                        <th className="py-1.5 text-right">Subtotal</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                      {po.items.map((it, idx) => (
-                                        <tr key={idx}>
-                                          <td className="py-1.5">
-                                            {it.itemCode ? `[${it.itemCode}] ` : ''}
-                                            {it.itemName || it.itemId}
-                                          </td>
-                                          <td className="py-1.5 text-right font-mono">{it.qty}</td>
-                                          <td className="py-1.5 text-right font-mono">{formatIDR(it.unitPrice)}</td>
-                                          <td className="py-1.5 text-right font-mono font-bold">
-                                            {formatIDR(it.subtotal ?? it.qty * it.unitPrice)}
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
+                            {canMutate && !isVoid && (
+                              <button
+                                type="button"
+                                onClick={() => startEdit(po)}
+                                title="Edit"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canMutate && !isVoid && (
+                              <button
+                                type="button"
+                                onClick={() => setVoidTarget(po)}
+                                title="Void / Batal"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })
                 )}
@@ -1161,6 +1079,153 @@ export const CustomerPosTab: React.FC<Props> = ({ canMutate }) => {
           </div>
         </div>
       )}
+
+      {/* Detail PO Customer Modal: Billing Progress & Rincian Item PO */}
+      <ActionModal
+        open={Boolean(activeDetailPo)}
+        onClose={() => setDetailPo(null)}
+        title={activeDetailPo ? `Detail PO Customer — ${activeDetailPo.poNumber}` : 'Detail PO Customer'}
+        subtitle={
+          activeDetailPo
+            ? `${activeDetailPo.customerName} • Tgl: ${activeDetailPo.date} • Term: ${activeDetailPo.paymentTerm || '-'}`
+            : undefined
+        }
+        maxWidthClass="max-w-4xl"
+        footer={
+          activeDetailPo ? (
+            <>
+              {resolveFinanceFileUrl(activeDetailPo.fileUrl) && (
+                <a
+                  href={resolveFinanceFileUrl(activeDetailPo.fileUrl)!}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Download / Preview Lampiran PO</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setDetailPo(null)}
+                className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {activeDetailPo && (() => {
+          const po = activeDetailPo;
+          return (
+            <div className="space-y-4">
+              {/* Billing Progress (Sudah Ditagih vs Sisa) */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-extrabold uppercase tracking-wider text-slate-700">
+                    Billing Progress (Sudah Ditagih vs Sisa)
+                  </span>
+                  {isLoadingProgress ? (
+                    <span className="text-slate-400">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin inline mr-1" /> Memuat progres...
+                    </span>
+                  ) : (
+                    <span className="font-mono text-xs font-bold text-emerald-700">
+                      {billingProgress?.billedPercentage ?? 0}% Tertagih ({billingProgress?.invoiceCount ?? 0} Inv)
+                    </span>
+                  )}
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 transition-all"
+                    style={{ width: `${Math.min(100, billingProgress?.billedPercentage ?? 0)}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs pt-1">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                    <div className="text-slate-500">Total PO</div>
+                    <div className="font-mono font-extrabold text-slate-900 mt-0.5">
+                      {formatIDR(billingProgress?.totalPoAmount ?? po.totalAmount)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5">
+                    <div className="text-emerald-700">Sudah Ditagih</div>
+                    <div className="font-mono font-extrabold text-emerald-700 mt-0.5">
+                      {formatIDR(billingProgress?.billedAmount ?? 0)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5">
+                    <div className="text-amber-700">Sisa Belum Ditagih</div>
+                    <div className="font-mono font-extrabold text-amber-700 mt-0.5">
+                      {formatIDR(billingProgress?.unbilledAmount ?? po.totalAmount)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-2.5">
+                    <div className="text-blue-700">Total DP</div>
+                    <div className="font-mono font-extrabold text-blue-700 mt-0.5">
+                      {formatIDR(billingProgress?.downPaymentTotal ?? 0)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Meta Biaya & E-mail */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                  <span><strong>Diskon:</strong> {formatIDR(po.discount)}</span>
+                  <span><strong>Freight:</strong> {formatIDR(po.freight)}</span>
+                  <span><strong>PPN:</strong> {po.taxRate}%</span>
+                  {po.emailSender && <span><strong>Pengirim:</strong> {po.emailSender}</span>}
+                  {po.emailSubject && <span><strong>Subjek:</strong> {po.emailSubject}</span>}
+                  {po.notes && <span><strong>Catatan:</strong> {po.notes}</span>}
+                </div>
+                <div>{getStatusBadge(po.status)}</div>
+              </div>
+
+              {/* Rincian Item PO */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                  Rincian Item PO ({po.items?.length || 0})
+                </div>
+                {!po.items || po.items.length === 0 ? (
+                  <div className="text-xs text-slate-400 py-3 text-center">
+                    Tidak ada rincian item barang pada PO ini.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="text-[11px] text-slate-500 uppercase border-b border-slate-200">
+                          <th className="py-2 text-left">Kode &amp; Nama Item</th>
+                          <th className="py-2 text-right">Qty</th>
+                          <th className="py-2 text-right">Harga Satuan</th>
+                          <th className="py-2 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {po.items.map((it, idx) => (
+                          <tr key={idx}>
+                            <td className="py-2">
+                              {it.itemCode ? `[${it.itemCode}] ` : ''}
+                              {it.itemName || it.itemId}
+                            </td>
+                            <td className="py-2 text-right font-mono">{it.qty}</td>
+                            <td className="py-2 text-right font-mono">{formatIDR(it.unitPrice)}</td>
+                            <td className="py-2 text-right font-mono font-bold">
+                              {formatIDR(it.subtotal ?? it.qty * it.unitPrice)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </ActionModal>
 
       <ConfirmActionModal
         open={Boolean(voidTarget)}

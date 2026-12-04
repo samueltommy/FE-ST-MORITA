@@ -2,8 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Plus,
   Search,
-  ChevronRight,
-  ChevronDown,
   Pencil,
   Trash2,
   Printer,
@@ -31,6 +29,7 @@ import {
 import { listMdmItemsApi } from '../../services/financeService';
 import type { ProductionPlan, BOMAllocationItem } from '../../types/productionQc';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { ActionModal } from '../../components/shared/ActionModal';
 import { useRBAC } from '../../hooks/useRBAC';
 import {
   ExcelColumn,
@@ -286,10 +285,9 @@ export const ProductionPlansTab: React.FC = () => {
   const [selectedPlan, setSelectedPlan] = useState<ProductionPlan | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<PlanDraft>(emptyDraft);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  // Inline & Detail Issue SPK bar state
-  const [issuingPlanId, setIssuingPlanId] = useState<string | null>(null);
+  // ActionModal & Detail Issue SPK state
+  const [issuingPlan, setIssuingPlan] = useState<ProductionPlan | null>(null);
   const [issueDraft, setIssueDraft] = useState<IssueSpkDraft>(emptyIssueDraft);
 
   const [voidTarget, setVoidTarget] = useState<ProductionPlan | null>(null);
@@ -380,7 +378,7 @@ export const ProductionPlansTab: React.FC = () => {
     }) => issueSpkApi(id, p),
     onSuccess: () => {
       toast.success('SPK (RM-PPIC-101) berhasil diterbitkan');
-      setIssuingPlanId(null);
+      setIssuingPlan(null);
       if (worksheetMode === 'detail') {
         setWorksheetMode('list');
         setSelectedPlan(null);
@@ -2238,301 +2236,135 @@ export const ProductionPlansTab: React.FC = () => {
                   </tr>
                 ) : (
                   plans.map((p) => {
-                    const isExp = expandedId === p.id;
                     const isVoid = p.status === 'CANCELLED';
-                    const { text: plainNotes, meta } = parsePlanNotes(p);
-                    const rowBom = buildBomRowsFromPlan(p, meta);
+                    const { meta } = parsePlanNotes(p);
 
                     return (
-                      <React.Fragment key={p.id}>
-                        <tr className={`hover:bg-slate-50/80 ${isVoid ? 'opacity-60' : ''}`}>
-                          <td className="px-4 py-3 border-r border-slate-100 font-mono font-bold text-slate-800 whitespace-nowrap">
+                      <tr
+                        key={p.id}
+                        onClick={() => openDetail(p)}
+                        className={`hover:bg-slate-50/80 cursor-pointer ${isVoid ? 'opacity-60' : ''}`}
+                      >
+                        <td className="px-4 py-3 border-r border-slate-100 font-mono font-bold text-slate-800 whitespace-nowrap">
+                          <div className="text-slate-900">{p.spkNumber}</div>
+                          <div className="text-xs font-normal text-slate-400 space-x-1.5">
+                            {p.planNumber && p.planNumber !== p.spkNumber && (
+                              <span>{p.planNumber}</span>
+                            )}
+                            {meta.noIo && (
+                              <span className="text-slate-500">· IO: {meta.noIo}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100">
+                          <div className="font-semibold text-slate-800">{p.itemName}</div>
+                          <div className="text-xs text-slate-400">
+                            <span className="font-mono">{p.itemCode || '-'}</span>
+                            {meta.ukuranOrder ? ` · ${meta.ukuranOrder}` : ''}
+                            {meta.customer ? (
+                              <span className="text-slate-600 font-medium">
+                                {' '}
+                                · {meta.customer}
+                                {meta.area ? ` (${meta.area})` : ''}
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono whitespace-nowrap">
+                          <div className="font-bold text-slate-900">Target: {p.targetQty}</div>
+                          <div className="text-xs">
+                            <span className="text-emerald-700 font-semibold">
+                              OK: {p.accumulatedGoodQty}
+                            </span>{' '}
+                            ·{' '}
+                            <span className="text-rose-600 font-semibold">
+                              NG: {p.accumulatedNgQty}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
+                          <div className="font-mono">{p.planDate}</div>
+                          <div className="text-xs text-slate-400 font-mono">
+                            Kirim: {p.scheduledEndDate || '-'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100">
+                          <div className="font-medium text-slate-800">
+                            {meta.namaProses ? `${meta.namaProses} · ` : ''}
+                            {p.machineLine || '-'}
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            {p.operatorName || '-'}
+                            {meta.waktuMulai || meta.waktuSelesai
+                              ? ` · ${meta.waktuMulai || '?'}-${meta.waktuSelesai || '?'}`
+                              : ''}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-center">
+                          {getStatusBadge(p.status)}
+                        </td>
+                        <td
+                          className="px-4 py-3 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1 whitespace-nowrap">
+                            {canIssueSpk && !p.spkIssued && !isVoid && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIssuingPlan(p);
+                                  setIssueDraft(initIssueDraftFromPlan(p));
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                              >
+                                <Send className="w-3.5 h-3.5" /> Terbitkan SPK
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => setExpandedId(isExp ? null : p.id)}
-                              className="inline-flex items-center gap-1 hover:text-blue-700 cursor-pointer"
+                              onClick={() => openDetail(p)}
+                              title="Buka Lembar Kerja"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
                             >
-                              {isExp ? (
-                                <ChevronDown className="w-4 h-4" />
-                              ) : (
-                                <ChevronRight className="w-4 h-4" />
-                              )}
-                              <span>{p.spkNumber}</span>
+                              <Eye className="w-4 h-4" />
                             </button>
-                            <div className="text-xs font-normal text-slate-400 pl-5 space-x-1.5">
-                              {p.planNumber && p.planNumber !== p.spkNumber && (
-                                <span>{p.planNumber}</span>
-                              )}
-                              {meta.noIo && (
-                                <span className="text-slate-500">· IO: {meta.noIo}</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            <div className="font-semibold text-slate-800">{p.itemName}</div>
-                            <div className="text-xs text-slate-400">
-                              <span className="font-mono">{p.itemCode || '-'}</span>
-                              {meta.ukuranOrder ? ` · ${meta.ukuranOrder}` : ''}
-                              {meta.customer ? (
-                                <span className="text-slate-600 font-medium">
-                                  {' '}
-                                  · {meta.customer}
-                                  {meta.area ? ` (${meta.area})` : ''}
-                                </span>
-                              ) : null}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-right font-mono whitespace-nowrap">
-                            <div className="font-bold text-slate-900">Target: {p.targetQty}</div>
-                            <div className="text-xs">
-                              <span className="text-emerald-700 font-semibold">
-                                OK: {p.accumulatedGoodQty}
-                              </span>{' '}
-                              ·{' '}
-                              <span className="text-rose-600 font-semibold">
-                                NG: {p.accumulatedNgQty}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
-                            <div className="font-mono">{p.planDate}</div>
-                            <div className="text-xs text-slate-400 font-mono">
-                              Kirim: {p.scheduledEndDate || '-'}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            <div className="font-medium text-slate-800">
-                              {meta.namaProses ? `${meta.namaProses} · ` : ''}
-                              {p.machineLine || '-'}
-                            </div>
-                            <div className="text-xs text-slate-400">
-                              {p.operatorName || '-'}
-                              {meta.waktuMulai || meta.waktuSelesai
-                                ? ` · ${meta.waktuMulai || '?'}-${meta.waktuSelesai || '?'}`
-                                : ''}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-center">
-                            {getStatusBadge(p.status)}
-                          </td>
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1 whitespace-nowrap">
-                              {canIssueSpk && !p.spkIssued && !isVoid && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setIssuingPlanId(p.id);
-                                    setIssueDraft(initIssueDraftFromPlan(p));
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-                                >
-                                  <Send className="w-3.5 h-3.5" /> Terbitkan SPK
-                                </button>
-                              )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                printProductionHtmlReport(
+                                  `/production/plans/${p.id}/print`
+                                ).catch((e) =>
+                                  toast.error(e?.message || 'Gagal mencetak SPK')
+                                )
+                              }
+                              title="Cetak SPK"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            {canWritePlan && p.status !== 'COMPLETED' && !isVoid && (
                               <button
                                 type="button"
-                                onClick={() => openDetail(p)}
-                                title="Buka Lembar Kerja"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                onClick={() => openEdit(p)}
+                                title="Edit Plan"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
                               >
-                                <Eye className="w-4 h-4" />
+                                <Pencil className="w-4 h-4" />
                               </button>
+                            )}
+                            {canWritePlan && !isVoid && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  printProductionHtmlReport(
-                                    `/production/plans/${p.id}/print`
-                                  ).catch((e) =>
-                                    toast.error(e?.message || 'Gagal mencetak SPK')
-                                  )
-                                }
-                                title="Cetak SPK"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                onClick={() => setVoidTarget(p)}
+                                title="Batalkan"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
                               >
-                                <Printer className="w-4 h-4" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
-                              {canWritePlan && p.status !== 'COMPLETED' && !isVoid && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEdit(p)}
-                                  title="Edit Plan"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                              )}
-                              {canWritePlan && !isVoid && (
-                                <button
-                                  type="button"
-                                  onClick={() => setVoidTarget(p)}
-                                  title="Batalkan"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-
-                        {/* Inline Issue SPK Bar (RM-PPIC-101) */}
-                        {issuingPlanId === p.id && (
-                          <tr className="bg-indigo-50 border-b border-indigo-200">
-                            <td colSpan={7} className="p-3.5">
-                              <div className="space-y-2 text-xs">
-                                <div className="font-bold text-indigo-800">
-                                  4.1.2 Terbitkan SPK (RM-PPIC-101):
-                                </div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <input
-                                    type="text"
-                                    placeholder="Nama Proses"
-                                    value={issueDraft.namaProses}
-                                    onChange={(e) =>
-                                      setIssueDraft({ ...issueDraft, namaProses: e.target.value })
-                                    }
-                                    className="px-2.5 py-1.5 rounded border border-slate-300 bg-white text-sm w-40"
-                                  />
-                                  <select
-                                    value={issueDraft.operatorId}
-                                    onChange={(e) =>
-                                      setIssueDraft({ ...issueDraft, operatorId: e.target.value })
-                                    }
-                                    className="px-2.5 py-1.5 rounded border border-slate-300 bg-white text-sm"
-                                  >
-                                    <option value="">-- Pilih Operator --</option>
-                                    {operators.map((op) => (
-                                      <option key={op.id} value={op.id}>
-                                        {op.fullName}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <input
-                                    type="text"
-                                    placeholder="Mesin / Line"
-                                    value={issueDraft.machineLine}
-                                    onChange={(e) =>
-                                      setIssueDraft({ ...issueDraft, machineLine: e.target.value })
-                                    }
-                                    className="px-2.5 py-1.5 rounded border border-slate-300 bg-white text-sm w-36"
-                                  />
-                                  <input
-                                    type="text"
-                                    placeholder="Mulai"
-                                    value={issueDraft.waktuMulai}
-                                    onChange={(e) =>
-                                      setIssueDraft({ ...issueDraft, waktuMulai: e.target.value })
-                                    }
-                                    className="px-2.5 py-1.5 rounded border border-slate-300 bg-white text-sm font-mono w-24"
-                                  />
-                                  <input
-                                    type="text"
-                                    placeholder="Selesai"
-                                    value={issueDraft.waktuSelesai}
-                                    onChange={(e) =>
-                                      setIssueDraft({ ...issueDraft, waktuSelesai: e.target.value })
-                                    }
-                                    className="px-2.5 py-1.5 rounded border border-slate-300 bg-white text-sm font-mono w-24"
-                                  />
-                                  <input
-                                    type="text"
-                                    placeholder="Catatan SPK..."
-                                    value={issueDraft.notes}
-                                    onChange={(e) =>
-                                      setIssueDraft({ ...issueDraft, notes: e.target.value })
-                                    }
-                                    className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded border border-slate-300 bg-white text-sm"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => submitIssueSpk(p, issueDraft)}
-                                    disabled={issueSpkMut.isPending}
-                                    className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer whitespace-nowrap"
-                                  >
-                                    Konfirmasi Terbitkan SPK
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setIssuingPlanId(null)}
-                                    className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer whitespace-nowrap"
-                                  >
-                                    Batal
-                                  </button>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-
-                        {isExp && (
-                          <tr className="bg-slate-50/90 border-b border-slate-200">
-                            <td colSpan={7} className="p-4 space-y-2.5 text-sm">
-                              <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600">
-                                {meta.periode && (
-                                  <span>
-                                    <strong>Periode:</strong> {meta.periode}
-                                  </span>
-                                )}
-                                {meta.noIo && (
-                                  <span>
-                                    <strong>No. IO:</strong> {meta.noIo}
-                                  </span>
-                                )}
-                                {meta.noLot && (
-                                  <span>
-                                    <strong>No. Lot:</strong> {meta.noLot}
-                                  </span>
-                                )}
-                                {meta.bahanBakuUkuranQty && (
-                                  <span>
-                                    <strong>BB Dibutuhkan:</strong> {meta.bahanBakuUkuranQty}
-                                  </span>
-                                )}
-                                {meta.bahanBakuJumbo && (
-                                  <span>
-                                    <strong>Jumbo:</strong> {meta.bahanBakuJumbo}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="font-bold text-slate-700 text-xs uppercase tracking-wider">
-                                Alokasi Material SPK ({rowBom.length})
-                              </div>
-                              {rowBom.length === 0 ? (
-                                <div className="text-slate-400 text-xs">
-                                  Belum ada alokasi material SPK.
-                                </div>
-                              ) : (
-                                <div className="flex flex-wrap gap-2">
-                                  {rowBom.map((b, idx) => {
-                                    const catLabel =
-                                      SPK_MATERIAL_CATEGORIES.find((c) => c.key === b.category)
-                                        ?.label || 'A. BAHAN BAKU';
-                                    return (
-                                      <span
-                                        key={idx}
-                                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-mono text-xs"
-                                      >
-                                        <strong className="text-indigo-700">{catLabel}</strong> ·{' '}
-                                        {b.lotNumber || b.materialName || b.stockInventoryId}
-                                        {b.specSize ? ` (${b.specSize})` : ''} • Qty:{' '}
-                                        <strong>
-                                          {b.requiredQty} {b.unit}
-                                        </strong>
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                              {plainNotes && (
-                                <div className="text-slate-600 text-xs">
-                                  <strong>Keterangan:</strong> {plainNotes}
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })
                 )}
@@ -2565,6 +2397,107 @@ export const ProductionPlansTab: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ActionModal
+        open={Boolean(issuingPlan)}
+        onClose={() => setIssuingPlan(null)}
+        title="4.1.2 Terbitkan SPK (RM-PPIC-101)"
+        subtitle={
+          issuingPlan
+            ? `${issuingPlan.spkNumber} • ${issuingPlan.itemName || '-'} (Target: ${issuingPlan.targetQty})`
+            : undefined
+        }
+        icon={<Send className="w-5 h-5 text-indigo-600" />}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIssuingPlan(null)}
+              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={() => issuingPlan && submitIssueSpk(issuingPlan, issueDraft)}
+              disabled={issueSpkMut.isPending}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" /> Konfirmasi Terbitkan SPK
+            </button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+          <label className="space-y-1">
+            <span className="text-xs font-bold text-slate-600">Nama Proses</span>
+            <input
+              type="text"
+              placeholder="Contoh: Slitting / Die Cut"
+              value={issueDraft.namaProses}
+              onChange={(e) => setIssueDraft({ ...issueDraft, namaProses: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-xs font-bold text-slate-600">Operator</span>
+            <select
+              value={issueDraft.operatorId}
+              onChange={(e) => setIssueDraft({ ...issueDraft, operatorId: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+            >
+              <option value="">-- Pilih Operator --</option>
+              {operators.map((op) => (
+                <option key={op.id} value={op.id}>
+                  {op.fullName}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="text-xs font-bold text-slate-600">Mesin / Line</span>
+            <input
+              type="text"
+              placeholder="Contoh: Slitter 01"
+              value={issueDraft.machineLine}
+              onChange={(e) => setIssueDraft({ ...issueDraft, machineLine: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1">
+              <span className="text-xs font-bold text-slate-600">Waktu Mulai</span>
+              <input
+                type="text"
+                placeholder="08:00"
+                value={issueDraft.waktuMulai}
+                onChange={(e) => setIssueDraft({ ...issueDraft, waktuMulai: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-bold text-slate-600">Waktu Selesai</span>
+              <input
+                type="text"
+                placeholder="17:00"
+                value={issueDraft.waktuSelesai}
+                onChange={(e) => setIssueDraft({ ...issueDraft, waktuSelesai: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+              />
+            </label>
+          </div>
+          <label className="space-y-1 sm:col-span-2">
+            <span className="text-xs font-bold text-slate-600">Catatan SPK</span>
+            <textarea
+              rows={2}
+              placeholder="Instruksi atau catatan tambahan untuk SPK..."
+              value={issueDraft.notes}
+              onChange={(e) => setIssueDraft({ ...issueDraft, notes: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+          </label>
+        </div>
+      </ActionModal>
 
       <ConfirmActionModal
         open={Boolean(voidTarget)}

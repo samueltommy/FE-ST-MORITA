@@ -2,8 +2,6 @@ import React, { useState, useMemo } from 'react';
 import {
   Plus,
   Search,
-  ChevronRight,
-  ChevronDown,
   CheckCircle2,
   XCircle,
   Printer,
@@ -46,6 +44,7 @@ import {
 } from '../../services/financeService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { ActionModal } from '../../components/shared/ActionModal';
 import { useRBAC } from '../../hooks/useRBAC';
 import {
   EXCEL_CELL,
@@ -117,7 +116,7 @@ export const ComplaintsAndRmaTab: React.FC = () => {
   const [cEditingRecord, setCEditingRecord] = useState<FinanceComplaintRecord | null>(null);
   const [cDraft, setCDraft] = useState<FinanceComplaintPayload>(emptyComplaint);
   const [cUploading, setCUploading] = useState(false);
-  const [cExpandedId, setCExpandedId] = useState<string | null>(null);
+  const [qcModalComplaint, setQcModalComplaint] = useState<FinanceComplaintRecord | null>(null);
   const [qcDraft, setQcDraft] = useState<QcCorrectivePayload>({
     rootCause: '',
     correctiveAction: '',
@@ -198,10 +197,25 @@ export const ComplaintsAndRmaTab: React.FC = () => {
     mutationFn: ({ id, p }: { id: string; p: QcCorrectivePayload }) => submitComplaintQcCorrectiveApi(id, p),
     onSuccess: () => {
       toast.success('Tindakan QC Corrective berhasil disimpan');
+      setQcModalComplaint(null);
       invalidateAll();
     },
     onError: (e: any) => toast.error(extractFinanceErrorMessage(e, 'Gagal menyimpan QC Corrective')),
   });
+
+  const activeQcComplaint = qcModalComplaint
+    ? complaints.find((c) => c.id === qcModalComplaint.id) || qcModalComplaint
+    : null;
+
+  const openQcModal = (c: FinanceComplaintRecord) => {
+    setQcModalComplaint(c);
+    setQcDraft({
+      rootCause: c.rootCause || '',
+      correctiveAction: c.correctiveAction || '',
+      preventiveAction: c.preventiveAction || '',
+      status: c.status === 'REJECTED' ? 'REJECTED' : 'APPROVED_RMA',
+    });
+  };
 
   // RMA mutations
   const createRmaMut = useMutation({
@@ -394,7 +408,16 @@ export const ComplaintsAndRmaTab: React.FC = () => {
       align: 'right',
       getValue: () => '',
       render: (c) => (
-        <div className="inline-flex gap-1">
+        <div className="inline-flex gap-1" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            onClick={() => openQcModal(c)}
+            title="QC Corrective Action (CAPA)"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold cursor-pointer"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>QC CAPA</span>
+          </button>
           {canMutateComplaint && c.status === 'OPEN' && (
             <button
               type="button"
@@ -998,119 +1021,79 @@ export const ComplaintsAndRmaTab: React.FC = () => {
                       <tr><td colSpan={7} className="py-10 text-center text-slate-400">Belum ada data E-Complaint / CHR.</td></tr>
                     ) : (
                       complaints.map((c) => {
-                        const isExp = cExpandedId === c.id;
                         const evHref = resolveFinanceFileUrl(c.evidenceFileUrl);
                         return (
-                          <React.Fragment key={c.id}>
-                            <tr className="hover:bg-slate-50/80 transition-colors">
-                              <td className="px-3.5 py-2.5 border-r border-slate-200 font-mono font-bold whitespace-nowrap">
+                          <tr
+                            key={c.id}
+                            onClick={() => openQcModal(c)}
+                            className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                          >
+                            <td className="px-3.5 py-2.5 border-r border-slate-200 font-mono font-bold whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1.5 text-blue-700 hover:underline">
+                                {c.complaintNumber}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2.5 border-r border-slate-200">
+                              <div className="font-semibold text-slate-800">{c.customerName}</div>
+                              <div className="text-xs font-mono text-slate-500">{c.invoiceNumber || '-'}</div>
+                            </td>
+                            <td className="px-3.5 py-2.5 border-r border-slate-200">
+                              <div>{c.itemName || '-'}</div>
+                              <div className="text-xs font-mono text-rose-600 font-bold">Reject: {c.rejectQty}</div>
+                            </td>
+                            <td className="px-3.5 py-2.5 border-r border-slate-200">
+                              <div className="font-medium">{c.complaintType}</div>
+                              <div className="text-xs text-slate-500">{c.proposedSolution}</div>
+                            </td>
+                            <td className="px-3.5 py-2.5 border-r border-slate-200">
+                              <div className="truncate max-w-[220px]">{c.description}</div>
+                              {evHref && (
+                                <a
+                                  href={evHref}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+                                >
+                                  <ExternalLink className="w-3 h-3" /> Foto Bukti
+                                </a>
+                              )}
+                            </td>
+                            <td className="px-3.5 py-2.5 border-r border-slate-200 text-center">{renderBadge(c.status)}</td>
+                            <td className="px-3.5 py-2.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                              <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const next = isExp ? null : c.id;
-                                    setCExpandedId(next);
-                                    if (next) {
-                                      setQcDraft({
-                                        rootCause: c.rootCause || '',
-                                        correctiveAction: c.correctiveAction || '',
-                                        preventiveAction: c.preventiveAction || '',
-                                        status: c.status === 'REJECTED' ? 'REJECTED' : 'APPROVED_RMA',
-                                      });
-                                    }
-                                  }}
-                                  className="inline-flex items-center gap-1 hover:text-blue-700 cursor-pointer"
+                                  onClick={() => openQcModal(c)}
+                                  title="QC Corrective Action (CAPA)"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold cursor-pointer"
                                 >
-                                  {isExp ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                                  <span>{c.complaintNumber}</span>
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                  <span>QC CAPA</span>
                                 </button>
-                              </td>
-                              <td className="px-3.5 py-2.5 border-r border-slate-200">
-                                <div className="font-semibold text-slate-800">{c.customerName}</div>
-                                <div className="text-xs font-mono text-slate-500">{c.invoiceNumber || '-'}</div>
-                              </td>
-                              <td className="px-3.5 py-2.5 border-r border-slate-200">
-                                <div>{c.itemName || '-'}</div>
-                                <div className="text-xs font-mono text-rose-600 font-bold">Reject: {c.rejectQty}</div>
-                              </td>
-                              <td className="px-3.5 py-2.5 border-r border-slate-200">
-                                <div className="font-medium">{c.complaintType}</div>
-                                <div className="text-xs text-slate-500">{c.proposedSolution}</div>
-                              </td>
-                              <td className="px-3.5 py-2.5 border-r border-slate-200">
-                                <div className="truncate max-w-[220px]">{c.description}</div>
-                                {evHref && (
-                                  <a href={evHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline">
-                                    <ExternalLink className="w-3 h-3" /> Foto Bukti
-                                  </a>
+                                {canMutateComplaint && c.status === 'OPEN' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditComplaint(c)}
+                                    title="Edit Komplain"
+                                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
+                                  >
+                                    <Pencil className="w-4 h-4" />
+                                  </button>
                                 )}
-                              </td>
-                              <td className="px-3.5 py-2.5 border-r border-slate-200 text-center">{renderBadge(c.status)}</td>
-                              <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                                <div className="inline-flex gap-1">
-                                  {canMutateComplaint && c.status === 'OPEN' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => startEditComplaint(c)}
-                                      className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
-                                    >
-                                      <Pencil className="w-4 h-4" />
-                                    </button>
-                                  )}
-                                  {canMutateComplaint && (
-                                    <button type="button" onClick={() => setCVoidTarget(c)} className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer">
-                                      <Trash2 className="w-4 h-4" />
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                            {isExp && (
-                              <tr className="bg-slate-50/90 border-b border-slate-200">
-                                <td colSpan={7} className="p-4">
-                                  <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2.5">
-                                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                                      <ShieldCheck className="w-4 h-4 text-blue-600" />
-                                      <span>QC Corrective Action (Root Cause &amp; CAPA)</span>
-                                    </div>
-                                    {canQcCorrective ? (
-                                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs items-end">
-                                        <label className="space-y-1">
-                                          <span className="text-[11px] font-semibold">Root Cause</span>
-                                          <input type="text" value={qcDraft.rootCause} onChange={(e) => setQcDraft({ ...qcDraft, rootCause: e.target.value })} className="w-full px-2.5 py-1.5 rounded border border-slate-300" />
-                                        </label>
-                                        <label className="space-y-1">
-                                          <span className="text-[11px] font-semibold">Corrective Action</span>
-                                          <input type="text" value={qcDraft.correctiveAction} onChange={(e) => setQcDraft({ ...qcDraft, correctiveAction: e.target.value })} className="w-full px-2.5 py-1.5 rounded border border-slate-300" />
-                                        </label>
-                                        <label className="space-y-1">
-                                          <span className="text-[11px] font-semibold">Preventive Action</span>
-                                          <input type="text" value={qcDraft.preventiveAction} onChange={(e) => setQcDraft({ ...qcDraft, preventiveAction: e.target.value })} className="w-full px-2.5 py-1.5 rounded border border-slate-300" />
-                                        </label>
-                                        <div className="flex gap-1.5">
-                                          <select value={qcDraft.status} onChange={(e) => setQcDraft({ ...qcDraft, status: e.target.value as 'APPROVED_RMA' | 'REJECTED' })} className="px-2 py-1.5 rounded border border-slate-300 bg-white text-xs">
-                                            <option value="APPROVED_RMA">APPROVED_RMA</option>
-                                            <option value="REJECTED">REJECTED</option>
-                                          </select>
-                                          <button
-                                            type="button"
-                                            onClick={() => qcCorrectiveMut.mutate({ id: c.id, p: qcDraft })}
-                                            disabled={qcCorrectiveMut.isPending}
-                                            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
-                                          >
-                                            Simpan QC
-                                          </button>
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <div className="text-xs text-slate-600">
-                                        <strong>Root Cause:</strong> {c.rootCause || '-'} • <strong>Corrective:</strong> {c.correctiveAction || '-'} • <strong>Preventive:</strong> {c.preventiveAction || '-'}
-                                      </div>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                          </React.Fragment>
+                                {canMutateComplaint && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCVoidTarget(c)}
+                                    title="Batalkan Komplain"
+                                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
                         );
                       })
                     )}
@@ -1294,6 +1277,148 @@ export const ComplaintsAndRmaTab: React.FC = () => {
           )}
         </div>
       )}
+
+      {/* QC Corrective Action (CAPA) Modal */}
+      <ActionModal
+        open={Boolean(activeQcComplaint)}
+        onClose={() => setQcModalComplaint(null)}
+        title={activeQcComplaint ? `QC Corrective Action (CAPA) — ${activeQcComplaint.complaintNumber}` : 'QC Corrective Action (CAPA)'}
+        subtitle={
+          activeQcComplaint
+            ? `${activeQcComplaint.customerName} • ${activeQcComplaint.complaintType} • Qty Reject: ${activeQcComplaint.rejectQty}`
+            : undefined
+        }
+        icon={<ShieldCheck className="w-5 h-5 text-blue-600" />}
+        maxWidthClass="max-w-3xl"
+        footer={
+          activeQcComplaint ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setQcModalComplaint(null)}
+                className="px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Tutup
+              </button>
+              {canQcCorrective && (
+                <button
+                  type="button"
+                  onClick={() => qcCorrectiveMut.mutate({ id: activeQcComplaint.id, p: qcDraft })}
+                  disabled={qcCorrectiveMut.isPending}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {qcCorrectiveMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  <span>Simpan QC</span>
+                </button>
+              )}
+            </>
+          ) : undefined
+        }
+      >
+        {activeQcComplaint && (() => {
+          const c = activeQcComplaint;
+          const evHref = resolveFinanceFileUrl(c.evidenceFileUrl);
+          return (
+            <div className="space-y-4">
+              {/* Ringkasan E-Complaint */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                    <span><strong>No. Invoice:</strong> <span className="font-mono">{c.invoiceNumber || '-'}</span></span>
+                    <span><strong>Item:</strong> {c.itemName || '-'}</span>
+                    <span><strong>Usulan Solusi:</strong> {c.proposedSolution || '-'}</span>
+                  </div>
+                  <div>{renderBadge(c.status)}</div>
+                </div>
+                <div className="text-slate-700">
+                  <strong>Deskripsi Keluhan:</strong> {c.description || '-'}
+                </div>
+                {evHref && (
+                  <div>
+                    <a
+                      href={evHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-blue-600 hover:underline font-semibold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" /> Lihat Foto Bukti Komplain
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {/* QC CAPA Form / Read-Only */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                  <ShieldCheck className="w-4 h-4 text-blue-600" />
+                  <span>Root Cause &amp; CAPA (Corrective / Preventive Action)</span>
+                </div>
+
+                {canQcCorrective ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <label className="space-y-1 sm:col-span-2">
+                      <span className="text-[11px] font-bold text-slate-600">Root Cause</span>
+                      <textarea
+                        rows={2}
+                        value={qcDraft.rootCause}
+                        onChange={(e) => setQcDraft({ ...qcDraft, rootCause: e.target.value })}
+                        placeholder="Analisis akar masalah..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] font-bold text-slate-600">Corrective Action</span>
+                      <textarea
+                        rows={2}
+                        value={qcDraft.correctiveAction}
+                        onChange={(e) => setQcDraft({ ...qcDraft, correctiveAction: e.target.value })}
+                        placeholder="Tindakan perbaikan langsung..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] font-bold text-slate-600">Preventive Action</span>
+                      <textarea
+                        rows={2}
+                        value={qcDraft.preventiveAction}
+                        onChange={(e) => setQcDraft({ ...qcDraft, preventiveAction: e.target.value })}
+                        placeholder="Tindakan pencegahan berulang..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      />
+                    </label>
+                    <label className="space-y-1 sm:col-span-2">
+                      <span className="text-[11px] font-bold text-slate-600">Keputusan Status QC</span>
+                      <select
+                        value={qcDraft.status}
+                        onChange={(e) => setQcDraft({ ...qcDraft, status: e.target.value as 'APPROVED_RMA' | 'REJECTED' })}
+                        className="w-full sm:w-64 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      >
+                        <option value="APPROVED_RMA">APPROVED_RMA</option>
+                        <option value="REJECTED">REJECTED</option>
+                      </select>
+                    </label>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <div className="text-[11px] font-bold uppercase text-slate-500">Root Cause</div>
+                      <div className="text-slate-700 mt-1">{c.rootCause || '-'}</div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <div className="text-[11px] font-bold uppercase text-slate-500">Corrective Action</div>
+                      <div className="text-slate-700 mt-1">{c.correctiveAction || '-'}</div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <div className="text-[11px] font-bold uppercase text-slate-500">Preventive Action</div>
+                      <div className="text-slate-700 mt-1">{c.preventiveAction || '-'}</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </ActionModal>
 
       <ConfirmActionModal
         open={Boolean(cVoidTarget)}

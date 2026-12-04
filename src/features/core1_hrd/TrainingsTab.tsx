@@ -6,7 +6,6 @@ import {
   Calendar,
   CheckCircle2,
   CheckSquare,
-  ChevronDown,
   ChevronRight,
   Clock,
   Download,
@@ -60,6 +59,7 @@ import {
 } from '../../hooks/useSystemChoices';
 import { useRBAC } from '../../hooks/useRBAC';
 import { ConfirmActionModal } from './ConfirmActionModal';
+import { ActionModal } from '../../components/shared/ActionModal';
 import {
   EXCEL_CELL,
   ExcelColumn,
@@ -416,21 +416,25 @@ const BulkEnrollmentPicker: React.FC<BulkEnrollmentPickerProps> = ({
   );
 };
 
-// ── Expandable Program Detail & Participant Manager Panel ───────────────────
+// ── Full-Page Program Detail & Participant Manager Worksheet ────────────────
 
-interface ProgramDetailPanelProps {
+interface ProgramDetailWorksheetProps {
   trainingId: string;
   canManage: boolean;
   employees: SimpleEmployee[];
   divisions: { value: string; label: string }[];
+  onBack: () => void;
+  onEditProgram?: (prog: TrainingProgramOut) => void;
   onDataChanged: () => void;
 }
 
-const ProgramDetailPanel: React.FC<ProgramDetailPanelProps> = ({
+const ProgramDetailWorksheet: React.FC<ProgramDetailWorksheetProps> = ({
   trainingId,
   canManage,
   employees,
   divisions,
+  onBack,
+  onEditProgram,
   onDataChanged,
 }) => {
   const queryClient = useQueryClient();
@@ -648,24 +652,64 @@ const ProgramDetailPanel: React.FC<ProgramDetailPanelProps> = ({
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="p-6 text-center text-xs text-slate-500">
-        <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Memuat detail program &amp; daftar peserta...
-      </div>
-    );
-  }
-
-  if (isError || !detail) {
-    return (
-      <div className="p-6 text-center text-xs text-rose-600">
-        Gagal memuat detail program training. Silakan coba lagi.
-      </div>
-    );
-  }
+  const statusMeta = detail ? getTrainingStatusMeta(detail.status) : null;
 
   return (
-    <div className="p-4 bg-slate-50/90 space-y-3 border-t border-slate-200">
+    <ExcelWorksheetShell
+      onBack={onBack}
+      backLabel="Kembali ke Daftar Program"
+      docTitle={detail ? detail.trainingCode : 'DETAIL PROGRAM TRAINING'}
+      badge={
+        statusMeta && (
+          <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${statusMeta.badge}`}>
+            {statusMeta.label}
+          </span>
+        )
+      }
+      formCode="HRD • DETAIL PROGRAM & PESERTA TRAINING"
+      sheetTitle={detail ? detail.title : 'Memuat Detail Program Training...'}
+      modeHint={
+        detail
+          ? `${getCategoryLabel(detail.category)} • ${formatDateId(detail.startDate)}${
+              detail.endDate && detail.endDate !== detail.startDate
+                ? ` – ${formatDateId(detail.endDate)}`
+                : ''
+            }`
+          : undefined
+      }
+      actions={
+        canManage && detail ? (
+          <>
+            {onEditProgram && (
+              <button
+                type="button"
+                onClick={() => onEditProgram(detail)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit Program</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowBulkAdd(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>+ Tambah Peserta Massal</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowBulkUpdate(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Update Massal ({selectedParticipantIds.length})</span>
+            </button>
+          </>
+        ) : undefined
+      }
+    >
       {/* Hidden shared file input for certificate upload */}
       <input
         ref={certFileInputRef}
@@ -675,131 +719,349 @@ const ProgramDetailPanel: React.FC<ProgramDetailPanelProps> = ({
         onChange={(e) => handleCertFileSelected(e.target.files?.[0] || null)}
       />
 
-      {/* Program Metadata Summary Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600">
-          <span>
-            <strong className="text-slate-800">Penyelenggara:</strong> {detail.organizer || '-'}
-          </span>
-          <span>
-            <strong className="text-slate-800">Instruktur:</strong> {detail.instructor || '-'}
-          </span>
-          <span>
-            <strong className="text-slate-800">Lokasi:</strong> {detail.location || '-'}
-          </span>
-          <span>
-            <strong className="text-slate-800">Durasi:</strong>{' '}
-            {detail.durationHours != null ? `${detail.durationHours} jam` : '-'}
-          </span>
-          <span>
-            <strong className="text-slate-800">Biaya:</strong> {formatCurrencyId(detail.costTotal)}
-          </span>
+      {isLoading ? (
+        <div className="py-12 text-center text-sm text-slate-500">
+          <Loader2 className="w-5 h-5 animate-spin inline mr-2" /> Memuat detail program &amp; daftar peserta...
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold">
-            Total: {detail.participantCount}
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-bold">
-            Hadir: {detail.attendedCount}
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">
-            Lulus: {detail.passedCount}
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 font-bold">
-            Bersertifikat: {detail.certifiedCount}
-          </span>
+      ) : isError || !detail ? (
+        <div className="py-12 text-center text-sm text-rose-600">
+          Gagal memuat detail program training. Silakan coba lagi.
         </div>
-      </div>
+      ) : (
+        <div className="space-y-5">
+          {/* Section 1: Ringkasan Program Training */}
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-2">
+                <span className="w-5 h-5 rounded bg-emerald-600 text-white inline-flex items-center justify-center text-[11px] font-bold">
+                  1
+                </span>
+                <span>Ringkasan Program &amp; Statistik Peserta</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold">
+                  Total: {detail.participantCount}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700 font-bold">
+                  Hadir: {detail.attendedCount}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">
+                  Lulus: {detail.passedCount}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-violet-100 text-violet-700 font-bold">
+                  Bersertifikat: {detail.certifiedCount}
+                </span>
+              </div>
+            </div>
 
-      {detail.description && (
-        <div className="text-xs text-slate-600 bg-white px-3 py-2 rounded-lg border border-slate-200">
-          <strong className="text-slate-700">Deskripsi:</strong> {detail.description}
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse table-fixed min-w-[700px]">
+                <tbody>
+                  <tr>
+                    <th className={`${EXCEL_CELL.label} w-[18%]`}>Penyelenggara</th>
+                    <td className={`${EXCEL_CELL.value} w-[32%]`}>
+                      <div className={EXCEL_CELL.readValue}>{detail.organizer || '-'}</div>
+                    </td>
+                    <th className={`${EXCEL_CELL.label} w-[18%]`}>Instruktur</th>
+                    <td className={`${EXCEL_CELL.value} w-[32%]`}>
+                      <div className={EXCEL_CELL.readValue}>{detail.instructor || '-'}</div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className={EXCEL_CELL.label}>Lokasi</th>
+                    <td className={EXCEL_CELL.value}>
+                      <div className={EXCEL_CELL.readValue}>{detail.location || '-'}</div>
+                    </td>
+                    <th className={EXCEL_CELL.label}>Kategori</th>
+                    <td className={EXCEL_CELL.value}>
+                      <div className={EXCEL_CELL.readValue}>{getCategoryLabel(detail.category)}</div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className={EXCEL_CELL.label}>Durasi</th>
+                    <td className={EXCEL_CELL.value}>
+                      <div className={`${EXCEL_CELL.readValue} font-mono`}>
+                        {detail.durationHours != null ? `${detail.durationHours} jam` : '-'}
+                      </div>
+                    </td>
+                    <th className={EXCEL_CELL.label}>Biaya Total</th>
+                    <td className={EXCEL_CELL.value}>
+                      <div className={`${EXCEL_CELL.readValue} font-mono`}>
+                        {formatCurrencyId(detail.costTotal)}
+                      </div>
+                    </td>
+                  </tr>
+                  {detail.description && (
+                    <tr>
+                      <th className={EXCEL_CELL.label}>Deskripsi</th>
+                      <td colSpan={3} className={EXCEL_CELL.value}>
+                        <div className={EXCEL_CELL.readValue}>{detail.description}</div>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Section 2: Daftar Peserta Full-Width */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-2">
+                <span className="w-5 h-5 rounded bg-emerald-600 text-white inline-flex items-center justify-center text-[11px] font-bold">
+                  2
+                </span>
+                <span>Daftar Peserta Training ({participants.length} orang)</span>
+              </div>
+
+              {canManage && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedParticipantIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedParticipantIds([])}
+                      className="text-xs text-slate-500 hover:text-slate-800 underline cursor-pointer mr-1"
+                    >
+                      Batal pilih ({selectedParticipantIds.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkAdd(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-700 transition-colors cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>+ Tambah Peserta Massal</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkUpdate(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-violet-300 bg-white hover:bg-violet-50 text-violet-700 transition-colors cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>
+                      Update Massal Peserta Tercentang ({selectedParticipantIds.length})
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Participant Table */}
+            <div className="bg-white rounded-xl border border-slate-300 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-100 border-b border-slate-300 font-bold text-slate-600 uppercase">
+                      {canManage && (
+                        <th className="px-3 py-2.5 w-9 text-center">
+                          <input
+                            type="checkbox"
+                            checked={allSelected}
+                            onChange={toggleSelectAll}
+                            title="Pilih semua peserta"
+                            className="w-3.5 h-3.5 rounded border-slate-300 text-violet-600 cursor-pointer"
+                          />
+                        </th>
+                      )}
+                      <th className="px-3 py-2.5">NIK</th>
+                      <th className="px-3 py-2.5">Nama</th>
+                      <th className="px-3 py-2.5">Divisi</th>
+                      <th className="px-3 py-2.5">Status Kehadiran</th>
+                      <th className="px-3 py-2.5 text-center">Nilai</th>
+                      <th className="px-3 py-2.5">No. Sertifikat</th>
+                      <th className="px-3 py-2.5">Masa Berlaku</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {participants.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={canManage ? 9 : 8}
+                          className="py-10 text-center text-slate-400"
+                        >
+                          Belum ada peserta terdaftar pada program ini.
+                        </td>
+                      </tr>
+                    ) : (
+                      participants.map((p) => {
+                        const certUrl = resolveBackendFileUrl(p.certificateUrl);
+                        const attMeta = getAttendanceMeta(p.attendanceStatus);
+                        const isSelected = selectedParticipantIds.includes(p.id);
+                        const isRowBusy = busyRowId === p.id;
+                        const isUploading = uploadingParticipantId === p.id;
+                        const scoreInputVal =
+                          scoreDrafts[p.id] !== undefined
+                            ? scoreDrafts[p.id]
+                            : p.score !== null && p.score !== undefined
+                            ? String(p.score)
+                            : '';
+
+                        return (
+                          <tr
+                            key={p.id}
+                            className={`${
+                              isSelected ? 'bg-violet-50/50' : 'hover:bg-slate-50/70'
+                            } transition-colors`}
+                          >
+                            {canManage && (
+                              <td className="px-3 py-2 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => toggleRowSelect(p.id)}
+                                  className="w-3.5 h-3.5 rounded border-slate-300 text-violet-600 cursor-pointer"
+                                />
+                              </td>
+                            )}
+                            <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">
+                              {p.employeeNik}
+                            </td>
+                            <td className="px-3 py-2 font-bold text-slate-900 whitespace-nowrap">
+                              {p.employeeName}
+                            </td>
+                            <td className="px-3 py-2 text-slate-700 whitespace-nowrap">
+                              {findOptionLabel(divisions, p.employeeDepartment) ||
+                                p.employeeDepartment ||
+                                '-'}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              {canManage ? (
+                                <select
+                                  disabled={isRowBusy}
+                                  value={p.attendanceStatus}
+                                  onChange={(e) => handleInlineAttendanceChange(p, e.target.value)}
+                                  className="px-2 py-1 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-violet-500 disabled:opacity-50"
+                                >
+                                  {ATTENDANCE_STATUSES.map((st) => (
+                                    <option key={st.value} value={st.value}>
+                                      {st.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span
+                                  className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold ${attMeta.badge}`}
+                                >
+                                  {attMeta.label}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-center whitespace-nowrap">
+                              {canManage ? (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  step="0.1"
+                                  disabled={isRowBusy}
+                                  value={scoreInputVal}
+                                  onChange={(e) =>
+                                    setScoreDrafts((prev) => ({
+                                      ...prev,
+                                      [p.id]: e.target.value,
+                                    }))
+                                  }
+                                  onBlur={() => handleInlineScoreSave(p)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      (e.target as HTMLInputElement).blur();
+                                    }
+                                  }}
+                                  placeholder="-"
+                                  className="w-16 px-2 py-1 rounded-md border border-slate-300 text-center font-mono text-xs bg-white focus:ring-2 focus:ring-violet-500 disabled:opacity-50"
+                                />
+                              ) : (
+                                <span className="font-mono font-bold text-slate-800">
+                                  {p.score !== null && p.score !== undefined ? p.score : '-'}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-slate-700 whitespace-nowrap">
+                              {p.certificateNumber || <span className="text-slate-400">-</span>}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              {renderExpiryBadge(
+                                p.certificateExpiryDate,
+                                p.certificateIsExpired,
+                                p.certificateDaysUntilExpiry
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+                                {canManage && (
+                                  <button
+                                    type="button"
+                                    disabled={isUploading}
+                                    onClick={() => triggerCertUpload(p.id)}
+                                    title="Upload Sertifikat"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isUploading ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Upload className="w-3 h-3" />
+                                    )}
+                                    <span>Upload</span>
+                                  </button>
+                                )}
+                                {certUrl && (
+                                  <a
+                                    href={certUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="Unduh / Lihat Sertifikat"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold"
+                                  >
+                                    <Download className="w-3 h-3" />
+                                    <span>Unduh</span>
+                                  </a>
+                                )}
+                                {canManage && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setRemoveTarget(p)}
+                                    title="Keluarkan Peserta"
+                                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-rose-600 cursor-pointer"
+                                  >
+                                    <UserMinus className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Manager Toolbar */}
-      {canManage && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setShowBulkAdd((v) => !v);
-                setShowBulkUpdate(false);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                showBulkAdd
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white hover:bg-emerald-50 text-emerald-700 border-emerald-300'
-              }`}
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>+ Tambah Peserta Massal</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowBulkUpdate((v) => !v);
-                setShowBulkAdd(false);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                showBulkUpdate
-                  ? 'bg-violet-600 text-white border-violet-600'
-                  : 'bg-white hover:bg-violet-50 text-violet-700 border-violet-300'
-              }`}
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>
-                Update Massal Peserta Tercentang ({selectedParticipantIds.length})
-              </span>
-            </button>
+      {/* ActionModal: + Tambah Peserta Massal */}
+      <ActionModal
+        open={Boolean(canManage && detail && showBulkAdd)}
+        onClose={() => setShowBulkAdd(false)}
+        title={`Tambah Peserta Massal — ${detail?.title || ''}`}
+        subtitle={
+          detail ? `${detail.trainingCode} • 3 mode pendaftaran dapat digabung` : undefined
+        }
+        icon={
+          <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+            <UserPlus className="w-4 h-4" />
           </div>
-          {selectedParticipantIds.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setSelectedParticipantIds([])}
-              className="text-xs text-slate-500 hover:text-slate-800 underline cursor-pointer"
-            >
-              Batal pilih ({selectedParticipantIds.length})
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Toggleable Inline Panel: Bulk Add Participants */}
-      {canManage && showBulkAdd && (
-        <div className="bg-white rounded-xl border border-emerald-300 p-4 space-y-3 shadow-2xs">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-              <UserPlus className="w-4 h-4" />
-              Tambah Peserta Massal ke &quot;{detail.title}&quot;
-            </h4>
+        }
+        maxWidthClass="max-w-3xl"
+        footer={
+          <>
             <button
               type="button"
               onClick={() => setShowBulkAdd(false)}
-              className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <BulkEnrollmentPicker
-            employees={employees}
-            divisions={divisions}
-            selectedEmpIds={addEmpIds}
-            onChangeEmpIds={setAddEmpIds}
-            selectedDepts={addDepts}
-            onChangeDepts={setAddDepts}
-            enrollAllActive={addAllActive}
-            onChangeEnrollAllActive={setAddAllActive}
-            compact
-          />
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setShowBulkAdd(false)}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
             >
               Batal
             </button>
@@ -807,7 +1069,7 @@ const ProgramDetailPanel: React.FC<ProgramDetailPanelProps> = ({
               type="button"
               disabled={addingBulk}
               onClick={handleBulkAddSubmit}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
             >
               {addingBulk ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -816,28 +1078,67 @@ const ProgramDetailPanel: React.FC<ProgramDetailPanelProps> = ({
               )}
               <span>Tambahkan Peserta</span>
             </button>
-          </div>
-        </div>
-      )}
+          </>
+        }
+      >
+        <BulkEnrollmentPicker
+          employees={employees}
+          divisions={divisions}
+          selectedEmpIds={addEmpIds}
+          onChangeEmpIds={setAddEmpIds}
+          selectedDepts={addDepts}
+          onChangeDepts={setAddDepts}
+          enrollAllActive={addAllActive}
+          onChangeEnrollAllActive={setAddAllActive}
+          compact
+        />
+      </ActionModal>
 
-      {/* Toggleable Inline Panel: Bulk Update Selected Participants */}
-      {canManage && showBulkUpdate && (
-        <div className="bg-white rounded-xl border border-violet-300 p-4 space-y-3 shadow-2xs">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="text-xs font-extrabold uppercase tracking-wider text-violet-800 flex items-center gap-1.5">
-              <Edit3 className="w-4 h-4" />
-              Update Massal {selectedParticipantIds.length} Peserta Tercentang
-            </h4>
+      {/* ActionModal: Update Massal Peserta Tercentang */}
+      <ActionModal
+        open={Boolean(canManage && detail && showBulkUpdate)}
+        onClose={() => setShowBulkUpdate(false)}
+        title={`Update Massal ${selectedParticipantIds.length} Peserta Tercentang`}
+        subtitle={detail?.title}
+        icon={
+          <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center">
+            <Edit3 className="w-4 h-4" />
+          </div>
+        }
+        maxWidthClass="max-w-2xl"
+        footer={
+          <>
             <button
               type="button"
               onClick={() => setShowBulkUpdate(false)}
-              className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer"
+              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              Batal
             </button>
-          </div>
+            <button
+              type="button"
+              disabled={updatingBulk || selectedParticipantIds.length === 0}
+              onClick={handleBulkUpdateSubmit}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+            >
+              {updatingBulk ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              )}
+              <span>Terapkan ke {selectedParticipantIds.length} Peserta</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          {selectedParticipantIds.length === 0 && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+              Belum ada peserta yang dicentang di tabel. Centang minimal 1 peserta terlebih dahulu.
+            </div>
+          )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Status Kehadiran</label>
               <select
@@ -898,235 +1199,20 @@ const ProgramDetailPanel: React.FC<ProgramDetailPanelProps> = ({
             />
             <span>Otomatis generate Nomor Sertifikat untuk peserta yang belum memiliki nomor</span>
           </label>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setShowBulkUpdate(false)}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              Batal
-            </button>
-            <button
-              type="button"
-              disabled={updatingBulk || selectedParticipantIds.length === 0}
-              onClick={handleBulkUpdateSubmit}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
-            >
-              {updatingBulk ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-3.5 h-3.5" />
-              )}
-              <span>Terapkan ke {selectedParticipantIds.length} Peserta</span>
-            </button>
-          </div>
         </div>
-      )}
-
-      {/* Participant Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-100 border-b border-slate-200 font-bold text-slate-600 uppercase">
-                {canManage && (
-                  <th className="px-3 py-2.5 w-9 text-center">
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={toggleSelectAll}
-                      title="Pilih semua peserta"
-                      className="w-3.5 h-3.5 rounded border-slate-300 text-violet-600 cursor-pointer"
-                    />
-                  </th>
-                )}
-                <th className="px-3 py-2.5">NIK</th>
-                <th className="px-3 py-2.5">Nama</th>
-                <th className="px-3 py-2.5">Divisi</th>
-                <th className="px-3 py-2.5">Status Kehadiran</th>
-                <th className="px-3 py-2.5 text-center">Nilai</th>
-                <th className="px-3 py-2.5">No. Sertifikat</th>
-                <th className="px-3 py-2.5">Masa Berlaku</th>
-                <th className="px-3 py-2.5 text-right whitespace-nowrap">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {participants.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={canManage ? 9 : 8}
-                    className="py-8 text-center text-slate-400"
-                  >
-                    Belum ada peserta terdaftar pada program ini.
-                  </td>
-                </tr>
-              ) : (
-                participants.map((p) => {
-                  const certUrl = resolveBackendFileUrl(p.certificateUrl);
-                  const attMeta = getAttendanceMeta(p.attendanceStatus);
-                  const isSelected = selectedParticipantIds.includes(p.id);
-                  const isRowBusy = busyRowId === p.id;
-                  const isUploading = uploadingParticipantId === p.id;
-                  const scoreInputVal =
-                    scoreDrafts[p.id] !== undefined
-                      ? scoreDrafts[p.id]
-                      : p.score !== null && p.score !== undefined
-                      ? String(p.score)
-                      : '';
-
-                  return (
-                    <tr
-                      key={p.id}
-                      className={`${
-                        isSelected ? 'bg-violet-50/50' : 'hover:bg-slate-50/70'
-                      } transition-colors`}
-                    >
-                      {canManage && (
-                        <td className="px-3 py-2 text-center">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleRowSelect(p.id)}
-                            className="w-3.5 h-3.5 rounded border-slate-300 text-violet-600 cursor-pointer"
-                          />
-                        </td>
-                      )}
-                      <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">
-                        {p.employeeNik}
-                      </td>
-                      <td className="px-3 py-2 font-bold text-slate-900 whitespace-nowrap">
-                        {p.employeeName}
-                      </td>
-                      <td className="px-3 py-2 text-slate-700 whitespace-nowrap">
-                        {findOptionLabel(divisions, p.employeeDepartment) ||
-                          p.employeeDepartment ||
-                          '-'}
-                      </td>
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        {canManage ? (
-                          <select
-                            disabled={isRowBusy}
-                            value={p.attendanceStatus}
-                            onChange={(e) => handleInlineAttendanceChange(p, e.target.value)}
-                            className="px-2 py-1 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-violet-500 disabled:opacity-50"
-                          >
-                            {ATTENDANCE_STATUSES.map((st) => (
-                              <option key={st.value} value={st.value}>
-                                {st.label}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span
-                            className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold ${attMeta.badge}`}
-                          >
-                            {attMeta.label}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-center whitespace-nowrap">
-                        {canManage ? (
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            step="0.1"
-                            disabled={isRowBusy}
-                            value={scoreInputVal}
-                            onChange={(e) =>
-                              setScoreDrafts((prev) => ({
-                                ...prev,
-                                [p.id]: e.target.value,
-                              }))
-                            }
-                            onBlur={() => handleInlineScoreSave(p)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                (e.target as HTMLInputElement).blur();
-                              }
-                            }}
-                            placeholder="-"
-                            className="w-16 px-2 py-1 rounded-md border border-slate-300 text-center font-mono text-xs bg-white focus:ring-2 focus:ring-violet-500 disabled:opacity-50"
-                          />
-                        ) : (
-                          <span className="font-mono font-bold text-slate-800">
-                            {p.score !== null && p.score !== undefined ? p.score : '-'}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 font-mono text-slate-700 whitespace-nowrap">
-                        {p.certificateNumber || <span className="text-slate-400">-</span>}
-                      </td>
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        {renderExpiryBadge(
-                          p.certificateExpiryDate,
-                          p.certificateIsExpired,
-                          p.certificateDaysUntilExpiry
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
-                          {canManage && (
-                            <button
-                              type="button"
-                              disabled={isUploading}
-                              onClick={() => triggerCertUpload(p.id)}
-                              title="Upload Sertifikat"
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold cursor-pointer disabled:opacity-50"
-                            >
-                              {isUploading ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <Upload className="w-3 h-3" />
-                              )}
-                              <span>Upload</span>
-                            </button>
-                          )}
-                          {certUrl && (
-                            <a
-                              href={certUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="Unduh / Lihat Sertifikat"
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold"
-                            >
-                              <Download className="w-3 h-3" />
-                              <span>Unduh</span>
-                            </a>
-                          )}
-                          {canManage && (
-                            <button
-                              type="button"
-                              onClick={() => setRemoveTarget(p)}
-                              title="Keluarkan Peserta"
-                              className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-rose-600 cursor-pointer"
-                            >
-                              <UserMinus className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      </ActionModal>
 
       <ConfirmActionModal
         open={Boolean(removeTarget)}
         variant="danger"
         title="Keluarkan Peserta?"
-        message={`Keluarkan "${removeTarget?.employeeName || ''}" (${removeTarget?.employeeNik || ''}) dari program "${detail.title}"?`}
+        message={`Keluarkan "${removeTarget?.employeeName || ''}" (${removeTarget?.employeeNik || ''}) dari program "${detail?.title || ''}"?`}
         confirmLabel="Ya, Keluarkan"
         loading={removing}
         onConfirm={handleRemoveConfirm}
         onCancel={() => setRemoveTarget(null)}
       />
-    </div>
+    </ExcelWorksheetShell>
   );
 };
 
@@ -1215,12 +1301,12 @@ export const TrainingsTab: React.FC = () => {
   const progTotalPages = progRes?.meta?.totalPages || 1;
   const progTotal = progRes?.meta?.total ?? programs.length;
 
-  const [expandedProgramId, setExpandedProgramId] = useState<string | null>(null);
+  const [detailProgramId, setDetailProgramId] = useState<string | null>(null);
   const [deleteProgramTarget, setDeleteProgramTarget] = useState<TrainingProgramOut | null>(null);
   const [deletingProgram, setDeletingProgram] = useState(false);
 
-  // Worksheet Create / Edit Program State
-  const [worksheetMode, setWorksheetMode] = useState<'none' | 'create' | 'edit'>('none');
+  // Full-Page Worksheet View Mode ('list' | 'detail' | 'create' | 'edit')
+  const [viewMode, setViewMode] = useState<'list' | 'detail' | 'create' | 'edit'>('list');
   const [editingProgram, setEditingProgram] = useState<TrainingProgramOut | null>(null);
   const [formTitle, setFormTitle] = useState('');
   const [formCategory, setFormCategory] = useState<TrainingCategory>('K3_SAFETY');
@@ -1239,6 +1325,11 @@ export const TrainingsTab: React.FC = () => {
   const [createAllActive, setCreateAllActive] = useState(false);
   const [savingProgram, setSavingProgram] = useState(false);
 
+  const openProgramDetail = (programId: string) => {
+    setDetailProgramId(programId);
+    setViewMode('detail');
+  };
+
   const openCreateProgram = () => {
     setEditingProgram(null);
     setFormTitle('');
@@ -1255,7 +1346,7 @@ export const TrainingsTab: React.FC = () => {
     setCreateEmpIds([]);
     setCreateDepts([]);
     setCreateAllActive(false);
-    setWorksheetMode('create');
+    setViewMode('create');
   };
 
   const openEditProgram = (prog: TrainingProgramOut) => {
@@ -1277,7 +1368,7 @@ export const TrainingsTab: React.FC = () => {
       prog.costTotal !== null && prog.costTotal !== undefined ? String(prog.costTotal) : ''
     );
     setFormDescription(prog.description || '');
-    setWorksheetMode('edit');
+    setViewMode('edit');
   };
 
   const handleSaveProgram = async () => {
@@ -1323,9 +1414,12 @@ export const TrainingsTab: React.FC = () => {
         description: formDescription.trim() || null,
       };
 
-      if (worksheetMode === 'edit' && editingProgram) {
+      if (viewMode === 'edit' && editingProgram) {
         await updateTrainingProgramApi(editingProgram.id, basePayload);
         toast.success(`Program "${basePayload.title}" berhasil diperbarui.`);
+        invalidateAllTrainingQueries();
+        setViewMode(detailProgramId === editingProgram.id ? 'detail' : 'list');
+        setEditingProgram(null);
       } else {
         const createPayload: TrainingProgramCreatePayload = {
           ...basePayload,
@@ -1337,12 +1431,11 @@ export const TrainingsTab: React.FC = () => {
         toast.success(
           `Program "${created.title}" berhasil dibuat (${created.participantCount} peserta terdaftar).`
         );
-        setExpandedProgramId(created.id);
+        invalidateAllTrainingQueries();
+        setDetailProgramId(created.id);
+        setViewMode('detail');
+        setEditingProgram(null);
       }
-
-      invalidateAllTrainingQueries();
-      setWorksheetMode('none');
-      setEditingProgram(null);
     } catch (err: any) {
       toast.error(
         err?.response?.data?.message || err?.message || 'Gagal menyimpan program training'
@@ -1358,8 +1451,9 @@ export const TrainingsTab: React.FC = () => {
     try {
       await deleteTrainingProgramApi(deleteProgramTarget.id);
       toast.success(`Program "${deleteProgramTarget.title}" berhasil dihapus.`);
-      if (expandedProgramId === deleteProgramTarget.id) {
-        setExpandedProgramId(null);
+      if (detailProgramId === deleteProgramTarget.id) {
+        setDetailProgramId(null);
+        setViewMode('list');
       }
       setDeleteProgramTarget(null);
       invalidateAllTrainingQueries();
@@ -1424,59 +1518,48 @@ export const TrainingsTab: React.FC = () => {
   // EXCEL COLUMNS DEFINITIONS
   // ═══════════════════════════════════════════════════════════════════════
 
-  const renderProgramActions = (p: TrainingProgramOut) => {
-    const isExpanded = expandedProgramId === p.id;
-    return (
-      <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setExpandedProgramId(isExpanded ? null : p.id);
-          }}
-          title={isExpanded ? 'Tutup Detail Peserta' : 'Lihat Detail & Peserta'}
-          className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
-            isExpanded
-              ? 'border-violet-300 bg-violet-50 text-violet-700'
-              : 'border-slate-200 bg-white hover:bg-blue-50 text-blue-600'
-          }`}
-        >
-          {isExpanded ? (
-            <ChevronDown className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronRight className="w-3.5 h-3.5" />
-          )}
-          <span>Peserta ({p.participantCount})</span>
-        </button>
-        {canManage && (
-          <>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openEditProgram(p);
-              }}
-              title="Edit Program Training"
-              className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-amber-600 cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setDeleteProgramTarget(p);
-              }}
-              title="Hapus Program Training"
-              className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-rose-600 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </>
-        )}
-      </div>
-    );
-  };
+  const renderProgramActions = (p: TrainingProgramOut) => (
+    <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          openProgramDetail(p.id);
+        }}
+        title="Buka Detail Program & Daftar Peserta"
+        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-blue-700 text-xs font-bold cursor-pointer transition-colors"
+      >
+        <span>Peserta ({p.participantCount})</span>
+        <ChevronRight className="w-3.5 h-3.5" />
+      </button>
+      {canManage && (
+        <>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openEditProgram(p);
+            }}
+            title="Edit Program Training"
+            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-amber-600 cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setDeleteProgramTarget(p);
+            }}
+            title="Hapus Program Training"
+            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-rose-600 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </>
+      )}
+    </div>
+  );
 
   const programExcelDataColumns: ExcelColumn<TrainingProgramOut>[] = [
     { key: 'trainingCode', header: 'Kode Program', mono: true, getValue: (p) => p.trainingCode },
@@ -1724,9 +1807,29 @@ export const TrainingsTab: React.FC = () => {
   ];
 
   // ═══════════════════════════════════════════════════════════════════════
+  // WORKSHEET MODE: FULL-PAGE PROGRAM DETAIL & PESERTA
+  // ═══════════════════════════════════════════════════════════════════════
+  if (viewMode === 'detail' && detailProgramId) {
+    return (
+      <ProgramDetailWorksheet
+        trainingId={detailProgramId}
+        canManage={canManage}
+        employees={employees}
+        divisions={divisions}
+        onBack={() => {
+          setViewMode('list');
+          setDetailProgramId(null);
+        }}
+        onEditProgram={canManage ? openEditProgram : undefined}
+        onDataChanged={invalidateAllTrainingQueries}
+      />
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
   // WORKSHEET MODE: CREATE / EDIT PROGRAM TRAINING
   // ═══════════════════════════════════════════════════════════════════════
-  if (worksheetMode !== 'none') {
+  if (viewMode === 'create' || viewMode === 'edit') {
     const enrollSummaryCount =
       createAllActive
         ? 'SEMUA KARYAWAN AKTIF'
@@ -1734,20 +1837,27 @@ export const TrainingsTab: React.FC = () => {
 
     return (
       <ExcelWorksheetShell
-        onBack={() => setWorksheetMode('none')}
+        onBack={() =>
+          setViewMode(
+            viewMode === 'edit' && editingProgram && detailProgramId === editingProgram.id
+              ? 'detail'
+              : 'list'
+          )
+        }
+        backLabel="Kembali ke Daftar Program"
         docTitle={
-          worksheetMode === 'edit' && editingProgram
+          viewMode === 'edit' && editingProgram
             ? `EDIT PROGRAM — ${editingProgram.trainingCode}`
             : 'PROGRAM TRAINING & SERTIFIKASI BARU'
         }
         badge={
           <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-            {worksheetMode === 'edit' ? 'MODE EDIT' : enrollSummaryCount}
+            {viewMode === 'edit' ? 'MODE EDIT' : enrollSummaryCount}
           </span>
         }
         formCode="HRD • PROGRAM TRAINING & SERTIFIKASI"
         sheetTitle={
-          worksheetMode === 'edit'
+          viewMode === 'edit'
             ? 'Edit Detail Program & Jadwal Training'
             : 'Formulir Pembuatan Program Training & Pendaftaran Peserta Massal'
         }
@@ -1756,7 +1866,13 @@ export const TrainingsTab: React.FC = () => {
           <>
             <button
               type="button"
-              onClick={() => setWorksheetMode('none')}
+              onClick={() =>
+                setViewMode(
+                  viewMode === 'edit' && editingProgram && detailProgramId === editingProgram.id
+                    ? 'detail'
+                    : 'list'
+                )
+              }
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-bold cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -1774,7 +1890,7 @@ export const TrainingsTab: React.FC = () => {
                 <Save className="w-4 h-4" />
               )}
               <span>
-                {worksheetMode === 'edit' ? 'Simpan Perubahan' : 'Simpan Program Training'}
+                {viewMode === 'edit' ? 'Simpan Perubahan' : 'Simpan Program Training'}
               </span>
             </button>
           </>
@@ -1936,7 +2052,7 @@ export const TrainingsTab: React.FC = () => {
         </div>
 
         {/* Section 2: Panel Daftar Peserta Massal Langsung (Create mode only) */}
-        {worksheetMode === 'create' && (
+        {viewMode === 'create' && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-2">
@@ -2124,52 +2240,24 @@ export const TrainingsTab: React.FC = () => {
           </div>
 
           {progTableStyle === 'excel' ? (
-            <div className="space-y-4">
-              <ExcelSpreadsheetTable
-                title="Daftar Program & Sesi Training — Tampilan Excel"
-                subtitle="Klik baris atau tombol Peserta untuk membuka detail & kelola peserta program"
-                columns={programExcelColumns}
-                rows={programs}
-                rowKey={(p) => p.id}
-                isLoading={progLoading}
-                emptyText="Belum ada program training yang sesuai filter."
-                onRowClick={(p) =>
-                  setExpandedProgramId((prev) => (prev === p.id ? null : p.id))
-                }
-                pagination={{
-                  page: progPage,
-                  totalPages: progTotalPages,
-                  totalItems: progTotal,
-                  unitLabel: 'program',
-                  onPrev: () => setProgPage((p) => Math.max(1, p - 1)),
-                  onNext: () => setProgPage((p) => Math.min(progTotalPages, p + 1)),
-                }}
-              />
-
-              {expandedProgramId && (
-                <div className="bg-white rounded-xl border border-violet-300 overflow-hidden shadow-xs">
-                  <div className="px-4 py-2.5 bg-violet-50 border-b border-violet-200 flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold uppercase tracking-wider text-violet-900">
-                      Detail Peserta Program Terpilih
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setExpandedProgramId(null)}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" /> Tutup
-                    </button>
-                  </div>
-                  <ProgramDetailPanel
-                    trainingId={expandedProgramId}
-                    canManage={canManage}
-                    employees={employees}
-                    divisions={divisions}
-                    onDataChanged={invalidateAllTrainingQueries}
-                  />
-                </div>
-              )}
-            </div>
+            <ExcelSpreadsheetTable
+              title="Daftar Program & Sesi Training — Tampilan Excel"
+              subtitle="Klik baris atau tombol Peserta untuk membuka worksheet detail & kelola peserta program"
+              columns={programExcelColumns}
+              rows={programs}
+              rowKey={(p) => p.id}
+              isLoading={progLoading}
+              emptyText="Belum ada program training yang sesuai filter."
+              onRowClick={(p) => openProgramDetail(p.id)}
+              pagination={{
+                page: progPage,
+                totalPages: progTotalPages,
+                totalItems: progTotal,
+                unitLabel: 'program',
+                onPrev: () => setProgPage((p) => Math.max(1, p - 1)),
+                onNext: () => setProgPage((p) => Math.min(progTotalPages, p + 1)),
+              }}
+            />
           ) : (
             <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
               <div className="overflow-x-auto">
@@ -2207,17 +2295,12 @@ export const TrainingsTab: React.FC = () => {
                       programs.map((p, idx) => {
                         const rowNum = (progPage - 1) * 20 + idx + 1;
                         const statusMeta = getTrainingStatusMeta(p.status);
-                        const isExpanded = expandedProgramId === p.id;
                         return (
-                          <React.Fragment key={p.id}>
-                            <tr
-                              onClick={() =>
-                                setExpandedProgramId(isExpanded ? null : p.id)
-                              }
-                              className={`cursor-pointer transition-colors ${
-                                isExpanded ? 'bg-violet-50/40' : 'hover:bg-slate-50/80'
-                              }`}
-                            >
+                          <tr
+                            key={p.id}
+                            onClick={() => openProgramDetail(p.id)}
+                            className="cursor-pointer hover:bg-slate-50/80 transition-colors"
+                          >
                               <td className="px-3 py-3 text-center font-mono text-xs text-slate-400 bg-slate-50/50 border-r border-slate-100">
                                 {rowNum}
                               </td>
@@ -2274,20 +2357,6 @@ export const TrainingsTab: React.FC = () => {
                                 {renderProgramActions(p)}
                               </td>
                             </tr>
-                            {isExpanded && (
-                              <tr>
-                                <td colSpan={7} className="p-0">
-                                  <ProgramDetailPanel
-                                    trainingId={p.id}
-                                    canManage={canManage}
-                                    employees={employees}
-                                    divisions={divisions}
-                                    onDataChanged={invalidateAllTrainingQueries}
-                                  />
-                                </td>
-                              </tr>
-                            )}
-                          </React.Fragment>
                         );
                       })
                     )}

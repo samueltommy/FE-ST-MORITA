@@ -64,6 +64,7 @@ import {
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
+import { ActionModal } from '../../components/shared/ActionModal';
 
 const CONTENT = {
   id: {
@@ -377,7 +378,7 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     queryClient.invalidateQueries({ queryKey: ['userManagementUsers'] });
   };
 
-  // Inline "Atur Akses & Role" expandable sub-row state (PATCH /hrd/employees/{id}/access)
+  // Modal "Atur Akses & Role" state (PATCH /hrd/employees/{id}/access)
   const [inlineAccessUserId, setInlineAccessUserId] = useState<string | null>(null);
   const [inlineAccessSaving, setInlineAccessSaving] = useState(false);
   const [inlineAccessForm, setInlineAccessForm] = useState<{
@@ -399,7 +400,7 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     queryFn: getUserManagementRolesApi,
   });
 
-  // Inline "+ Buat Akun" expandable sub-row state (POST /hrd/employees/{id}/provision-account)
+  // Modal "+ Buat Akun Login" state (POST /hrd/employees/{id}/provision-account)
   const [inlineProvisionUserId, setInlineProvisionUserId] = useState<string | null>(null);
   const [inlineProvisionSaving, setInlineProvisionSaving] = useState(false);
   const [inlineProvisionForm, setInlineProvisionForm] = useState<{
@@ -1006,274 +1007,6 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     );
   };
 
-  const renderInlineProvisionEditor = (user: UserProfile) => (
-    <div className="bg-white rounded-xl border border-blue-200 p-3.5 space-y-3 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-        <div className="font-bold text-blue-800 flex items-center gap-1.5">
-          <UserPlus className="w-4 h-4" />
-          <span>Buat Akun Login ERP — {user.name}</span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setInlineProvisionUserId(null)}
-          className="text-slate-400 hover:text-slate-700 cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <label className="space-y-1">
-          <span className="font-semibold text-slate-600">Username *</span>
-          <input
-            type="text"
-            value={inlineProvisionForm.username}
-            onChange={(e) =>
-              setInlineProvisionForm({ ...inlineProvisionForm, username: e.target.value })
-            }
-            placeholder="nama_karyawan"
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
-          />
-        </label>
-
-        <label className="space-y-1">
-          <span className="font-semibold text-slate-600">Email *</span>
-          <input
-            type="email"
-            value={inlineProvisionForm.email}
-            onChange={(e) =>
-              setInlineProvisionForm({ ...inlineProvisionForm, email: e.target.value })
-            }
-            placeholder="nama@stmorita.co.id"
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
-          />
-        </label>
-
-        <label className="space-y-1">
-          <span className="font-semibold text-slate-600">Password Sementara *</span>
-          <input
-            type="text"
-            value={inlineProvisionForm.password}
-            onChange={(e) =>
-              setInlineProvisionForm({ ...inlineProvisionForm, password: e.target.value })
-            }
-            placeholder="Min. 8 karakter"
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
-          />
-        </label>
-
-        <label className="space-y-1">
-          <span className="font-semibold text-slate-600">Level RBAC *</span>
-          <select
-            value={inlineProvisionForm.userLevel}
-            onChange={(e) =>
-              setInlineProvisionForm({ ...inlineProvisionForm, userLevel: e.target.value })
-            }
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
-          >
-            {userLevels.map((lvl) => (
-              <option key={lvl.value} value={lvl.value}>
-                {lvl.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <div className="space-y-1.5">
-        <span className="font-semibold text-slate-600 block">
-          Akses Lintas Departemen (department_access):
-        </span>
-        <div className="flex flex-wrap gap-1.5">
-          {OFFICIAL_DIVISIONS.map((divCode) => {
-            const checked = inlineProvisionForm.departmentAccess.includes(divCode);
-            return (
-              <label
-                key={divCode}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                  checked
-                    ? 'bg-blue-50 border-blue-300 text-blue-800'
-                    : 'bg-white border-slate-200 text-slate-600'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => {
-                    const next = checked
-                      ? inlineProvisionForm.departmentAccess.filter((d) => d !== divCode)
-                      : [...inlineProvisionForm.departmentAccess, divCode];
-                    setInlineProvisionForm({ ...inlineProvisionForm, departmentAccess: next });
-                  }}
-                  className="accent-blue-600"
-                />
-                <span>{divCode}</span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-        <button
-          type="button"
-          onClick={() => setInlineProvisionUserId(null)}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer"
-        >
-          Batal
-        </button>
-        <button
-          type="button"
-          disabled={inlineProvisionSaving}
-          onClick={() => handleSaveInlineProvision(user.id, user.name)}
-          className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer disabled:opacity-50"
-        >
-          {inlineProvisionSaving ? 'Membuat Akun...' : 'Buat Akun Login'}
-        </button>
-      </div>
-    </div>
-  );
-
-  const renderInlineAccessEditor = (user: UserProfile) => (
-    <div className="bg-white rounded-xl border border-violet-200 p-3.5 space-y-3 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-        <div className="font-bold text-violet-800 flex items-center gap-1.5">
-          <Shield className="w-4 h-4" />
-          <span>Atur Akses &amp; Role — {user.name}</span>
-        </div>
-        <label className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={inlineAccessForm.isActive}
-            onChange={(e) =>
-              setInlineAccessForm({ ...inlineAccessForm, isActive: e.target.checked })
-            }
-            className="accent-emerald-600"
-          />
-          <span>Akun Login Aktif</span>
-        </label>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <label className="space-y-1">
-          <span className="font-semibold text-slate-600">Level RBAC</span>
-          <select
-            value={inlineAccessForm.userLevel}
-            onChange={(e) =>
-              setInlineAccessForm({ ...inlineAccessForm, userLevel: e.target.value })
-            }
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
-          >
-            {userLevels.map((lvl) => (
-              <option key={lvl.value} value={lvl.value}>
-                {lvl.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="space-y-1">
-          <span className="font-semibold text-slate-600">Departemen Utama</span>
-          <select
-            value={inlineAccessForm.department}
-            onChange={(e) => {
-              const nextDept = e.target.value;
-              const oldDept = inlineAccessForm.department;
-              const nextAccess = Array.from(
-                new Set([
-                  ...inlineAccessForm.departmentAccess.filter((d) => d !== oldDept),
-                  nextDept,
-                ])
-              );
-              setInlineAccessForm({
-                ...inlineAccessForm,
-                department: nextDept,
-                departmentAccess: nextAccess,
-              });
-            }}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
-          >
-            {departments.map((d) => (
-              <option key={d.value} value={d.value}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="space-y-1">
-          <span className="font-semibold text-slate-600">Role</span>
-          <select
-            value={inlineAccessForm.roleName}
-            onChange={(e) =>
-              setInlineAccessForm({ ...inlineAccessForm, roleName: e.target.value })
-            }
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
-          >
-            <option value="">-- Default Role --</option>
-            {availableRoles.map((r) => (
-              <option key={r.id} value={r.name}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <div className="space-y-1.5">
-        <span className="font-semibold text-slate-600 block">
-          Akses Lintas Departemen (department_access):
-        </span>
-        <div className="flex flex-wrap gap-1.5">
-          {OFFICIAL_DIVISIONS.map((divCode) => {
-            const checked = inlineAccessForm.departmentAccess.includes(divCode);
-            return (
-              <label
-                key={divCode}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                  checked
-                    ? 'bg-violet-50 border-violet-300 text-violet-800'
-                    : 'bg-white border-slate-200 text-slate-600'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => {
-                    const next = checked
-                      ? inlineAccessForm.departmentAccess.filter((d) => d !== divCode)
-                      : [...inlineAccessForm.departmentAccess, divCode];
-                    setInlineAccessForm({ ...inlineAccessForm, departmentAccess: next });
-                  }}
-                  className="accent-violet-600"
-                />
-                <span>{divCode}</span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-        <button
-          type="button"
-          onClick={() => setInlineAccessUserId(null)}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer"
-        >
-          Batal
-        </button>
-        <button
-          type="button"
-          disabled={inlineAccessSaving}
-          onClick={() => handleSaveInlineAccess(user.id, user.name)}
-          className="px-3.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-bold cursor-pointer disabled:opacity-50"
-        >
-          {inlineAccessSaving ? 'Menyimpan...' : 'Simpan Akses & Role'}
-        </button>
-      </div>
-    </div>
-  );
-
   const renderEmployeeActions = (user: UserProfile) => {
     const hasAcc = getHasAccount(user);
     return (
@@ -1352,7 +1085,7 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
                 ? 'bg-violet-600 text-white border-violet-600'
                 : 'border-violet-200 text-violet-700 hover:bg-violet-50'
             }`}
-            title="Atur Akses & Role Inline"
+            title="Atur Akses & Role"
           >
             <Shield className="w-3.5 h-3.5" />
             <span className="hidden xl:inline">Akses</span>
@@ -1559,10 +1292,14 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
   ];
 
   const inlineAccessTargetUser = inlineAccessUserId
-    ? filteredUsers.find((u) => String(u.id) === inlineAccessUserId) || null
+    ? filteredUsers.find((u) => String(u.id) === inlineAccessUserId) ||
+      users.find((u) => String(u.id) === inlineAccessUserId) ||
+      null
     : null;
   const inlineProvisionTargetUser = inlineProvisionUserId
-    ? filteredUsers.find((u) => String(u.id) === inlineProvisionUserId) || null
+    ? filteredUsers.find((u) => String(u.id) === inlineProvisionUserId) ||
+      users.find((u) => String(u.id) === inlineProvisionUserId) ||
+      null
     : null;
 
   return (
@@ -1837,39 +1574,27 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
           </div>
 
           {tableStyle === 'excel' ? (
-            <div className="space-y-3">
-              {isAuthorized && inlineAccessTargetUser && (
-                <div className="p-3 rounded-xl bg-violet-50 border border-violet-200">
-                  {renderInlineAccessEditor(inlineAccessTargetUser)}
-                </div>
-              )}
-              {isAuthorized && inlineProvisionTargetUser && (
-                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
-                  {renderInlineProvisionEditor(inlineProvisionTargetUser)}
-                </div>
-              )}
-              <ExcelSpreadsheetTable
-                title="Database Karyawan & Akun Pegawai — Tampilan Excel"
-                subtitle="Klik baris untuk melihat detail lengkap & dokumen • Geser horizontal untuk melihat seluruh kolom"
-                columns={employeeExcelColumns}
-                rows={filteredUsers}
-                rowKey={(u) => u.id}
-                isLoading={isLoadingEmployees}
-                emptyText={t.emptyTable}
-                onRowClick={(user) => {
-                  const fullData = apiUsers.find((u) => String(u.id) === String(user.id)) || user;
-                  setViewUserDetail(fullData);
-                }}
-                pagination={{
-                  page: currentPage,
-                  totalPages,
-                  totalItems: totalCount,
-                  unitLabel: 'pegawai',
-                  onPrev: () => setCurrentPage((p) => Math.max(1, p - 1)),
-                  onNext: () => setCurrentPage((p) => Math.min(totalPages, p + 1)),
-                }}
-              />
-            </div>
+            <ExcelSpreadsheetTable
+              title="Database Karyawan & Akun Pegawai — Tampilan Excel"
+              subtitle="Klik baris untuk melihat detail lengkap & dokumen • Geser horizontal untuk melihat seluruh kolom"
+              columns={employeeExcelColumns}
+              rows={filteredUsers}
+              rowKey={(u) => u.id}
+              isLoading={isLoadingEmployees}
+              emptyText={t.emptyTable}
+              onRowClick={(user) => {
+                const fullData = apiUsers.find((u) => String(u.id) === String(user.id)) || user;
+                setViewUserDetail(fullData);
+              }}
+              pagination={{
+                page: currentPage,
+                totalPages,
+                totalItems: totalCount,
+                unitLabel: 'pegawai',
+                onPrev: () => setCurrentPage((p) => Math.max(1, p - 1)),
+                onNext: () => setCurrentPage((p) => Math.min(totalPages, p + 1)),
+              }}
+            />
           ) : (
           /* REGISTERED EMPLOYEES TABLE */
           <div className="rounded-xl bg-white border border-slate-300 shadow-xs overflow-hidden flex flex-col">
@@ -1896,8 +1621,8 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
                       const isCurrent = currentUser.id === user.id;
 
                       return (
-                        <React.Fragment key={user.id}>
                         <tr
+                          key={user.id}
                           className={`hover:bg-slate-50/80 transition-colors cursor-pointer ${
                             isCurrent ? 'bg-blue-50/40' : ''
                           }`}
@@ -1990,25 +1715,6 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
                             {renderEmployeeActions(user)}
                           </td>
                         </tr>
-
-                        {/* Expandable Sub-Row: Atur Akses & Role Inline (Tanpa Popup) */}
-                        {isAuthorized && inlineAccessUserId === String(user.id) && (
-                          <tr className="bg-violet-50/70 border-b border-violet-200">
-                            <td colSpan={4} className="p-3.5">
-                              {renderInlineAccessEditor(user)}
-                            </td>
-                          </tr>
-                        )}
-
-                        {/* Expandable Sub-Row: + Buat Akun Login ERP Inline */}
-                        {isAuthorized && inlineProvisionUserId === String(user.id) && (
-                          <tr className="bg-blue-50/70 border-b border-blue-200">
-                            <td colSpan={4} className="p-3.5">
-                              {renderInlineProvisionEditor(user)}
-                            </td>
-                          </tr>
-                        )}
-                        </React.Fragment>
                       );
                     })
                   )}
@@ -2056,6 +1762,309 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
           )}
     </div>
   )}
+
+      {/* MODAL: Atur Akses & Role */}
+      <ActionModal
+        open={Boolean(isAuthorized && inlineAccessTargetUser)}
+        onClose={() => setInlineAccessUserId(null)}
+        title={`Atur Akses & Role — ${inlineAccessTargetUser?.name || ''}`}
+        subtitle={
+          inlineAccessTargetUser
+            ? `${inlineAccessTargetUser.nik} • ${inlineAccessTargetUser.email}`
+            : undefined
+        }
+        icon={
+          <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center">
+            <Shield className="w-4 h-4" />
+          </div>
+        }
+        maxWidthClass="max-w-2xl"
+        footer={
+          inlineAccessTargetUser && (
+            <>
+              <button
+                type="button"
+                onClick={() => setInlineAccessUserId(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={inlineAccessSaving}
+                onClick={() =>
+                  handleSaveInlineAccess(inlineAccessTargetUser.id, inlineAccessTargetUser.name)
+                }
+                className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {inlineAccessSaving ? 'Menyimpan...' : 'Simpan Akses & Role'}
+              </button>
+            </>
+          )
+        }
+      >
+        {inlineAccessTargetUser && (
+          <div className="space-y-4 text-xs">
+            <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <span className="font-semibold text-slate-700">Status Aktivasi Akun Login</span>
+              <label className="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={inlineAccessForm.isActive}
+                  onChange={(e) =>
+                    setInlineAccessForm({ ...inlineAccessForm, isActive: e.target.checked })
+                  }
+                  className="accent-emerald-600 w-4 h-4"
+                />
+                <span>Akun Login Aktif</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Level RBAC</span>
+                <select
+                  value={inlineAccessForm.userLevel}
+                  onChange={(e) =>
+                    setInlineAccessForm({ ...inlineAccessForm, userLevel: e.target.value })
+                  }
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                >
+                  {userLevels.map((lvl) => (
+                    <option key={lvl.value} value={lvl.value}>
+                      {lvl.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Departemen Utama</span>
+                <select
+                  value={inlineAccessForm.department}
+                  onChange={(e) => {
+                    const nextDept = e.target.value;
+                    const oldDept = inlineAccessForm.department;
+                    const nextAccess = Array.from(
+                      new Set([
+                        ...inlineAccessForm.departmentAccess.filter((d) => d !== oldDept),
+                        nextDept,
+                      ])
+                    );
+                    setInlineAccessForm({
+                      ...inlineAccessForm,
+                      department: nextDept,
+                      departmentAccess: nextAccess,
+                    });
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                >
+                  {departments.map((d) => (
+                    <option key={d.value} value={d.value}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Role</span>
+                <select
+                  value={inlineAccessForm.roleName}
+                  onChange={(e) =>
+                    setInlineAccessForm({ ...inlineAccessForm, roleName: e.target.value })
+                  }
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                >
+                  <option value="">-- Default Role --</option>
+                  {availableRoles.map((r) => (
+                    <option key={r.id} value={r.name}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="font-semibold text-slate-600 block">
+                Akses Lintas Departemen (department_access):
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {OFFICIAL_DIVISIONS.map((divCode) => {
+                  const checked = inlineAccessForm.departmentAccess.includes(divCode);
+                  return (
+                    <label
+                      key={divCode}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                        checked
+                          ? 'bg-violet-50 border-violet-300 text-violet-800'
+                          : 'bg-white border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = checked
+                            ? inlineAccessForm.departmentAccess.filter((d) => d !== divCode)
+                            : [...inlineAccessForm.departmentAccess, divCode];
+                          setInlineAccessForm({ ...inlineAccessForm, departmentAccess: next });
+                        }}
+                        className="accent-violet-600"
+                      />
+                      <span>{divCode}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </ActionModal>
+
+      {/* MODAL: + Buat Akun Login ERP */}
+      <ActionModal
+        open={Boolean(isAuthorized && inlineProvisionTargetUser)}
+        onClose={() => setInlineProvisionUserId(null)}
+        title={`Buat Akun Login ERP — ${inlineProvisionTargetUser?.name || ''}`}
+        subtitle={
+          inlineProvisionTargetUser
+            ? `${inlineProvisionTargetUser.nik} • ${
+                findOptionLabel(departments, inlineProvisionTargetUser.department) ||
+                inlineProvisionTargetUser.department
+              }`
+            : undefined
+        }
+        icon={
+          <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+            <UserPlus className="w-4 h-4" />
+          </div>
+        }
+        maxWidthClass="max-w-2xl"
+        footer={
+          inlineProvisionTargetUser && (
+            <>
+              <button
+                type="button"
+                onClick={() => setInlineProvisionUserId(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={inlineProvisionSaving}
+                onClick={() =>
+                  handleSaveInlineProvision(
+                    inlineProvisionTargetUser.id,
+                    inlineProvisionTargetUser.name
+                  )
+                }
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {inlineProvisionSaving ? 'Membuat Akun...' : 'Buat Akun Login'}
+              </button>
+            </>
+          )
+        }
+      >
+        {inlineProvisionTargetUser && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Username *</span>
+                <input
+                  type="text"
+                  value={inlineProvisionForm.username}
+                  onChange={(e) =>
+                    setInlineProvisionForm({ ...inlineProvisionForm, username: e.target.value })
+                  }
+                  placeholder="nama_karyawan"
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Email *</span>
+                <input
+                  type="email"
+                  value={inlineProvisionForm.email}
+                  onChange={(e) =>
+                    setInlineProvisionForm({ ...inlineProvisionForm, email: e.target.value })
+                  }
+                  placeholder="nama@stmorita.co.id"
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Password Sementara *</span>
+                <input
+                  type="text"
+                  value={inlineProvisionForm.password}
+                  onChange={(e) =>
+                    setInlineProvisionForm({ ...inlineProvisionForm, password: e.target.value })
+                  }
+                  placeholder="Min. 8 karakter"
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Level RBAC *</span>
+                <select
+                  value={inlineProvisionForm.userLevel}
+                  onChange={(e) =>
+                    setInlineProvisionForm({ ...inlineProvisionForm, userLevel: e.target.value })
+                  }
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                >
+                  {userLevels.map((lvl) => (
+                    <option key={lvl.value} value={lvl.value}>
+                      {lvl.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="font-semibold text-slate-600 block">
+                Akses Lintas Departemen (department_access):
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {OFFICIAL_DIVISIONS.map((divCode) => {
+                  const checked = inlineProvisionForm.departmentAccess.includes(divCode);
+                  return (
+                    <label
+                      key={divCode}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                        checked
+                          ? 'bg-blue-50 border-blue-300 text-blue-800'
+                          : 'bg-white border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = checked
+                            ? inlineProvisionForm.departmentAccess.filter((d) => d !== divCode)
+                            : [...inlineProvisionForm.departmentAccess, divCode];
+                          setInlineProvisionForm({ ...inlineProvisionForm, departmentAccess: next });
+                        }}
+                        className="accent-blue-600"
+                      />
+                      <span>{divCode}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </ActionModal>
 
       {/* MODAL: Detail Karyawan (17 field + dokumen + upload Cara B) */}
       {viewUserDetail && (

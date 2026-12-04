@@ -2,8 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Plus,
   Search,
-  ChevronRight,
-  ChevronDown,
   Pencil,
   Trash2,
   Save,
@@ -29,6 +27,7 @@ import {
 import { listMdmItemsApi } from '../../services/financeService';
 import type { ReworkOrder } from '../../types/productionQc';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { ActionModal } from '../../components/shared/ActionModal';
 import { useRBAC } from '../../hooks/useRBAC';
 import {
   ExcelColumn,
@@ -70,7 +69,7 @@ export const ReworkOrdersTab: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<ReworkOrderPayload>(emptyDraft);
 
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [reinspectTarget, setReinspectTarget] = useState<ReworkOrder | null>(null);
   const [reinspectDraft, setReinspectDraft] = useState<ReworkReinspectPayload>({
     goodAfterReworkQty: 0,
     scrapAfterReworkQty: 0,
@@ -141,7 +140,7 @@ export const ReworkOrdersTab: React.FC = () => {
       toast.success(
         'Re-Inspeksi QC selesai! Qty Good masuk FG AVAILABLE & Scrap tercatat ke 3.6.1 Product Waste.'
       );
-      setExpandedId(null);
+      setReinspectTarget(null);
       if (worksheetMode === 'detail') {
         setWorksheetMode('list');
         setSelectedRework(null);
@@ -837,20 +836,59 @@ export const ReworkOrdersTab: React.FC = () => {
                   </tr>
                 ) : (
                   list.map((r) => {
-                    const isExp = expandedId === r.id;
                     const canDoReinspect =
                       canReinspect && (r.status === 'OPEN' || r.status === 'IN_REWORK');
 
                     return (
-                      <React.Fragment key={r.id}>
-                        <tr className="hover:bg-slate-50/80">
-                          <td className="px-4 py-3 border-r border-slate-100 font-mono font-bold whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = isExp ? null : r.id;
-                                setExpandedId(next);
-                                if (next) {
+                      <tr
+                        key={r.id}
+                        onClick={() => openDetail(r)}
+                        className="hover:bg-slate-50/80 cursor-pointer"
+                      >
+                        <td className="px-4 py-3 border-r border-slate-100 font-mono font-bold text-slate-800 whitespace-nowrap">
+                          {r.reworkNumber}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100">
+                          <div className="font-semibold text-slate-800">{r.itemName}</div>
+                          <div className="text-xs font-mono text-slate-400">
+                            {r.spkNumber || '-'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 font-mono">
+                          {r.lotNumber || '-'}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono font-bold">
+                          {r.reworkQty}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-center font-mono">
+                          <span className="text-emerald-700 font-bold">
+                            {r.goodAfterReworkQty}
+                          </span>{' '}
+                          /{' '}
+                          <span className="text-rose-600 font-bold">{r.scrapAfterReworkQty}</span>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100">
+                          <div className="font-medium text-slate-700">{r.defectDescription}</div>
+                          <div className="text-xs text-slate-400">
+                            {r.repairInstruction || '-'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100">
+                          {r.assignedOperatorName || '-'}
+                        </td>
+                        <td className="px-4 py-3 border-r border-slate-100 text-center">
+                          {renderBadge(r.status)}
+                        </td>
+                        <td
+                          className="px-4 py-3 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex gap-1">
+                            {canDoReinspect && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReinspectTarget(r);
                                   setReinspectDraft({
                                     goodAfterReworkQty: r.reworkQty,
                                     scrapAfterReworkQty: 0,
@@ -858,214 +896,44 @@ export const ReworkOrdersTab: React.FC = () => {
                                     autoLogProductWaste: true,
                                     notes: '',
                                   });
-                                }
-                              }}
-                              className="inline-flex items-center gap-1 hover:text-blue-700 cursor-pointer"
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" /> Re-Inspeksi
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openDetail(r)}
+                              title="Buka Lembar Kerja"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
                             >
-                              {isExp ? (
-                                <ChevronDown className="w-4 h-4" />
-                              ) : (
-                                <ChevronRight className="w-4 h-4" />
-                              )}
-                              <span>{r.reworkNumber}</span>
+                              <Eye className="w-4 h-4" />
                             </button>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            <div className="font-semibold text-slate-800">{r.itemName}</div>
-                            <div className="text-xs font-mono text-slate-400">
-                              {r.spkNumber || '-'}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 font-mono">
-                            {r.lotNumber || '-'}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-right font-mono font-bold">
-                            {r.reworkQty}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-center font-mono">
-                            <span className="text-emerald-700 font-bold">
-                              {r.goodAfterReworkQty}
-                            </span>{' '}
-                            /{' '}
-                            <span className="text-rose-600 font-bold">{r.scrapAfterReworkQty}</span>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            <div className="font-medium text-slate-700">{r.defectDescription}</div>
-                            <div className="text-xs text-slate-400">
-                              {r.repairInstruction || '-'}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100">
-                            {r.assignedOperatorName || '-'}
-                          </td>
-                          <td className="px-4 py-3 border-r border-slate-100 text-center">
-                            {renderBadge(r.status)}
-                          </td>
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex gap-1">
-                              {canDoReinspect && (
+                            {canWriteRework &&
+                              (r.status === 'OPEN' || r.status === 'IN_REWORK') && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setExpandedId(r.id);
-                                    setReinspectDraft({
-                                      goodAfterReworkQty: r.reworkQty,
-                                      scrapAfterReworkQty: 0,
-                                      verdict: 'PASSED',
-                                      autoLogProductWaste: true,
-                                      notes: '',
-                                    });
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                                  onClick={() => openEdit(r)}
+                                  title="Edit Rework"
+                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
                                 >
-                                  <CheckCircle2 className="w-3.5 h-3.5" /> Re-Inspeksi
+                                  <Pencil className="w-4 h-4" />
                                 </button>
                               )}
+                            {canWriteRework && (
                               <button
                                 type="button"
-                                onClick={() => openDetail(r)}
-                                title="Buka Lembar Kerja"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                onClick={() => setVoidTarget(r)}
+                                title="Batalkan"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
                               >
-                                <Eye className="w-4 h-4" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
-                              {canWriteRework &&
-                                (r.status === 'OPEN' || r.status === 'IN_REWORK') && (
-                                  <button
-                                    type="button"
-                                    onClick={() => openEdit(r)}
-                                    title="Edit Rework"
-                                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
-                                  >
-                                    <Pencil className="w-4 h-4" />
-                                  </button>
-                                )}
-                              {canWriteRework && (
-                                <button
-                                  type="button"
-                                  onClick={() => setVoidTarget(r)}
-                                  title="Batalkan"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-
-                        {isExp && (
-                          <tr className="bg-indigo-50/70 border-b border-indigo-200">
-                            <td colSpan={9} className="p-4">
-                              {canDoReinspect ? (
-                                <div className="bg-white rounded-xl border border-indigo-200 p-4 space-y-3 text-sm">
-                                  <div className="font-bold text-indigo-800">
-                                    Re-Inspeksi QC Setelah Rework ({r.reworkNumber})
-                                  </div>
-                                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 items-end">
-                                    <label className="space-y-1">
-                                      <span className="text-xs font-semibold">Qty Good</span>
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        value={reinspectDraft.goodAfterReworkQty}
-                                        onChange={(e) =>
-                                          setReinspectDraft({
-                                            ...reinspectDraft,
-                                            goodAfterReworkQty: Number(e.target.value),
-                                          })
-                                        }
-                                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 font-mono"
-                                      />
-                                    </label>
-                                    <label className="space-y-1">
-                                      <span className="text-xs font-semibold">Qty Scrap</span>
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        value={reinspectDraft.scrapAfterReworkQty}
-                                        onChange={(e) =>
-                                          setReinspectDraft({
-                                            ...reinspectDraft,
-                                            scrapAfterReworkQty: Number(e.target.value),
-                                          })
-                                        }
-                                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 font-mono"
-                                      />
-                                    </label>
-                                    <label className="space-y-1">
-                                      <span className="text-xs font-semibold">Verdict</span>
-                                      <select
-                                        value={reinspectDraft.verdict}
-                                        onChange={(e) =>
-                                          setReinspectDraft({
-                                            ...reinspectDraft,
-                                            verdict: e.target.value as 'PASSED' | 'SCRAPPED',
-                                          })
-                                        }
-                                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white font-bold"
-                                      >
-                                        <option value="PASSED">PASSED</option>
-                                        <option value="SCRAPPED">SCRAPPED</option>
-                                      </select>
-                                    </label>
-                                    <label className="space-y-1 col-span-2">
-                                      <span className="text-xs font-semibold">
-                                        Catatan Re-Inspeksi
-                                      </span>
-                                      <input
-                                        type="text"
-                                        placeholder="Hasil cek ulang QC..."
-                                        value={reinspectDraft.notes || ''}
-                                        onChange={(e) =>
-                                          setReinspectDraft({
-                                            ...reinspectDraft,
-                                            notes: e.target.value,
-                                          })
-                                        }
-                                        className="w-full px-2.5 py-1.5 rounded border border-slate-300"
-                                      />
-                                    </label>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        reinspectMut.mutate({ id: r.id, p: reinspectDraft })
-                                      }
-                                      disabled={reinspectMut.isPending}
-                                      className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                                    >
-                                      Simpan Re-Inspeksi
-                                    </button>
-                                  </div>
-                                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                                    <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
-                                      <input
-                                        type="checkbox"
-                                        checked={reinspectDraft.autoLogProductWaste}
-                                        onChange={(e) =>
-                                          setReinspectDraft({
-                                            ...reinspectDraft,
-                                            autoLogProductWaste: e.target.checked,
-                                          })
-                                        }
-                                      />
-                                      <span>Auto-log Qty Scrap ke 3.6.1 Product Waste</span>
-                                    </label>
-                                    <span className="text-emerald-700">
-                                      Qty Good (PASSED) otomatis masuk stok FG AVAILABLE.
-                                    </span>
-                                  </div>
-                                </div>
-                              ) : (
-                                <div className="text-sm text-slate-600">
-                                  <strong>Re-Inspeksi:</strong> {r.reinspectedBy || '-'} •{' '}
-                                  <strong>Catatan:</strong> {r.reinspectionNotes || '-'}
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })
                 )}
@@ -1098,6 +966,124 @@ export const ReworkOrdersTab: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ActionModal
+        open={Boolean(reinspectTarget)}
+        onClose={() => setReinspectTarget(null)}
+        title={`Re-Inspeksi QC Setelah Rework (${reinspectTarget?.reworkNumber || ''})`}
+        subtitle={
+          reinspectTarget
+            ? `${reinspectTarget.itemName || '-'} • LOT: ${reinspectTarget.lotNumber || '-'} • Qty Rework: ${reinspectTarget.reworkQty}`
+            : undefined
+        }
+        icon={<CheckCircle2 className="w-5 h-5 text-indigo-600" />}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setReinspectTarget(null)}
+              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                reinspectTarget &&
+                reinspectMut.mutate({ id: reinspectTarget.id, p: reinspectDraft })
+              }
+              disabled={reinspectMut.isPending}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" /> Simpan Re-Inspeksi
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="space-y-1">
+              <span className="text-xs font-bold text-slate-600">Qty Good</span>
+              <input
+                type="number"
+                min={0}
+                value={reinspectDraft.goodAfterReworkQty}
+                onChange={(e) =>
+                  setReinspectDraft({
+                    ...reinspectDraft,
+                    goodAfterReworkQty: Number(e.target.value),
+                  })
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-sm"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-bold text-slate-600">Qty Scrap</span>
+              <input
+                type="number"
+                min={0}
+                value={reinspectDraft.scrapAfterReworkQty}
+                onChange={(e) =>
+                  setReinspectDraft({
+                    ...reinspectDraft,
+                    scrapAfterReworkQty: Number(e.target.value),
+                  })
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-sm"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-bold text-slate-600">Verdict</span>
+              <select
+                value={reinspectDraft.verdict}
+                onChange={(e) =>
+                  setReinspectDraft({
+                    ...reinspectDraft,
+                    verdict: e.target.value as 'PASSED' | 'SCRAPPED',
+                  })
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold text-sm"
+              >
+                <option value="PASSED">PASSED</option>
+                <option value="SCRAPPED">SCRAPPED</option>
+              </select>
+            </label>
+          </div>
+          <label className="block space-y-1">
+            <span className="text-xs font-bold text-slate-600">Catatan Re-Inspeksi</span>
+            <textarea
+              rows={2}
+              placeholder="Hasil cek ulang QC..."
+              value={reinspectDraft.notes || ''}
+              onChange={(e) =>
+                setReinspectDraft({
+                  ...reinspectDraft,
+                  notes: e.target.value,
+                })
+              }
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+          </label>
+          <div className="flex flex-col gap-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
+            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={reinspectDraft.autoLogProductWaste}
+                onChange={(e) =>
+                  setReinspectDraft({
+                    ...reinspectDraft,
+                    autoLogProductWaste: e.target.checked,
+                  })
+                }
+              />
+              <span>Auto-log Qty Scrap ke 3.6.1 Product Waste</span>
+            </label>
+            <span className="text-emerald-700">
+              Qty Good (PASSED) otomatis masuk stok FG AVAILABLE.
+            </span>
+          </div>
+        </div>
+      </ActionModal>
 
       <ConfirmActionModal
         open={Boolean(voidTarget)}
