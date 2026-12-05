@@ -765,6 +765,51 @@ export async function printHrdReport(path: string): Promise<void> {
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 export type LeaveRequestGroup = 'CUTI' | 'SAKIT_IZIN';
+export type SubmissionMode = 'SELF' | 'ON_BEHALF';
+
+export interface TeamMemberOption {
+  id: string;
+  nik: string;
+  fullName: string;
+  department: string;
+  employmentStatus: string;
+  hasAccount: boolean;
+  remainingLeaveQuota: number;
+}
+
+export interface HrdTeamMembersResponse {
+  canSubmitOnBehalf: boolean;
+  members: TeamMemberOption[];
+}
+
+export async function getHrdTeamMembersApi(params?: {
+  search?: string;
+  department?: string;
+  onlyWithoutAccount?: boolean;
+}): Promise<HrdTeamMembersResponse> {
+  const query: Record<string, any> = {};
+  if (params?.search) query.search = params.search;
+  if (params?.department && params.department !== 'ALL') query.department = params.department;
+  if (params?.onlyWithoutAccount) query.only_without_account = true;
+
+  const res = await apiClient.get('/hrd/team-members', { params: query });
+  const raw = res.data?.data ?? res.data ?? {};
+  const rawMembers: any[] = Array.isArray(raw?.members) ? raw.members : [];
+  return {
+    canSubmitOnBehalf: Boolean(raw?.canSubmitOnBehalf ?? raw?.can_submit_on_behalf ?? false),
+    members: rawMembers.map((m: any) => ({
+      id: String(m?.id ?? ''),
+      nik: String(m?.nik ?? m?.employeeCode ?? m?.employee_code ?? '-'),
+      fullName: String(m?.fullName ?? m?.full_name ?? m?.name ?? 'Tanpa Nama'),
+      department: String(m?.department ?? '-'),
+      employmentStatus: String(m?.employmentStatus ?? m?.employment_status ?? 'PERMANENT'),
+      hasAccount: Boolean(m?.hasAccount ?? m?.has_account ?? false),
+      remainingLeaveQuota: Number(
+        m?.remainingLeaveQuota ?? m?.remaining_leave_quota ?? m?.sisaCutiAktif ?? m?.sisa_cuti_aktif ?? 12
+      ),
+    })),
+  };
+}
 
 export type LeaveCategory =
   | 'CUTI_TAHUNAN_PRIBADI'
@@ -808,11 +853,16 @@ export interface HrdLeaveRequestRecord {
   returnConfirmed?: boolean;
   returnConfirmedAt?: string;
   returnConfirmedByName?: string;
+  isOnBehalf?: boolean;
+  submittedByName?: string;
+  employeeHasAccount?: boolean;
   createdAt?: string;
 }
 
 export interface CreateHrdLeaveRequestPayload {
-  employeeId?: string;
+  submissionMode?: SubmissionMode;
+  employeeId?: string | null;
+  autoApproveSupervisor?: boolean;
   requestGroup: LeaveRequestGroup;
   leaveCategory: LeaveCategory | string;
   startDate: string;
@@ -924,11 +974,16 @@ export interface ExitPermitRecord {
   hrdNotes?: string;
   returnConfirmed?: boolean;
   returnConfirmedAt?: string;
+  isOnBehalf?: boolean;
+  submittedByName?: string;
+  employeeHasAccount?: boolean;
   createdAt?: string;
 }
 
 export interface CreateExitPermitPayload {
-  employeeId?: string;
+  submissionMode?: SubmissionMode;
+  employeeId?: string | null;
+  autoApproveSupervisor?: boolean;
   permitDate: string;
   permitType: ExitPermitType;
   plannedOutTime?: string;

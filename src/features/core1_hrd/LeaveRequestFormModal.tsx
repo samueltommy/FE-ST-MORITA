@@ -4,15 +4,18 @@ import { Upload, Loader2, CheckCircle2, XCircle, ExternalLink } from 'lucide-rea
 import { toast } from 'sonner';
 import {
   createHrdLeaveRequestApi,
+  getHrdTeamMembersApi,
   getMyEmployeeProfileApi,
   HrdLeaveRequestRecord,
   LeaveCategory,
   LeaveRequestGroup,
   printHrdReport,
   resolveBackendFileUrl,
+  SubmissionMode,
   updateHrdLeaveRequestApi,
   uploadEmployeeDocumentApi,
 } from '../../services/hrdService';
+import { SubmissionModeSelector } from './SubmissionModeSelector';
 import { useAuthStore } from '../../store/useAuthStore';
 import {
   PaperFormFooter,
@@ -77,6 +80,24 @@ export const LeaveRequestFormModal: React.FC<Props> = ({
     enabled: open && !record,
   });
 
+  const [submissionMode, setSubmissionMode] = useState<SubmissionMode>('SELF');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+  const [onlyWithoutAccount, setOnlyWithoutAccount] = useState(false);
+
+  const { data: teamMembersRes, isLoading: isLoadingTeamMembers } = useQuery({
+    queryKey: ['hrdTeamMembers', onlyWithoutAccount],
+    queryFn: () => getHrdTeamMembersApi({ onlyWithoutAccount }),
+    enabled: open && !record,
+    staleTime: 30_000,
+  });
+
+  const canSubmitOnBehalf = Boolean(teamMembersRes?.canSubmitOnBehalf);
+  const teamMembers = teamMembersRes?.members || [];
+  const selectedMember = useMemo(
+    () => teamMembers.find((m) => m.id === selectedEmployeeId) || null,
+    [teamMembers, selectedEmployeeId]
+  );
+
   const todayStr = new Date().toISOString().split('T')[0];
   const [leaveCategory, setLeaveCategory] = useState<LeaveCategory>(
     requestGroup === 'CUTI' ? 'CUTI_TAHUNAN_PRIBADI' : 'SAKIT'
@@ -96,6 +117,9 @@ export const LeaveRequestFormModal: React.FC<Props> = ({
       setReason(record.reason || '');
       setAttachmentUrl(record.attachmentUrl || '');
     } else {
+      setSubmissionMode('SELF');
+      setSelectedEmployeeId('');
+      setOnlyWithoutAccount(false);
       setLeaveCategory(requestGroup === 'CUTI' ? 'CUTI_TAHUNAN_PRIBADI' : 'SAKIT');
       setStartDate(todayStr);
       setEndDate(todayStr);
@@ -116,10 +140,12 @@ export const LeaveRequestFormModal: React.FC<Props> = ({
 
   const annualBefore =
     record?.annualLeaveBalanceBefore ??
-    myProfile?.sisaCutiAktif ??
-    myProfile?.annualLeaveBalance ??
-    (user as any)?.annualLeaveBalance ??
-    12;
+    (submissionMode === 'ON_BEHALF' && selectedMember
+      ? selectedMember.remainingLeaveQuota
+      : myProfile?.sisaCutiAktif ??
+        myProfile?.annualLeaveBalance ??
+        (user as any)?.annualLeaveBalance ??
+        12);
   const isAnnual = leaveCategory === 'CUTI_TAHUNAN_PRIBADI';
   const annualAfter =
     record && !editMode && record.annualLeaveBalanceAfter !== undefined
@@ -149,6 +175,10 @@ export const LeaveRequestFormModal: React.FC<Props> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!record && submissionMode === 'ON_BEHALF' && !selectedEmployeeId) {
+      toast.error('Silakan pilih karyawan yang akan diajukan terlebih dahulu');
+      return;
+    }
     if (!reason.trim()) {
       toast.error('Keperluan / alasan wajib diisi');
       return;
@@ -156,6 +186,17 @@ export const LeaveRequestFormModal: React.FC<Props> = ({
     setSubmitting(true);
     try {
       const payload = {
+        ...(!record
+          ? {
+              submissionMode: canSubmitOnBehalf ? submissionMode : ('SELF' as SubmissionMode),
+              ...(canSubmitOnBehalf && submissionMode === 'ON_BEHALF'
+                ? {
+                    employeeId: selectedEmployeeId,
+                    autoApproveSupervisor: true,
+                  }
+                : {}),
+            }
+          : {}),
         requestGroup,
         leaveCategory,
         startDate,
@@ -171,7 +212,9 @@ export const LeaveRequestFormModal: React.FC<Props> = ({
         await createHrdLeaveRequestApi(payload);
         toast.success(
           requestGroup === 'CUTI'
-            ? 'Permohonan cuti (RM-HRD-303) berhasil dikirim'
+            ? submissionMode === 'ON_BEHALF' && selectedMember
+              ? `Permohonan cuti atas nama ${selectedMember.fullName} berhasil dikirim ke HRD`
+              : 'Permohonan cuti (RM-HRD-303) berhasil dikirim'
             : 'Pengajuan sakit / izin berhasil dikirim'
         );
       }
@@ -209,11 +252,16 @@ export const LeaveRequestFormModal: React.FC<Props> = ({
     );
   };
 
+  const isOnBehalfSelected = !record && canSubmitOnBehalf && submissionMode === 'ON_BEHALF';
   const displayName =
-    record?.employeeName || myProfile?.fullName || user?.fullName || user?.username || '-';
-  const displayNik = record?.employeeNik || myProfile?.nik || (user as any)?.nik || '-';
+    record?.employeeName ||
+    (isOnBehalfSelected ? selectedMember?.fullName || '(Pilih karyawan di atas)' : myProfile?.fullName || user?.fullName || user?.username || '-');
+  const displayNik =
+    record?.employeeNik ||
+    (isOnBehalfSelected ? selectedMember?.nik || '-' : myProfile?.nik || (user as any)?.nik || '-');
   const displayDept =
-    record?.department || myProfile?.department || user?.department || '-';
+    record?.department ||
+    (isOnBehalfSelected ? selectedMember?.department || '-' : myProfile?.department || user?.department || '-');
   const displayReqDate = record?.requestDate?.slice(0, 10) || todayStr;
 
   return (
@@ -242,6 +290,24 @@ export const LeaveRequestFormModal: React.FC<Props> = ({
               : 'PERMOHONAN SAKIT / IZIN KARYAWAN'
           }
         />
+
+        {!record && (
+          <SubmissionModeSelector
+            canSubmitOnBehalf={canSubmitOnBehalf}
+            submissionMode={submissionMode}
+            onModeChange={(mode) => {
+              setSubmissionMode(mode);
+              if (mode === 'SELF') setSelectedEmployeeId('');
+            }}
+            members={teamMembers}
+            isLoadingMembers={isLoadingTeamMembers}
+            onlyWithoutAccount={onlyWithoutAccount}
+            onOnlyWithoutAccountChange={setOnlyWithoutAccount}
+            selectedEmployeeId={selectedEmployeeId}
+            onSelectEmployeeId={setSelectedEmployeeId}
+            showLeaveQuota={requestGroup === 'CUTI'}
+          />
+        )}
 
         <PaperIdentityGrid
           name={displayName}

@@ -150,10 +150,16 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
   };
 
   const renderRowActions = (row: HrdLeaveRequestRecord) => {
-    const supPending = !row.supervisorStatus || row.supervisorStatus === 'PENDING';
+    const supPending =
+      row.status === 'PENDING_SUPERVISOR' ||
+      ((!row.status || row.status === 'PENDING') &&
+        (!row.supervisorStatus || row.supervisorStatus === 'PENDING'));
     const hrdPending =
-      row.supervisorStatus === 'APPROVED' &&
-      (!row.hrdStatus || row.hrdStatus === 'PENDING');
+      row.status === 'PENDING_HRD' ||
+      (row.supervisorStatus === 'APPROVED' &&
+        (!row.hrdStatus || row.hrdStatus === 'PENDING') &&
+        row.status !== 'APPROVED' &&
+        row.status !== 'REJECTED');
     const canReturn = row.status === 'APPROVED' && !row.returnConfirmed;
     const isPendingEditable = (row.status || '').startsWith('PENDING');
     const hasWorkflow =
@@ -274,8 +280,32 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
     {
       key: 'employeeName',
       header: 'Nama Karyawan',
-      minWidth: 'min-w-[160px]',
+      minWidth: 'min-w-[180px]',
       getValue: (r) => r.employeeName || 'Karyawan',
+      render: (r) => {
+        const isOnBehalf = Boolean(r.isOnBehalf ?? (r as any).is_on_behalf);
+        const submittedBy = r.submittedByName ?? (r as any).submitted_by_name;
+        const empHasAcc = r.employeeHasAccount ?? (r as any).employee_has_account;
+        return (
+          <div>
+            <div className="font-bold text-slate-900">{r.employeeName || 'Karyawan'}</div>
+            {(isOnBehalf || empHasAcc === false) && (
+              <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                {isOnBehalf && (
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold">
+                    Via Atasan{submittedBy ? `: ${submittedBy}` : ''}
+                  </span>
+                )}
+                {empHasAcc === false && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-bold">
+                    Tanpa Akun
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'department',
@@ -484,6 +514,24 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
                     <div className="text-xs text-slate-500 mt-0.5">
                       {row.employeeNik || '-'} • {row.department || '-'}
                     </div>
+                    {(Boolean(row.isOnBehalf ?? (row as any).is_on_behalf) ||
+                      (row.employeeHasAccount ?? (row as any).employee_has_account) === false) && (
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        {Boolean(row.isOnBehalf ?? (row as any).is_on_behalf) && (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold">
+                            Via Atasan
+                            {row.submittedByName || (row as any).submitted_by_name
+                              ? `: ${row.submittedByName || (row as any).submitted_by_name}`
+                              : ''}
+                          </span>
+                        )}
+                        {(row.employeeHasAccount ?? (row as any).employee_has_account) === false && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-bold">
+                            Tanpa Akun
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </td>
                   <td className="py-3.5 px-4 border-r border-slate-200">
                     <div className="font-semibold text-slate-800">
