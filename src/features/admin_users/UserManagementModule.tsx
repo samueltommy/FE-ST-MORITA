@@ -351,6 +351,7 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
   const [hasAccountFilter, setHasAccountFilter] = useState<'ALL' | 'true' | 'false'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [sortOption, setSortOption] = useState<string>('name_asc');
+  const [showAllExpiringContracts, setShowAllExpiringContracts] = useState(false);
 
   const queryClient = useQueryClient();
 
@@ -373,8 +374,16 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       }),
   });
 
+  // Fetch global stats (unfiltered) so KPI cards always show accurate totals across all pages/filters
+  const { data: globalStatsData } = useQuery({
+    queryKey: ['hrd', 'employees', 'stats'],
+    queryFn: () => getEmployeesApi(1, 200),
+    staleTime: 30_000,
+  });
+
   const refreshAll = () => {
     refetch();
+    queryClient.invalidateQueries({ queryKey: ['hrd', 'employees'] });
     queryClient.invalidateQueries({ queryKey: ['userManagementUsers'] });
   };
 
@@ -861,21 +870,107 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     return 0;
   });
 
-  // Calculate Global Metrics using the new 'summary' field from the backend
-  const summary = rawData?.summary || {};
+  // Calculate Global Metrics using unfiltered stats query + backend 'summary' field
+  const statsRaw: any = globalStatsData || rawData || {};
+  const summary = statsRaw?.summary || rawData?.summary || {};
+  const statsList: any[] = Array.isArray(statsRaw?.data) ? statsRaw.data : apiUsers;
+  const byEmploymentStatusMap: Record<string, number> | null =
+    summary.by_employment_status || summary.byEmploymentStatus || null;
+
+  const getEmploymentStatusCount = (code: string): number => {
+    if (byEmploymentStatusMap && typeof byEmploymentStatusMap[code] === 'number') {
+      return byEmploymentStatusMap[code];
+    }
+    return statsList.filter(
+      (e: any) => String(e?.employmentStatus || e?.employment_status || 'PERMANENT').toUpperCase() === code
+    ).length;
+  };
+
   const totalCount =
     summary.total ??
+    statsRaw?.meta?.total ??
+    statsRaw?.meta?.totalItems ??
+    statsRaw?.meta?.total_items ??
     rawData?.meta?.total ??
     rawData?.meta?.totalItems ??
     rawData?.meta?.total_items ??
-    users.length;
-  
-  // Active accounts = Total minus resigned/suspended
-  const resignedCount = summary.by_employment_status?.['RESIGNED'] || 0;
-  const activeCount = totalCount - resignedCount;
+    statsList.length;
+
+  const permanentCount = getEmploymentStatusCount('PERMANENT');
+  const contractCount = getEmploymentStatusCount('CONTRACT');
+  const dailyCount = getEmploymentStatusCount('DAILY');
+  const probationCount = getEmploymentStatusCount('PROBATION');
+  const internshipCount = getEmploymentStatusCount('INTERNSHIP');
+  const resignedCount = getEmploymentStatusCount('RESIGNED');
+  const activeCount = Math.max(0, totalCount - resignedCount);
+
+  const withAccountCount: number =
+    typeof (summary.with_account ?? summary.withAccount ?? summary.has_account ?? summary.hasAccount) === 'number'
+      ? (summary.with_account ?? summary.withAccount ?? summary.has_account ?? summary.hasAccount)
+      : statsList.filter((e: any) =>
+          typeof e?.hasAccount === 'boolean'
+            ? e.hasAccount
+            : typeof e?.has_account === 'boolean'
+              ? e.has_account
+              : Boolean(e?.username || e?.keycloakUserId || e?.keycloak_user_id || e?.userId || e?.user_id)
+        ).length;
+  const withoutAccountCount = Math.max(0, totalCount - withAccountCount);
+
+  // Deteksi karyawan kontrak (PKWT) yang kontraknya sudah habis atau akan habis dalam <= 30 hari
+  const CONTRACT_ALERT_WINDOW_DAYS = 30;
+  const expiringContracts = React.useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    return statsList
+      .filter((e: any) => {
+        const st = String(e?.employmentStatus || e?.employment_status || '').toUpperCase();
+        return st === 'CONTRACT';
+      })
+      .map((e: any) => {
+        const endDateStr = e?.contractEndDate || e?.contract_end_date || '';
+        const backendDays =
+          typeof e?.contractDaysRemaining === 'number'
+            ? e.contractDaysRemaining
+            : typeof e?.contract_days_remaining === 'number'
+              ? e.contract_days_remaining
+              : null;
+
+        let daysLeft: number | null = backendDays;
+        if (daysLeft === null && endDateStr) {
+          const parsed = new Date(endDateStr);
+          if (!Number.isNaN(parsed.getTime())) {
+            parsed.setHours(0, 0, 0, 0);
+            daysLeft = Math.ceil((parsed.getTime() - today.getTime()) / 86_400_000);
+          }
+        }
+
+        const extCount =
+          typeof e?.contractExtensionCount === 'number'
+            ? e.contractExtensionCount
+            : typeof e?.contract_extension_count === 'number'
+              ? e.contract_extension_count
+              : 0;
+
+        return {
+          id: String(e?.id || ''),
+          nik: String(e?.employeeCode || e?.employee_code || e?.nik || '-'),
+          name: String(e?.fullName || e?.full_name || e?.name || 'Tanpa Nama'),
+          department: String(e?.department || '-'),
+          endDate: endDateStr ? String(endDateStr).slice(0, 10) : '',
+          daysLeft,
+          extensionCount: extCount,
+          raw: e,
+        };
+      })
+      .filter((item) => item.daysLeft !== null && item.daysLeft <= CONTRACT_ALERT_WINDOW_DAYS)
+      .sort((a, b) => (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999));
+  }, [statsList]);
+
+  const urgentContractCount = expiringContracts.filter((c) => (c.daysLeft ?? 999) <= 7).length;
 
   // L-Counts based on user_level
-  const byLevel = summary.by_user_level || {};
+  const byLevel = summary.by_user_level || summary.byUserLevel || {};
   const l0Count = byLevel['L0_SUPER_ADMIN'] || 0;
   const l1Count = byLevel['L1_DIREKSI'] || 0;
   const l2Count = byLevel['L2_MANAGER'] || 0;
@@ -1471,6 +1566,360 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       {/* ─── OPTION 1 / LIST: DAFTAR AKUN PEGAWAI ─── */}
       {(activeOption === 'list' || activeOption === 'all') && (
         <div className="space-y-4">
+          {/* STATISTIK DATABASE KARYAWAN */}
+          <div className="space-y-3">
+            {/* Ringkasan Utama */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setEmploymentStatusFilter('ALL');
+                  setStatusFilter('ACTIVE');
+                  setHasAccountFilter('ALL');
+                  setCurrentPage(1);
+                }}
+                className={`text-left p-4 rounded-2xl bg-white border transition-all shadow-xs hover:border-emerald-300 ${
+                  employmentStatusFilter === 'ALL' && hasAccountFilter === 'ALL' && statusFilter === 'ACTIVE'
+                    ? 'border-emerald-400 ring-2 ring-emerald-100'
+                    : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Karyawan Aktif
+                  </span>
+                  <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <UserCheck className="w-4 h-4" />
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-slate-900">{activeCount}</span>
+                  <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                    {totalCount > 0 ? Math.round((activeCount / totalCount) * 100) : 0}% aktif
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Dari total {totalCount} karyawan terdaftar
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEmploymentStatusFilter('ALL');
+                  setStatusFilter('ALL');
+                  setHasAccountFilter('ALL');
+                  setCurrentPage(1);
+                }}
+                className={`text-left p-4 rounded-2xl bg-white border transition-all shadow-xs hover:border-blue-300 ${
+                  employmentStatusFilter === 'ALL' && hasAccountFilter === 'ALL' && statusFilter === 'ALL'
+                    ? 'border-blue-400 ring-2 ring-blue-100'
+                    : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Total Database Karyawan
+                  </span>
+                  <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <Users className="w-4 h-4" />
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-slate-900">{totalCount}</span>
+                  <span className="text-xs font-semibold text-slate-500">Orang</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  {activeCount} aktif &middot; {resignedCount} resign / non-aktif
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setHasAccountFilter((prev) => (prev === 'true' ? 'ALL' : 'true'));
+                  setCurrentPage(1);
+                }}
+                className={`text-left p-4 rounded-2xl bg-white border transition-all shadow-xs hover:border-violet-300 ${
+                  hasAccountFilter === 'true'
+                    ? 'border-violet-400 ring-2 ring-violet-100'
+                    : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Akun Login ERP
+                  </span>
+                  <span className="w-8 h-8 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
+                    <Key className="w-4 h-4" />
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-slate-900">{withAccountCount}</span>
+                  <span className="text-xs font-bold text-violet-700 bg-violet-50 px-2 py-0.5 rounded-full">
+                    Punya Akun
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  {withoutAccountCount} karyawan tanpa akun login
+                </p>
+              </button>
+            </div>
+
+            {/* Rincian Berdasarkan Status Kepegawaian (Klik untuk filter cepat) */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {(
+                [
+                  {
+                    key: 'PERMANENT' as const,
+                    label: 'Tetap (PKWTT)',
+                    count: permanentCount,
+                    dot: 'bg-emerald-500',
+                    bar: 'bg-emerald-500',
+                    activeBorder: 'border-emerald-400 ring-2 ring-emerald-100 bg-emerald-50/40',
+                    badgeText: 'text-emerald-700',
+                  },
+                  {
+                    key: 'CONTRACT' as const,
+                    label: 'Kontrak (PKWT)',
+                    count: contractCount,
+                    dot: 'bg-amber-500',
+                    bar: 'bg-amber-500',
+                    activeBorder: 'border-amber-400 ring-2 ring-amber-100 bg-amber-50/40',
+                    badgeText: 'text-amber-700',
+                  },
+                  {
+                    key: 'DAILY' as const,
+                    label: 'Harian',
+                    count: dailyCount,
+                    dot: 'bg-sky-500',
+                    bar: 'bg-sky-500',
+                    activeBorder: 'border-sky-400 ring-2 ring-sky-100 bg-sky-50/40',
+                    badgeText: 'text-sky-700',
+                  },
+                  {
+                    key: 'PROBATION' as const,
+                    label: 'Probation',
+                    count: probationCount,
+                    dot: 'bg-indigo-500',
+                    bar: 'bg-indigo-500',
+                    activeBorder: 'border-indigo-400 ring-2 ring-indigo-100 bg-indigo-50/40',
+                    badgeText: 'text-indigo-700',
+                  },
+                  {
+                    key: 'INTERNSHIP' as const,
+                    label: 'Magang',
+                    count: internshipCount,
+                    dot: 'bg-violet-500',
+                    bar: 'bg-violet-500',
+                    activeBorder: 'border-violet-400 ring-2 ring-violet-100 bg-violet-50/40',
+                    badgeText: 'text-violet-700',
+                  },
+                  {
+                    key: 'RESIGNED' as const,
+                    label: 'Resign',
+                    count: resignedCount,
+                    dot: 'bg-rose-500',
+                    bar: 'bg-rose-500',
+                    activeBorder: 'border-rose-400 ring-2 ring-rose-100 bg-rose-50/40',
+                    badgeText: 'text-rose-700',
+                  },
+                ]
+              ).map((item) => {
+                const isSelected = employmentStatusFilter === item.key;
+                const pct = totalCount > 0 ? Math.round((item.count / totalCount) * 100) : 0;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setEmploymentStatusFilter((prev) => (prev === item.key ? 'ALL' : item.key));
+                      setCurrentPage(1);
+                    }}
+                    title={`Filter status ${item.label}`}
+                    className={`text-left p-3 rounded-xl border transition-all bg-white hover:border-slate-300 ${
+                      isSelected ? item.activeBorder : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 truncate">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      <span className={`text-[10px] font-bold shrink-0 ${item.badgeText}`}>
+                        {pct}%
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex items-baseline justify-between">
+                      <span className="text-xl font-black text-slate-900">{item.count}</span>
+                      {item.key === 'CONTRACT' && expiringContracts.length > 0 ? (
+                        <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-full">
+                          {expiringContracts.length} segera habis
+                        </span>
+                      ) : isSelected ? (
+                        <span className={`text-[10px] font-bold ${item.badgeText}`}>Aktif</span>
+                      ) : null}
+                    </div>
+                    <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${item.bar}`}
+                        style={{ width: `${Math.min(100, pct)}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ALERT KONTRAK PKWT SEGERA BERAKHIR / HABIS (<= 30 HARI) */}
+          {expiringContracts.length > 0 && (
+            <div
+              className={`rounded-2xl border p-4 shadow-xs space-y-3 ${
+                urgentContractCount > 0
+                  ? 'bg-rose-50/80 border-rose-200'
+                  : 'bg-amber-50/80 border-amber-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-start gap-2.5">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      urgentContractCount > 0
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    <AlertCircle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4
+                        className={`text-sm font-black ${
+                          urgentContractCount > 0 ? 'text-rose-900' : 'text-amber-900'
+                        }`}
+                      >
+                        Peringatan Masa Kontrak PKWT
+                      </h4>
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                          urgentContractCount > 0
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-amber-600 text-white'
+                        }`}
+                      >
+                        {expiringContracts.length} Karyawan (&le; 30 Hari)
+                      </span>
+                      {urgentContractCount > 0 && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                          {urgentContractCount} Kritis / Lewat
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={`text-xs mt-0.5 ${
+                        urgentContractCount > 0 ? 'text-rose-800/90' : 'text-amber-800/90'
+                      }`}
+                    >
+                      Segera lakukan evaluasi, perpanjangan kontrak PKWT, atau pengangkatan karyawan tetap sebelum masa kontrak berakhir.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmploymentStatusFilter('CONTRACT');
+                      setCurrentPage(1);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+                  >
+                    Filter Semua Kontrak
+                  </button>
+                  {expiringContracts.length > 3 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllExpiringContracts((v) => !v)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                        urgentContractCount > 0
+                          ? 'bg-rose-600 text-white hover:bg-rose-700'
+                          : 'bg-amber-600 text-white hover:bg-amber-700'
+                      }`}
+                    >
+                      {showAllExpiringContracts
+                        ? 'Tampilkan Ringkas'
+                        : `Lihat Semua (${expiringContracts.length})`}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {(showAllExpiringContracts
+                  ? expiringContracts
+                  : expiringContracts.slice(0, 3)
+                ).map((item) => {
+                  const days = item.daysLeft ?? 0;
+                  const isExpired = days < 0;
+                  const isCritical = days >= 0 && days <= 7;
+                  const badgeClass = isExpired
+                    ? 'bg-rose-600 text-white'
+                    : isCritical
+                      ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                      : 'bg-amber-100 text-amber-800 border border-amber-300';
+                  const badgeText = isExpired
+                    ? `Lewat ${Math.abs(days)} hari`
+                    : days === 0
+                      ? 'Berakhir hari ini'
+                      : `Sisa ${days} hari`;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl bg-white border border-slate-200/90 flex items-center justify-between gap-2.5 shadow-2xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-black text-slate-900 truncate">
+                            {item.name}
+                          </span>
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${badgeClass}`}>
+                            {badgeText}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="font-mono font-semibold text-slate-600">{item.nik}</span>
+                          <span>&middot;</span>
+                          <span className="truncate">{item.department}</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 flex items-center gap-1.5">
+                          <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span>
+                            Berakhir: <strong className="text-slate-700">{item.endDate || '-'}</strong>
+                          </span>
+                          {item.extensionCount > 0 && (
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              (Perpanjang ke-{item.extensionCount})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setViewUserDetail(item.raw)}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0 transition-colors"
+                      >
+                        Detail / Perpanjang
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* SEARCH & FILTERS BAR - Responsif & Anti-Terpotong */}
           <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
@@ -2073,7 +2522,7 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
           canViewSensitive={canViewSensitive}
           canManage={isAuthorized}
           onClose={() => setViewUserDetail(null)}
-          onUpdated={() => refetch()}
+          onUpdated={() => refreshAll()}
         />
       )}
 
