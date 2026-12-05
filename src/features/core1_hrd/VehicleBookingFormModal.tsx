@@ -87,8 +87,9 @@ export const VehicleBookingFormModal: React.FC<Props> = ({
   const [purposeType, setPurposeType] = useState<VehiclePurposeType>('DINAS_KANTOR');
   const [destination, setDestination] = useState('');
   const [finalKm, setFinalKm] = useState<number>(0);
-  const [returnAt, setReturnAt] = useState(nowLocal);
+  const [returnAt, setReturnAt] = useState('');
   const [finalFuel, setFinalFuel] = useState<FuelLevel>('1/2');
+  const [returnNotes, setReturnNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -100,33 +101,47 @@ export const VehicleBookingFormModal: React.FC<Props> = ({
       setPurposeType((record.purposeType as VehiclePurposeType) || 'DINAS_KANTOR');
       setDestination(record.destination || '');
       setFinalKm(record.finalKm ?? record.initialKm ?? 0);
-      setReturnAt(record.returnAt ? record.returnAt.slice(0, 16) : nowLocal);
+      setReturnAt(record.returnAt ? record.returnAt.slice(0, 16) : '');
       setFinalFuel((record.finalFuel as FuelLevel) || (record.initialFuel as FuelLevel) || '1/2');
+      setReturnNotes(record.returnNotes || '');
     } else {
       const firstVeh = vehicles[0];
       setVehicleId(firstVeh?.id || '');
       setInitialKm(firstVeh?.currentKm || 0);
-      setInitialFuel('1/2');
+      setInitialFuel((firstVeh?.fuelLevel as FuelLevel) || '1/2');
       setDepartureAt(nowLocal);
       setPurposeType('DINAS_KANTOR');
       setDestination('');
       setFinalKm(0);
-      setReturnAt(nowLocal);
+      setReturnAt('');
       setFinalFuel('1/2');
+      setReturnNotes('');
     }
   }, [record, vehicles, open, nowLocal]);
 
   const selectedVehicle = vehicles.find((v) => v.id === vehicleId);
   const displayName =
-    record?.borrowerName || myProfile?.fullName || user?.fullName || user?.username || '-';
+    record?.borrowerName ||
+    record?.employeeName ||
+    myProfile?.fullName ||
+    user?.fullName ||
+    user?.username ||
+    '-';
   const displayDept =
     record?.borrowerPosition ||
     record?.borrowerDepartment ||
+    record?.department ||
     myProfile?.department ||
     user?.department ||
     '-';
-  const displayPlate = record?.plateNumber || selectedVehicle?.plateNumber || '-';
-  const displayVehName = record?.vehicleName || selectedVehicle?.name || '-';
+  const displayPlate =
+    record?.plateNumber ||
+    record?.licensePlate ||
+    selectedVehicle?.plateNumber ||
+    selectedVehicle?.licensePlate ||
+    '-';
+  const displayVehName =
+    record?.vehicleName || selectedVehicle?.name || selectedVehicle?.vehicleName || '-';
 
   const handleVehicleChange = (id: string) => {
     setVehicleId(id);
@@ -147,10 +162,14 @@ export const VehicleBookingFormModal: React.FC<Props> = ({
       try {
         await returnVehicleBookingApi(record.id, {
           finalKm,
-          returnAt,
           finalFuel,
+          returnAt: returnAt || undefined,
+          returnNotes: returnNotes.trim() || undefined,
         });
-        toast.success('Pengembalian kendaraan berhasil dicatat');
+        const dist = Math.max(0, finalKm - (record.initialKm || 0));
+        toast.success(
+          `Mobil ditandai sudah kembali (+${dist.toLocaleString('id-ID')} KM). Master Kendaraan otomatis diperbarui.`
+        );
         onSuccess();
         onClose();
       } catch {
@@ -352,18 +371,28 @@ export const VehicleBookingFormModal: React.FC<Props> = ({
             <div className="p-2.5">
               <div className="font-bold mb-1">KM Akhir :</div>
               {returnMode ? (
-                <input
-                  type="number"
-                  min={record?.initialKm || 0}
-                  value={finalKm}
-                  onChange={(e) => setFinalKm(Number(e.target.value) || 0)}
-                  className="w-full border-b border-blue-600 bg-blue-50 px-1.5 py-0.5 text-xs"
-                />
+                <div className="space-y-1">
+                  <input
+                    type="number"
+                    min={record?.initialKm || 0}
+                    value={finalKm}
+                    onChange={(e) => setFinalKm(Number(e.target.value) || 0)}
+                    className="w-full border-b border-blue-600 bg-blue-50 px-1.5 py-0.5 text-xs"
+                  />
+                  <div className="text-[10px] font-bold text-emerald-700">
+                    Jarak tempuh: +{Math.max(0, finalKm - (record?.initialKm || 0)).toLocaleString('id-ID')} KM
+                  </div>
+                </div>
               ) : (
                 <div className="font-semibold">
                   {record?.finalKm !== undefined && record?.finalKm !== null
                     ? `${record.finalKm.toLocaleString('id-ID')} KM`
                     : '-'}
+                  {record?.distanceKm !== undefined && record?.distanceKm !== null && (
+                    <span className="ml-1.5 text-[10px] font-bold text-emerald-700">
+                      (+{record.distanceKm.toLocaleString('id-ID')} KM)
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -396,31 +425,45 @@ export const VehicleBookingFormModal: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* 4-Column Signature Table */}
-          <div className="grid grid-cols-4 divide-x divide-black text-center">
-            <div className="py-1 border-b border-black font-bold bg-slate-50">FA / ACC</div>
-            <div className="py-1 border-b border-black font-bold bg-slate-50">HRD / GA</div>
-            <div className="py-1 border-b border-black font-bold bg-slate-50">KABAG</div>
-            <div className="py-1 border-b border-black font-bold bg-slate-50">PEMOHON</div>
+          {(returnMode || record?.returnNotes) && (
+            <div className="p-2.5 border-b border-black">
+              <div className="font-bold mb-1">Catatan Kondisi Mobil Saat Kembali :</div>
+              {returnMode ? (
+                <input
+                  type="text"
+                  value={returnNotes}
+                  onChange={(e) => setReturnNotes(e.target.value)}
+                  placeholder="cth: Kondisi baik, parkir di garasi kantor..."
+                  className="w-full border border-slate-300 p-1.5 text-xs focus:outline-none focus:border-black"
+                />
+              ) : (
+                <div className="text-slate-700">{record?.returnNotes}</div>
+              )}
+            </div>
+          )}
 
-            <div className="h-20 flex items-center justify-center p-1">
-              {record
-                ? renderSig(record.financeStatus, record.financeByName, record.financeAt)
-                : <span className="text-[11px] text-slate-400">Menunggu</span>}
-            </div>
-            <div className="h-20 flex items-center justify-center p-1">
-              {record
-                ? renderSig(record.hrdStatus, record.hrdByName, record.hrdAt)
-                : <span className="text-[11px] text-slate-400">Menunggu</span>}
-            </div>
-            <div className="h-20 flex items-center justify-center p-1">
-              {record
-                ? renderSig(record.kabagStatus, record.kabagByName, record.kabagAt)
-                : <span className="text-[11px] text-slate-400">Menunggu</span>}
-            </div>
+          {/* 2-Column Signature Table: Hanya Pemohon & HRD / GA */}
+          <div className="grid grid-cols-2 divide-x divide-black text-center">
+            <div className="py-1 border-b border-black font-bold bg-slate-50">PEMOHON</div>
+            <div className="py-1 border-b border-black font-bold bg-slate-50">HRD / GA</div>
+
             <div className="h-20 flex flex-col items-center justify-center p-1">
               <span className="text-[11px] font-bold">{displayName}</span>
               <span className="text-[10px] text-slate-500">Pemohon</span>
+            </div>
+            <div className="h-20 flex items-center justify-center p-1">
+              {record
+                ? renderSig(
+                    record.hrdStatus ||
+                      (record.status === 'APPROVED' || record.status === 'COMPLETED'
+                        ? 'APPROVED'
+                        : record.status === 'REJECTED'
+                          ? 'REJECTED'
+                          : 'PENDING'),
+                    record.hrdByName || record.hrdApprovedBy || undefined,
+                    record.hrdAt || record.hrdApprovedAt || undefined
+                  )
+                : <span className="text-[11px] text-slate-400">Menunggu</span>}
             </div>
           </div>
         </div>
@@ -444,7 +487,9 @@ export const VehicleBookingFormModal: React.FC<Props> = ({
               {submitting
                 ? 'Menyimpan...'
                 : returnMode
-                ? 'Simpan Pengembalian'
+                ? 'Simpan & Tandai Kembali'
+                : editMode
+                ? 'Simpan Perubahan'
                 : 'Ajukan Peminjaman'}
             </button>
           )}

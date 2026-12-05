@@ -1063,39 +1063,48 @@ export type VehiclePurposeType = 'DINAS_KANTOR' | 'PRIBADI';
 export interface VehicleMasterRecord {
   id: string;
   name: string;
+  vehicleName?: string;
   plateNumber: string;
+  licensePlate?: string;
   vehicleType?: string;
   currentKm?: number;
+  fuelLevel?: FuelLevel | string;
   status?: string;
 }
 
 export interface VehicleBookingRecord {
   id: string;
+  documentNumber?: string;
   vehicleId: string;
   vehicleName?: string;
   plateNumber?: string;
+  licensePlate?: string;
+  vehicleCurrentStatus?: string;
   employeeId?: string;
+  employeeName?: string;
   borrowerName?: string;
   borrowerDepartment?: string;
   borrowerPosition?: string;
+  department?: string;
+  nik?: string;
   purposeType: VehiclePurposeType | string;
   destination: string;
   departureAt: string;
-  returnAt?: string;
+  returnAt?: string | null;
   initialKm: number;
-  finalKm?: number;
+  finalKm?: number | null;
+  distanceKm?: number | null;
   initialFuel: FuelLevel | string;
-  finalFuel?: FuelLevel | string;
+  finalFuel?: FuelLevel | string | null;
+  returnNotes?: string | null;
+  returnedConfirmedBy?: string | null;
   status: string;
-  kabagStatus?: string;
-  kabagByName?: string;
-  kabagAt?: string;
   hrdStatus?: string;
   hrdByName?: string;
+  hrdApprovedBy?: string | null;
   hrdAt?: string;
-  financeStatus?: string;
-  financeByName?: string;
-  financeAt?: string;
+  hrdApprovedAt?: string | null;
+  hrdNotes?: string | null;
   notes?: string;
   createdAt?: string;
 }
@@ -1132,9 +1141,12 @@ export async function updateVehicleApi(
   id: string,
   payload: Partial<{
     name: string;
+    vehicleName: string;
     plateNumber: string;
+    licensePlate: string;
     vehicleType: string;
     currentKm: number;
+    fuelLevel: FuelLevel | string;
     status: string;
   }>
 ): Promise<VehicleMasterRecord> {
@@ -1193,14 +1205,6 @@ export async function deleteHrdVehicleBookingApi(id: string): Promise<void> {
   await apiClient.delete(`/hrd/vehicle-bookings/${id}`);
 }
 
-export async function approveVehicleKabagApi(
-  id: string,
-  payload: ApprovalActionPayload
-): Promise<VehicleBookingRecord> {
-  const res = await apiClient.patch(`/hrd/vehicle-bookings/${id}/approve-kabag`, payload);
-  return res.data?.data || res.data;
-}
-
 export async function approveVehicleHrdApi(
   id: string,
   payload: ApprovalActionPayload
@@ -1209,20 +1213,13 @@ export async function approveVehicleHrdApi(
   return res.data?.data || res.data;
 }
 
-export async function approveVehicleFinanceApi(
-  id: string,
-  payload: ApprovalActionPayload
-): Promise<VehicleBookingRecord> {
-  const res = await apiClient.patch(`/hrd/vehicle-bookings/${id}/approve-finance`, payload);
-  return res.data?.data || res.data;
-}
-
 export async function returnVehicleBookingApi(
   id: string,
   payload: {
     finalKm: number;
-    returnAt: string;
-    finalFuel: FuelLevel;
+    finalFuel: FuelLevel | string;
+    returnAt?: string;
+    returnNotes?: string;
     notes?: string;
   }
 ): Promise<VehicleBookingRecord> {

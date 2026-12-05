@@ -313,7 +313,7 @@ export const HrdModule: React.FC = () => {
       {
         id: 'vehicles',
         label: 'Peminjaman Kendaraan Kantor',
-        subtitle: 'Master kendaraan, form penggunaan kendaraan (KM, parameter bensin) & approval 3 tahap',
+        subtitle: 'Master kendaraan, form penggunaan kendaraan (KM, parameter bensin), ACC HRD & konfirmasi mobil kembali',
         icon: Car,
         iconColor: 'text-blue-600',
         onClick: () => appStore.setActiveSubFeature('hrd', 'vehicles'),
