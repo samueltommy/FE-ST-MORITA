@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { useRBAC } from '../../hooks/useRBAC';
+import { HRD_FEATURE_FLAGS } from '../../features/core1_hrd/hrdFeatureFlags';
 import type { ActiveModule } from '../../types';
 
 interface Props {
@@ -174,8 +175,8 @@ export const UniversalDataEntryModal: React.FC<Props> = ({ isOpen, onClose }) =>
       moduleId: 'hrd',
       title: 'HRD & Personalia',
       desc: isEn
-        ? 'Employee Database, Leave Requests, Sick/Permits, Exit Permits, Vehicles, & Visits'
-        : 'Database Karyawan, Cuti, Sakit/Izin, Keluar Kantor, Kendaraan, & Visit Luar Kota',
+        ? 'Employee Database, Training, Leave Requests, Vehicles, & Out-of-Town Visits'
+        : 'Database Karyawan, Training, Cuti, Kendaraan Kantor, & Visit Luar Kota',
       icon: Users,
       color: 'bg-purple-50 text-purple-700 border-purple-200',
       badge: 'HRD',
@@ -183,8 +184,12 @@ export const UniversalDataEntryModal: React.FC<Props> = ({ isOpen, onClose }) =>
         ...(isHrdAdmin ? [{ label: 'Database Karyawan', subFeatureId: 'employees' }] : []),
         { label: 'Training & Sertifikat', subFeatureId: 'trainings' },
         { label: 'Pengajuan Cuti', subFeatureId: 'cuti' },
-        { label: 'Sakit / Izin Lainnya', subFeatureId: 'sakit_izin' },
-        { label: 'Izin Meninggalkan Tempat Kerja', subFeatureId: 'exit_permits' },
+        ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
+          ? [{ label: 'Sakit / Izin Lainnya', subFeatureId: 'sakit_izin' }]
+          : []),
+        ...(HRD_FEATURE_FLAGS.SHOW_EXIT_PERMITS
+          ? [{ label: 'Izin Meninggalkan Tempat Kerja', subFeatureId: 'exit_permits' }]
+          : []),
         { label: 'Kendaraan Kantor', subFeatureId: 'vehicles' },
         { label: 'Visit Luar Kota', subFeatureId: 'out_of_town_visits' },
       ],

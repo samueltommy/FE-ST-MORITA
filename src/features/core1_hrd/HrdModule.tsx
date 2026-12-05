@@ -35,6 +35,7 @@ import { ExitPermitsTab } from './ExitPermitsTab';
 import { VehiclesAndBookingsTab } from './VehiclesAndBookingsTab';
 import { OutOfTownVisitsTab } from './OutOfTownVisitsTab';
 import { TrainingsTab } from './TrainingsTab';
+import { HRD_FEATURE_FLAGS } from './hrdFeatureFlags';
 import { MyEmployeeProfileView } from './MyEmployeeProfileView';
 import { ModulePageHeader, PageOptionItem } from '../../components/layout/ModulePageHeader';
 import { ModuleFeatureHub, ModuleFeatureHubItem } from '../../components/layout/ModuleFeatureHub';
@@ -202,18 +203,26 @@ export const HrdModule: React.FC = () => {
       subtitle: 'Cuti tahunan & khusus',
       icon: Calendar,
     },
-    {
-      id: 'sakit_izin',
-      label: 'Pengajuan Sakit / Izin Lainnya',
-      subtitle: 'Surat dokter & izin lainnya',
-      icon: Stethoscope,
-    },
-    {
-      id: 'exit_permits',
-      label: 'Izin Meninggalkan Tempat Kerja',
-      subtitle: 'Terlambat & saat jam kerja',
-      icon: DoorOpen,
-    },
+    ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
+      ? [
+        {
+          id: 'sakit_izin',
+          label: 'Pengajuan Sakit / Izin Lainnya',
+          subtitle: 'Surat dokter & izin lainnya',
+          icon: Stethoscope,
+        },
+      ]
+      : []),
+    ...(HRD_FEATURE_FLAGS.SHOW_EXIT_PERMITS
+      ? [
+        {
+          id: 'exit_permits',
+          label: 'Izin Meninggalkan Tempat Kerja',
+          subtitle: 'Terlambat & saat jam kerja',
+          icon: DoorOpen,
+        },
+      ]
+      : []),
     {
       id: 'vehicles',
       label: 'Peminjaman Kendaraan Kantor',
@@ -277,22 +286,30 @@ export const HrdModule: React.FC = () => {
         iconColor: 'text-emerald-600',
         onClick: () => appStore.setActiveSubFeature('hrd', 'cuti'),
       },
-      {
-        id: 'sakit_izin',
-        label: 'Pengajuan Sakit / Izin Lainnya',
-        subtitle: 'Pelaporan sakit (upload surat dokter) dan izin lainnya dengan approval Atasan & HRD',
-        icon: Stethoscope,
-        iconColor: 'text-rose-600',
-        onClick: () => appStore.setActiveSubFeature('hrd', 'sakit_izin'),
-      },
-      {
-        id: 'exit_permits',
-        label: 'Izin Meninggalkan Tempat Kerja',
-        subtitle: 'Pengajuan terlambat atau keluar kantor saat jam kerja, jam aktual & konfirmasi kembali',
-        icon: DoorOpen,
-        iconColor: 'text-amber-600',
-        onClick: () => appStore.setActiveSubFeature('hrd', 'exit_permits'),
-      },
+      ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
+        ? [
+          {
+            id: 'sakit_izin',
+            label: 'Pengajuan Sakit / Izin Lainnya',
+            subtitle: 'Pelaporan sakit (upload surat dokter) dan izin lainnya dengan approval Atasan & HRD',
+            icon: Stethoscope,
+            iconColor: 'text-rose-600',
+            onClick: () => appStore.setActiveSubFeature('hrd', 'sakit_izin'),
+          },
+        ]
+        : []),
+      ...(HRD_FEATURE_FLAGS.SHOW_EXIT_PERMITS
+        ? [
+          {
+            id: 'exit_permits',
+            label: 'Izin Meninggalkan Tempat Kerja',
+            subtitle: 'Pengajuan terlambat atau keluar kantor saat jam kerja, jam aktual & konfirmasi kembali',
+            icon: DoorOpen,
+            iconColor: 'text-amber-600',
+            onClick: () => appStore.setActiveSubFeature('hrd', 'exit_permits'),
+          },
+        ]
+        : []),
       {
         id: 'vehicles',
         label: 'Peminjaman Kendaraan Kantor',
