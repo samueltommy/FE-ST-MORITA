@@ -160,7 +160,7 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
         (!row.hrdStatus || row.hrdStatus === 'PENDING') &&
         row.status !== 'APPROVED' &&
         row.status !== 'REJECTED');
-    const canReturn = row.status === 'APPROVED' && !row.returnConfirmed;
+    const canReturn = requestGroup !== 'CUTI' && row.status === 'APPROVED' && !row.returnConfirmed;
     const isPendingEditable = (row.status || '').startsWith('PENDING');
     const hasWorkflow =
       (canApproveSupervisor && supPending) ||

@@ -486,14 +486,9 @@ export const LeaveRequestFormModal: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-6 divide-x divide-black text-center">
-            <div className="font-bold py-1 border-b border-black bg-slate-50">KARYAWAN</div>
+          <div className="grid grid-cols-3 divide-x divide-black text-center">
+            <div className="font-bold py-1 border-b border-black bg-slate-50">PEMOHON</div>
             <div className="font-bold py-1 border-b border-black bg-slate-50">ATASAN</div>
-            <div className="font-bold py-1 border-b border-black bg-slate-50">HRD</div>
-            <div className="py-1 border-b border-black bg-slate-100 text-[10px] font-bold flex items-center justify-center">
-              KEMBALI BEKERJA
-            </div>
-            <div className="font-bold py-1 border-b border-black bg-slate-50">KARYAWAN</div>
             <div className="font-bold py-1 border-b border-black bg-slate-50">HRD</div>
 
             <div className="h-16 flex flex-col items-center justify-center p-1">
@@ -509,17 +504,6 @@ export const LeaveRequestFormModal: React.FC<Props> = ({
               {record
                 ? renderSigBadge(record.hrdStatus, record.hrdByName, record.hrdAt)
                 : <span className="text-[11px] text-slate-400">Menunggu</span>}
-            </div>
-            <div className="h-16 flex items-center justify-center p-1 bg-slate-50 text-[10px] text-slate-600 font-semibold">
-              {record?.returnConfirmed ? 'Sudah Kembali' : '→'}
-            </div>
-            <div className="h-16 flex items-center justify-center p-1 text-[11px]">
-              {record?.returnConfirmed ? displayName : '-'}
-            </div>
-            <div className="h-16 flex items-center justify-center p-1 text-[11px]">
-              {record?.returnConfirmed
-                ? record.returnConfirmedByName || 'Terkonfirmasi'
-                : '-'}
             </div>
           </div>
         </div>
