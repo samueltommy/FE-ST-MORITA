@@ -276,11 +276,15 @@ export const VehicleBookingFormModal: React.FC<Props> = ({
                     className="flex-1 border-b border-black bg-transparent py-0.5 text-xs focus:outline-none"
                   >
                     <option value="">-- Pilih Kendaraan --</option>
-                    {vehicles.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name} ({v.plateNumber})
-                      </option>
-                    ))}
+                    {vehicles.map((v) => {
+                      const vName = v.name || v.vehicleName || 'Kendaraan';
+                      const vPlate = v.plateNumber || v.licensePlate || '-';
+                      return (
+                        <option key={v.id} value={v.id}>
+                          {vName} ({vPlate})
+                        </option>
+                      );
+                    })}
                   </select>
                 )}
               </div>

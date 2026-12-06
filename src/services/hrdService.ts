@@ -1119,11 +1119,29 @@ export async function getVehiclesApi(params?: {
 
   const res = await apiClient.get('/hrd/vehicles', { params: query });
   const payload = res.data;
-  return Array.isArray(payload)
+  const list: any[] = Array.isArray(payload)
     ? payload
     : Array.isArray(payload?.data)
       ? payload.data
       : [];
+  return list.map((v: any) => {
+    const resolvedName = String(v?.name ?? v?.vehicleName ?? v?.vehicle_name ?? '').trim();
+    const resolvedPlate = String(
+      v?.plateNumber ?? v?.plate_number ?? v?.licensePlate ?? v?.license_plate ?? ''
+    ).trim();
+    return {
+      ...v,
+      id: String(v?.id ?? ''),
+      name: resolvedName,
+      vehicleName: resolvedName,
+      plateNumber: resolvedPlate,
+      licensePlate: resolvedPlate,
+      vehicleType: v?.vehicleType ?? v?.vehicle_type ?? v?.type ?? '',
+      currentKm: Number(v?.currentKm ?? v?.current_km ?? 0),
+      fuelLevel: v?.fuelLevel ?? v?.fuel_level ?? '1/2',
+      status: v?.status ?? 'AVAILABLE',
+    };
+  });
 }
 
 export async function createVehicleApi(payload: {
