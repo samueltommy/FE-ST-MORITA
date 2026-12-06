@@ -1331,3 +1331,397 @@ export async function approveVisitFinanceApi(
   const res = await apiClient.patch(`/hrd/out-of-town-visits/${id}/approve-finance`, payload);
   return res.data?.data || res.data;
 }
+
+// ===========================================================================
+// 5. PENGAJUAN KERJA LEMBUR KARYAWAN (RM-HRD-304) (/hrd/overtime-requests)
+// ===========================================================================
+
+export type OvertimeCompensation = 'DIUANGKAN' | 'GANTI_WAKTU_KERJA';
+
+export interface OvertimeItemRecord {
+  id?: string;
+  employeeId?: string | null;
+  employeeNik?: string;
+  employeeName: string;
+  department?: string;
+  jobDescription: string;
+  startTime: string; // HH:MM
+  endTime: string; // HH:MM
+  durationHours?: number;
+  isConfirmed?: boolean;
+}
+
+export interface OvertimeRequestRecord {
+  id: string;
+  documentNumber?: string;
+  overtimeDate: string;
+  plannedTimeRange?: string;
+  department: string;
+  coordinatorName?: string;
+  supervisorName?: string;
+  reason: string;
+  compensationType: OvertimeCompensation | string;
+  status: string;
+  totalEmployees?: number;
+  totalHours?: number;
+  items: OvertimeItemRecord[];
+  supervisorStatus?: string;
+  supervisorByName?: string;
+  supervisorAt?: string;
+  managerStatus?: string;
+  managerByName?: string;
+  managerAt?: string;
+  hrdStatus?: string;
+  hrdByName?: string;
+  hrdAt?: string;
+  createdAt?: string;
+}
+
+export interface CreateOvertimeRequestPayload {
+  overtimeDate: string;
+  plannedTimeRange?: string;
+  department: string;
+  coordinatorName?: string;
+  supervisorName?: string;
+  reason: string;
+  compensationType: OvertimeCompensation;
+  items: Array<{
+    employeeId?: string | null;
+    employeeName: string;
+    jobDescription: string;
+    startTime: string;
+    endTime: string;
+    isConfirmed?: boolean;
+  }>;
+}
+
+export async function getOvertimeRequestsApi(params?: {
+  page?: number;
+  limit?: number;
+  year?: number;
+  month?: number;
+  status?: string;
+  department?: string;
+  search?: string;
+}): Promise<OvertimeRequestRecord[]> {
+  const query: Record<string, any> = {};
+  if (params?.page) query.page = params.page;
+  if (params?.limit) query.limit = params.limit;
+  if (params?.year) query.year = params.year;
+  if (params?.month) query.month = params.month;
+  if (params?.status && params.status !== 'ALL') query.status = params.status;
+  if (params?.department && params.department !== 'ALL') query.department = params.department;
+  if (params?.search) query.search = params.search;
+
+  const res = await apiClient.get('/hrd/overtime-requests', { params: query });
+  const payload = res.data;
+  const list: any[] = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.data)
+      ? payload.data
+      : [];
+  return list.map((r: any) => ({
+    ...r,
+    items: Array.isArray(r?.items) ? r.items : [],
+  }));
+}
+
+export async function createOvertimeRequestApi(
+  payload: CreateOvertimeRequestPayload
+): Promise<OvertimeRequestRecord> {
+  const res = await apiClient.post('/hrd/overtime-requests', payload);
+  return res.data?.data || res.data;
+}
+
+export async function approveOvertimeSupervisorApi(
+  id: string,
+  payload: ApprovalActionPayload
+): Promise<OvertimeRequestRecord> {
+  const res = await apiClient.patch(`/hrd/overtime-requests/${id}/approve-supervisor`, payload);
+  return res.data?.data || res.data;
+}
+
+export async function approveOvertimeManagerApi(
+  id: string,
+  payload: ApprovalActionPayload
+): Promise<OvertimeRequestRecord> {
+  const res = await apiClient.patch(`/hrd/overtime-requests/${id}/approve-manager`, payload);
+  return res.data?.data || res.data;
+}
+
+export async function approveOvertimeHrdApi(
+  id: string,
+  payload: ApprovalActionPayload
+): Promise<OvertimeRequestRecord> {
+  const res = await apiClient.patch(`/hrd/overtime-requests/${id}/approve-hrd`, payload);
+  return res.data?.data || res.data;
+}
+
+export async function deleteOvertimeRequestApi(id: string): Promise<void> {
+  await apiClient.delete(`/hrd/overtime-requests/${id}`);
+}
+
+// ===========================================================================
+// 6. REKAP ABSENSI BULANAN (UPLOAD EXCEL / TXT) (/hrd/attendance)
+// ===========================================================================
+
+export type AttendanceLocation = 'AUTO' | 'CIKARANG' | 'DELIVERY' | 'JAKARTA' | 'OTHER';
+
+export interface AttendanceMonthlyRecapRow {
+  employeeId?: string | null;
+  employeeNik?: string | null;
+  employeeName: string;
+  rawName?: string;
+  isMatched: boolean;
+  department?: string | null;
+  sourceLocation?: string | null;
+  presentDays: number;
+  onTimeDays: number;
+  lateDays: number;
+  lateMinutesTotal: number;
+  singleTapDays: number;
+  totalWorkHours: number;
+  leaveDays: number;
+  sickDays: number;
+  overtimeHoursApproved: number;
+  overtimeHoursPaid: number;
+  overtimeHoursTimeOff: number;
+}
+
+export interface AttendanceMonthlyRecapResponse {
+  periodYear: number;
+  periodMonth: number;
+  availablePeriods: string[]; // e.g. ["2026-11", "2026-07"]
+  summary: {
+    totalEmployees: number;
+    avgPresentDays: number;
+    totalLateDays: number;
+    totalSingleTapDays: number;
+    totalOvertimeHours: number;
+  };
+  rows: AttendanceMonthlyRecapRow[];
+}
+
+export interface AttendanceDailyLogRecord {
+  id: string;
+  attendanceDate: string;
+  sourceLocation?: string;
+  employeeId?: string | null;
+  rawName?: string;
+  employeeName?: string;
+  checkIn?: string | null;
+  checkOut?: string | null;
+  rawPunches?: string[] | number;
+  workHours?: number | null;
+  lateMinutes?: number;
+  attendanceStatus: string;
+  notes?: string | null;
+}
+
+export interface AttendanceBatchRecord {
+  id: string;
+  fileName: string;
+  sourceLocation?: string;
+  uploadedByName?: string;
+  totalRawLogs?: number;
+  totalDailyRecords?: number;
+  periodsDetected?: string[];
+  unmatchedNames?: string[];
+  createdAt?: string;
+}
+
+export interface AttendanceUploadResult {
+  totalRawLogs: number;
+  totalDailyRecords: number;
+  periodsDetected: string[];
+  unmatchedNames: string[];
+  message?: string;
+}
+
+export async function uploadAttendanceFilesApi(
+  files: File[],
+  opts: {
+    sourceLocation?: AttendanceLocation;
+    periodYear?: number;
+    periodMonth?: number;
+    workStartTime?: string;
+    workEndTime?: string;
+  } = {}
+): Promise<AttendanceUploadResult> {
+  const fd = new FormData();
+  files.forEach((f) => fd.append('files', f));
+  fd.append('source_location', opts.sourceLocation || 'AUTO');
+  if (opts.periodYear) fd.append('period_year', String(opts.periodYear));
+  if (opts.periodMonth) fd.append('period_month', String(opts.periodMonth));
+  if (opts.workStartTime) fd.append('work_start_time', opts.workStartTime);
+  if (opts.workEndTime) fd.append('work_end_time', opts.workEndTime);
+
+  const res = await apiClient.post('/hrd/attendance/upload', fd, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  const d = res.data?.data ?? res.data ?? {};
+  return {
+    totalRawLogs: Number(d.totalRawLogs ?? d.total_raw_logs ?? 0),
+    totalDailyRecords: Number(d.totalDailyRecords ?? d.total_daily_records ?? 0),
+    periodsDetected: Array.isArray(d.periodsDetected ?? d.periods_detected)
+      ? (d.periodsDetected ?? d.periods_detected)
+      : [],
+    unmatchedNames: Array.isArray(d.unmatchedNames ?? d.unmatched_names)
+      ? (d.unmatchedNames ?? d.unmatched_names)
+      : [],
+    message: res.data?.message || d.message,
+  };
+}
+
+export async function getAttendanceMonthlyRecapApi(params?: {
+  year?: number;
+  month?: number;
+  sourceLocation?: string;
+  department?: string;
+  search?: string;
+}): Promise<AttendanceMonthlyRecapResponse> {
+  const query: Record<string, any> = {};
+  if (params?.year) query.year = params.year;
+  if (params?.month) query.month = params.month;
+  if (params?.sourceLocation && params.sourceLocation !== 'ALL') {
+    query.source_location = params.sourceLocation;
+  }
+  if (params?.department && params.department !== 'ALL') query.department = params.department;
+  if (params?.search) query.search = params.search;
+
+  const res = await apiClient.get('/hrd/attendance/monthly-recap', { params: query });
+  const raw = res.data?.data ?? res.data ?? {};
+  const rawRows: any[] = Array.isArray(raw.rows ?? raw.items ?? raw.employees)
+    ? (raw.rows ?? raw.items ?? raw.employees)
+    : [];
+  const rawSummary = raw.summary ?? {};
+
+  return {
+    periodYear: Number(raw.periodYear ?? raw.period_year ?? params?.year ?? new Date().getFullYear()),
+    periodMonth: Number(raw.periodMonth ?? raw.period_month ?? params?.month ?? new Date().getMonth() + 1),
+    availablePeriods: Array.isArray(raw.availablePeriods ?? raw.available_periods)
+      ? (raw.availablePeriods ?? raw.available_periods)
+      : [],
+    summary: {
+      totalEmployees: Number(rawSummary.totalEmployees ?? rawSummary.total_employees ?? rawRows.length),
+      avgPresentDays: Number(rawSummary.avgPresentDays ?? rawSummary.avg_present_days ?? 0),
+      totalLateDays: Number(rawSummary.totalLateDays ?? rawSummary.total_late_days ?? 0),
+      totalSingleTapDays: Number(rawSummary.totalSingleTapDays ?? rawSummary.total_single_tap_days ?? 0),
+      totalOvertimeHours: Number(rawSummary.totalOvertimeHours ?? rawSummary.total_overtime_hours ?? 0),
+    },
+    rows: rawRows.map((r: any) => ({
+      employeeId: r.employeeId ?? r.employee_id ?? null,
+      employeeNik: r.employeeNik ?? r.employee_nik ?? r.nik ?? null,
+      employeeName: String(r.employeeName ?? r.employee_name ?? r.rawName ?? r.raw_name ?? '-'),
+      rawName: r.rawName ?? r.raw_name ?? r.employeeName ?? r.employee_name ?? '',
+      isMatched: Boolean(r.isMatched ?? r.is_matched ?? Boolean(r.employeeId ?? r.employee_id)),
+      department: r.department ?? null,
+      sourceLocation: r.sourceLocation ?? r.source_location ?? null,
+      presentDays: Number(r.presentDays ?? r.present_days ?? 0),
+      onTimeDays: Number(r.onTimeDays ?? r.on_time_days ?? 0),
+      lateDays: Number(r.lateDays ?? r.late_days ?? 0),
+      lateMinutesTotal: Number(r.lateMinutesTotal ?? r.late_minutes_total ?? 0),
+      singleTapDays: Number(r.singleTapDays ?? r.single_tap_days ?? 0),
+      totalWorkHours: Number(r.totalWorkHours ?? r.total_work_hours ?? 0),
+      leaveDays: Number(r.leaveDays ?? r.leave_days ?? 0),
+      sickDays: Number(r.sickDays ?? r.sick_days ?? 0),
+      overtimeHoursApproved: Number(r.overtimeHoursApproved ?? r.overtime_hours_approved ?? 0),
+      overtimeHoursPaid: Number(r.overtimeHoursPaid ?? r.overtime_hours_paid ?? 0),
+      overtimeHoursTimeOff: Number(r.overtimeHoursTimeOff ?? r.overtime_hours_time_off ?? 0),
+    })),
+  };
+}
+
+export async function getAttendanceDailyLogsApi(params?: {
+  year?: number;
+  month?: number;
+  employeeId?: string;
+  rawName?: string;
+  attendanceStatus?: string;
+}): Promise<AttendanceDailyLogRecord[]> {
+  const query: Record<string, any> = {};
+  if (params?.year) query.year = params.year;
+  if (params?.month) query.month = params.month;
+  if (params?.employeeId) query.employee_id = params.employeeId;
+  if (params?.rawName) query.raw_name = params.rawName;
+  if (params?.attendanceStatus && params.attendanceStatus !== 'ALL') {
+    query.attendance_status = params.attendanceStatus;
+  }
+
+  const res = await apiClient.get('/hrd/attendance/daily-logs', { params: query });
+  const payload = res.data;
+  const list: any[] = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.data)
+      ? payload.data
+      : [];
+  return list.map((r: any) => ({
+    id: String(r.id ?? ''),
+    attendanceDate: String(r.attendanceDate ?? r.attendance_date ?? ''),
+    sourceLocation: r.sourceLocation ?? r.source_location ?? '-',
+    employeeId: r.employeeId ?? r.employee_id ?? null,
+    rawName: r.rawName ?? r.raw_name ?? '',
+    employeeName: r.employeeName ?? r.employee_name ?? '',
+    checkIn: r.checkIn ?? r.check_in ?? null,
+    checkOut: r.checkOut ?? r.check_out ?? null,
+    rawPunches: r.rawPunches ?? r.raw_punches,
+    workHours: r.workHours ?? r.work_hours ?? null,
+    lateMinutes: Number(r.lateMinutes ?? r.late_minutes ?? 0),
+    attendanceStatus: String(r.attendanceStatus ?? r.attendance_status ?? 'PRESENT'),
+    notes: r.notes ?? null,
+  }));
+}
+
+export async function updateAttendanceDailyLogApi(
+  logId: string,
+  payload: {
+    checkIn?: string;
+    checkOut?: string;
+    attendanceStatus?: string;
+    lateMinutes?: number;
+    notes?: string;
+  }
+): Promise<AttendanceDailyLogRecord> {
+  const res = await apiClient.patch(`/hrd/attendance/daily-logs/${logId}`, payload);
+  return res.data?.data || res.data;
+}
+
+export async function linkAttendanceEmployeeApi(
+  rawName: string,
+  employeeId: string
+): Promise<any> {
+  const res = await apiClient.post('/hrd/attendance/link-employee', {
+    rawName,
+    employeeId,
+  });
+  return res.data?.data || res.data;
+}
+
+export async function getAttendanceBatchesApi(): Promise<AttendanceBatchRecord[]> {
+  const res = await apiClient.get('/hrd/attendance/batches');
+  const payload = res.data;
+  const list: any[] = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.data)
+      ? payload.data
+      : [];
+  return list.map((b: any) => ({
+    id: String(b.id ?? ''),
+    fileName: String(b.fileName ?? b.file_name ?? b.filename ?? '-'),
+    sourceLocation: b.sourceLocation ?? b.source_location ?? '-',
+    uploadedByName: b.uploadedByName ?? b.uploaded_by_name ?? b.uploadedBy ?? '-',
+    totalRawLogs: Number(b.totalRawLogs ?? b.total_raw_logs ?? 0),
+    totalDailyRecords: Number(b.totalDailyRecords ?? b.total_daily_records ?? 0),
+    periodsDetected: Array.isArray(b.periodsDetected ?? b.periods_detected)
+      ? (b.periodsDetected ?? b.periods_detected)
+      : [],
+    unmatchedNames: Array.isArray(b.unmatchedNames ?? b.unmatched_names)
+      ? (b.unmatchedNames ?? b.unmatched_names)
+      : [],
+    createdAt: b.createdAt ?? b.created_at ?? '',
+  }));
+}
+
+export async function deleteAttendanceBatchApi(batchId: string): Promise<void> {
+  await apiClient.delete(`/hrd/attendance/batches/${batchId}`);
+}

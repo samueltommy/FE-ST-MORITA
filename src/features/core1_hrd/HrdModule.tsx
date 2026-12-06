@@ -35,6 +35,8 @@ import { ExitPermitsTab } from './ExitPermitsTab';
 import { VehiclesAndBookingsTab } from './VehiclesAndBookingsTab';
 import { OutOfTownVisitsTab } from './OutOfTownVisitsTab';
 import { TrainingsTab } from './TrainingsTab';
+import { OvertimeRequestsTab } from './OvertimeRequestsTab';
+import { AttendanceRecapTab } from './AttendanceRecapTab';
 import { HRD_FEATURE_FLAGS } from './hrdFeatureFlags';
 import { MyEmployeeProfileView } from './MyEmployeeProfileView';
 import { ModulePageHeader, PageOptionItem } from '../../components/layout/ModulePageHeader';
@@ -203,6 +205,18 @@ export const HrdModule: React.FC = () => {
       subtitle: 'Cuti tahunan & khusus',
       icon: Calendar,
     },
+    {
+      id: 'overtime',
+      label: 'Kerja Lembur Karyawan',
+      subtitle: 'Pengajuan lembur & approval bertahap',
+      icon: Clock,
+    },
+    {
+      id: 'attendance',
+      label: 'Rekap Absensi Bulanan',
+      subtitle: 'Upload Excel/TXT & rekap kehadiran',
+      icon: FileCheck,
+    },
     ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
       ? [
         {
@@ -286,6 +300,24 @@ export const HrdModule: React.FC = () => {
         iconColor: 'text-emerald-600',
         onClick: () => appStore.setActiveSubFeature('hrd', 'cuti'),
       },
+      {
+        id: 'overtime',
+        label: 'Kerja Lembur Karyawan',
+        subtitle: 'Pengajuan kerja lembur, daftar peserta & jam lembur, kompensasi (diuangkan/ganti waktu), dan approval Atasan → Manager → HRD',
+        icon: Clock,
+        iconColor: 'text-amber-600',
+        onClick: () => appStore.setActiveSubFeature('hrd', 'overtime'),
+      },
+      {
+        id: 'attendance',
+        label: 'Rekap Absensi Bulanan',
+        subtitle: 'Upload file mesin absensi (.xls/.xlsx/.txt) Cikarang, Delivery & Jakarta untuk rekap kehadiran, telat, dan lembur per bulan',
+        icon: FileCheck,
+        iconColor: 'text-indigo-600',
+        badge: 'Upload Excel/TXT',
+        badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+        onClick: () => appStore.setActiveSubFeature('hrd', 'attendance'),
+      },
       ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
         ? [
           {
@@ -352,7 +384,11 @@ export const HrdModule: React.FC = () => {
           ? 'trainings'
           : rawSub === 'cuti' || rawSub === 'leave_requests' || rawSub === 'requests'
           ? 'cuti'
-          : rawSub === 'sakit_izin'
+          : rawSub === 'overtime' || rawSub === 'overtime_requests'
+            ? 'overtime'
+            : rawSub === 'attendance' || rawSub === 'attendance_recap'
+              ? 'attendance'
+              : rawSub === 'sakit_izin'
             ? 'sakit_izin'
             : rawSub === 'exit_permits'
               ? 'exit_permits'
@@ -388,6 +424,10 @@ export const HrdModule: React.FC = () => {
       {currentTab === 'trainings' && <TrainingsTab />}
 
       {currentTab === 'cuti' && <LeaveAndSickTab requestGroup="CUTI" />}
+
+      {currentTab === 'overtime' && <OvertimeRequestsTab />}
+
+      {currentTab === 'attendance' && <AttendanceRecapTab />}
 
       {currentTab === 'sakit_izin' && <LeaveAndSickTab requestGroup="SAKIT_IZIN" />}
 

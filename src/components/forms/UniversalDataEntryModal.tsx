@@ -184,6 +184,8 @@ export const UniversalDataEntryModal: React.FC<Props> = ({ isOpen, onClose }) =>
         ...(isHrdAdmin ? [{ label: 'Database Karyawan', subFeatureId: 'employees' }] : []),
         { label: 'Training & Sertifikat', subFeatureId: 'trainings' },
         { label: 'Pengajuan Cuti', subFeatureId: 'cuti' },
+        { label: 'Kerja Lembur Karyawan', subFeatureId: 'overtime' },
+        { label: 'Rekap Absensi Bulanan', subFeatureId: 'attendance' },
         ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
           ? [{ label: 'Sakit / Izin Lainnya', subFeatureId: 'sakit_izin' }]
           : []),

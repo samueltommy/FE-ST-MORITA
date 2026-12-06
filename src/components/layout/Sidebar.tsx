@@ -30,6 +30,8 @@ import {
   Trash2,
   FileCheck2,
   Mail,
+  Clock,
+  ClipboardCheck,
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { useRBAC } from '../../hooks/useRBAC';
@@ -120,6 +122,8 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
     { id: 'employees', label: 'Database Karyawan', icon: Users, endpoint: '/hrd/employees' },
     { id: 'trainings', label: 'Training & Sertifikat', icon: Award, endpoint: '/hrd/trainings' },
     { id: 'cuti', label: 'Pengajuan Cuti', icon: Calendar, endpoint: '/hrd/leave-requests' },
+    { id: 'overtime', label: 'Kerja Lembur Karyawan', icon: Clock, endpoint: '/hrd/overtime-requests' },
+    { id: 'attendance', label: 'Rekap Absensi Bulanan', icon: ClipboardCheck, endpoint: '/hrd/attendance/monthly-recap' },
     ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
       ? [{ id: 'sakit_izin', label: 'Sakit / Izin Lainnya', icon: FileText, endpoint: '/hrd/leave-requests' }]
       : []),
