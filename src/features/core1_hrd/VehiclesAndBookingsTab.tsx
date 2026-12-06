@@ -14,6 +14,7 @@ import {
   Trash2,
   Fuel,
   Gauge,
+  Calendar as CalendarIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -39,6 +40,10 @@ import {
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
+import {
+  CalendarEventItem,
+  MonthlyCalendarView,
+} from '../../components/shared/MonthlyCalendarView';
 
 const FUEL_OPTIONS: FuelLevel[] = ['E', '1/4', '1/2', '3/4', 'F'];
 
@@ -89,6 +94,7 @@ export const VehiclesAndBookingsTab: React.FC = () => {
 
   const [subTab, setSubTab] = useState<'bookings' | 'vehicles'>('bookings');
   const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
+  const [showCalendar, setShowCalendar] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
@@ -539,17 +545,67 @@ export const VehiclesAndBookingsTab: React.FC = () => {
               </select>
             </div>
 
-            <ExcelViewToggle
-              value={tableStyle}
-              onChange={setTableStyle}
-              onExport={() =>
-                exportExcelCsv('peminjaman-kendaraan-hrd', bookingExcelDataColumns, bookings)
-              }
-              exportDisabled={bookings.length === 0}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <ExcelViewToggle
+                value={tableStyle}
+                onChange={(v) => {
+                  setShowCalendar(false);
+                  setTableStyle(v);
+                }}
+                onExport={() =>
+                  exportExcelCsv('peminjaman-kendaraan-hrd', bookingExcelDataColumns, bookings)
+                }
+                exportDisabled={bookings.length === 0}
+              />
+              <button
+                type="button"
+                onClick={() => setShowCalendar((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                  showCalendar
+                    ? 'bg-violet-600 border-violet-600 text-white'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <CalendarIcon className="w-3.5 h-3.5" />
+                <span>Kalender</span>
+              </button>
+            </div>
           </div>
 
-          {tableStyle === 'excel' ? (
+          {showCalendar ? (
+            <MonthlyCalendarView
+              title="Kalender Pemakaian Kendaraan Kantor"
+              subtitle="Klik jadwal pada tanggal untuk melihat formulir peminjaman / pengembalian kendaraan"
+              events={bookings.map<CalendarEventItem>((row) => ({
+                id: row.id,
+                startDate: row.departureAt?.slice(0, 10) || '',
+                endDate: row.returnAt ? row.returnAt.slice(0, 10) : row.departureAt?.slice(0, 10),
+                title: `${row.vehicleName || 'Mobil'} (${row.plateNumber || row.licensePlate || '-'})`,
+                subtitle: `${row.borrowerName || row.employeeName || 'Karyawan'} • ${row.destination}`,
+                tone:
+                  row.status === 'COMPLETED' || row.status === 'RETURNED'
+                    ? 'emerald'
+                    : row.status === 'APPROVED'
+                      ? 'blue'
+                      : row.status === 'REJECTED'
+                        ? 'rose'
+                        : 'amber',
+                onClick: () => {
+                  setSelectedBooking(row);
+                  setEditMode(false);
+                  setReturnMode(false);
+                  setBookingModalOpen(true);
+                },
+              }))}
+              legend={[
+                { label: 'Menunggu ACC HRD', tone: 'amber' },
+                { label: 'Sedang Dipakai', tone: 'blue' },
+                { label: 'Sudah Kembali', tone: 'emerald' },
+                { label: 'Ditolak HRD', tone: 'rose' },
+              ]}
+              emptyText="Tidak ada jadwal pemakaian kendaraan pada bulan ini."
+            />
+          ) : tableStyle === 'excel' ? (
             <ExcelSpreadsheetTable
               title="Daftar Peminjaman Kendaraan Kantor — Tampilan Excel"
               subtitle="Klik baris untuk melihat formulir • Geser horizontal untuk melihat seluruh kolom"

@@ -45,6 +45,10 @@ import {
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
+import {
+  CalendarEventItem,
+  MonthlyCalendarView,
+} from '../../components/shared/MonthlyCalendarView';
 
 const DAILY_STATUS_META: Record<string, { label: string; cls: string }> = {
   PRESENT: {
@@ -102,6 +106,7 @@ export const AttendanceRecapTab: React.FC = () => {
 
   // Detail Log Harian Modal
   const [detailRow, setDetailRow] = useState<AttendanceMonthlyRecapRow | null>(null);
+  const [dailyViewMode, setDailyViewMode] = useState<'calendar' | 'table'>('calendar');
 
   // Koreksi Log Harian Modal
   const [editingLog, setEditingLog] = useState<AttendanceDailyLogRecord | null>(null);
@@ -1018,6 +1023,110 @@ export const AttendanceRecapTab: React.FC = () => {
           </button>
         }
       >
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setDailyViewMode('calendar')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                  dailyViewMode === 'calendar'
+                    ? 'bg-white text-violet-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5" /> Tampilan Kalender
+              </button>
+              <button
+                type="button"
+                onClick={() => setDailyViewMode('table')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                  dailyViewMode === 'table'
+                    ? 'bg-white text-violet-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Tampilan Tabel
+              </button>
+            </div>
+            {canManageAttendance && dailyViewMode === 'calendar' && (
+              <span className="text-[11px] text-slate-500">
+                Klik status pada tanggal untuk mengoreksi jam / status absensi
+              </span>
+            )}
+          </div>
+
+          {dailyViewMode === 'calendar' ? (
+            loadingDailyLogs ? (
+              <div className="py-10 text-center text-slate-400 text-xs">
+                <Loader2 className="w-4 h-4 animate-spin inline mr-1.5" /> Memuat kalender kehadiran...
+              </div>
+            ) : (
+              <MonthlyCalendarView
+                compact
+                title={`Kalender Kehadiran — ${detailRow?.employeeName || ''}`}
+                controlledYear={periodYear}
+                controlledMonth={periodMonth}
+                events={dailyLogs.map<CalendarEventItem>((log) => {
+                  const stMeta = DAILY_STATUS_META[log.attendanceStatus] || {
+                    label: log.attendanceStatus,
+                    cls: '',
+                  };
+                  const tone =
+                    log.attendanceStatus === 'PRESENT'
+                      ? 'emerald'
+                      : log.attendanceStatus === 'LATE'
+                        ? 'amber'
+                        : log.attendanceStatus === 'SINGLE_TAP'
+                          ? 'rose'
+                          : log.attendanceStatus === 'LEAVE'
+                            ? 'blue'
+                            : log.attendanceStatus === 'SICK'
+                              ? 'purple'
+                              : 'slate';
+                  const timeStr =
+                    log.checkIn || log.checkOut
+                      ? `${log.checkIn || '--:--'} - ${log.checkOut || '--:--'}`
+                      : stMeta.label;
+                  const subStr =
+                    log.lateMinutes && log.lateMinutes > 0
+                      ? `${stMeta.label} (${log.lateMinutes} mnt)`
+                      : log.workHours !== null && log.workHours !== undefined
+                        ? `${stMeta.label} • ${log.workHours} jam`
+                        : stMeta.label;
+
+                  return {
+                    id: log.id,
+                    startDate: log.attendanceDate,
+                    title: timeStr,
+                    subtitle: subStr,
+                    tone,
+                    onClick: canManageAttendance
+                      ? () => {
+                          setEditingLog(log);
+                          setLogForm({
+                            checkIn: log.checkIn || '',
+                            checkOut: log.checkOut || '',
+                            attendanceStatus: log.attendanceStatus || 'PRESENT',
+                            lateMinutes: log.lateMinutes || 0,
+                            notes: log.notes || '',
+                          });
+                        }
+                      : undefined,
+                  };
+                })}
+                legend={[
+                  { label: 'Hadir', tone: 'emerald' },
+                  { label: 'Terlambat', tone: 'amber' },
+                  { label: '1x Tap', tone: 'rose' },
+                  { label: 'Cuti', tone: 'blue' },
+                  { label: 'Sakit', tone: 'purple' },
+                  { label: 'Alpa', tone: 'slate' },
+                ]}
+                emptyText="Tidak ada log kehadiran pada bulan ini."
+              />
+            )
+          ) : (
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -1109,6 +1218,8 @@ export const AttendanceRecapTab: React.FC = () => {
               )}
             </tbody>
           </table>
+        </div>
+          )}
         </div>
       </ActionModal>
 

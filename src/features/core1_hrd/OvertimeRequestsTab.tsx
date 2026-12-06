@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Calendar as CalendarIcon,
   CheckCircle2,
   Clock,
   Eye,
@@ -32,6 +33,10 @@ import {
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
+import {
+  CalendarEventItem,
+  MonthlyCalendarView,
+} from '../../components/shared/MonthlyCalendarView';
 
 const OVERTIME_STATUS_META: Record<string, { label: string; cls: string }> = {
   PENDING_SUPERVISOR: {
@@ -65,6 +70,7 @@ export const OvertimeRequestsTab: React.FC = () => {
 
   const now = new Date();
   const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
+  const [showCalendar, setShowCalendar] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [deptFilter, setDeptFilter] = useState('ALL');
@@ -400,10 +406,25 @@ export const OvertimeRequestsTab: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <ExcelViewToggle
             value={tableStyle}
-            onChange={setTableStyle}
+            onChange={(v) => {
+              setShowCalendar(false);
+              setTableStyle(v);
+            }}
             onExport={() => exportExcelCsv('kerja-lembur-hrd', excelDataColumns, list)}
             exportDisabled={list.length === 0}
           />
+          <button
+            type="button"
+            onClick={() => setShowCalendar((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+              showCalendar
+                ? 'bg-violet-600 border-violet-600 text-white'
+                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <CalendarIcon className="w-3.5 h-3.5" />
+            <span>Kalender</span>
+          </button>
           <button
             onClick={() => {
               setSelectedRecord(null);
@@ -417,7 +438,42 @@ export const OvertimeRequestsTab: React.FC = () => {
         </div>
       </div>
 
-      {tableStyle === 'excel' ? (
+      {showCalendar ? (
+        <MonthlyCalendarView
+          title="Kalender Kerja Lembur Karyawan"
+          subtitle="Klik item pada tanggal untuk melihat detail formulir lembur & daftar peserta"
+          initialYear={yearFilter}
+          initialMonth={monthFilter === 'ALL' ? now.getMonth() + 1 : monthFilter}
+          events={list.map<CalendarEventItem>((row) => ({
+            id: row.id,
+            startDate: row.overtimeDate,
+            title: `${row.department} (${row.totalEmployees ?? row.items?.length ?? 0} org)`,
+            subtitle: `${row.totalHours ?? 0} jam • ${row.plannedTimeRange || row.coordinatorName || ''}`,
+            tone:
+              row.status === 'APPROVED'
+                ? 'emerald'
+                : row.status === 'REJECTED'
+                  ? 'rose'
+                  : row.status === 'PENDING_HRD'
+                    ? 'indigo'
+                    : row.status === 'PENDING_MANAGER'
+                      ? 'blue'
+                      : 'amber',
+            onClick: () => {
+              setSelectedRecord(row);
+              setModalOpen(true);
+            },
+          }))}
+          legend={[
+            { label: 'Disetujui HRD', tone: 'emerald' },
+            { label: 'Menunggu Atasan', tone: 'amber' },
+            { label: 'Menunggu Manager', tone: 'blue' },
+            { label: 'Menunggu HRD', tone: 'indigo' },
+            { label: 'Ditolak', tone: 'rose' },
+          ]}
+          emptyText="Tidak ada jadwal kerja lembur pada bulan ini."
+        />
+      ) : tableStyle === 'excel' ? (
         <ExcelSpreadsheetTable
           title="Daftar Pengajuan Kerja Lembur Karyawan — Tampilan Excel"
           subtitle="Klik baris untuk melihat formulir lengkap • Geser horizontal untuk melihat seluruh kolom"

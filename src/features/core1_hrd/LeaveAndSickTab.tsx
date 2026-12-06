@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Pencil,
   Trash2,
+  Calendar as CalendarIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -35,6 +36,10 @@ import {
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
+import {
+  CalendarEventItem,
+  MonthlyCalendarView,
+} from '../../components/shared/MonthlyCalendarView';
 
 interface Props {
   requestGroup: LeaveRequestGroup;
@@ -48,6 +53,7 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
   const canApproveHrd = isSuperAdmin || isExecutive || userDivision === 'HRD';
 
   const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
+  const [showCalendar, setShowCalendar] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [modalOpen, setModalOpen] = useState(false);
@@ -432,7 +438,10 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
         <div className="flex flex-wrap items-center gap-2.5">
           <ExcelViewToggle
             value={tableStyle}
-            onChange={setTableStyle}
+            onChange={(v) => {
+              setShowCalendar(false);
+              setTableStyle(v);
+            }}
             onExport={() =>
               exportExcelCsv(
                 requestGroup === 'CUTI' ? 'pengajuan-cuti-hrd' : 'pengajuan-sakit-izin-hrd',
@@ -442,6 +451,19 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
             }
             exportDisabled={list.length === 0}
           />
+
+          <button
+            type="button"
+            onClick={() => setShowCalendar((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+              showCalendar
+                ? 'bg-violet-600 border-violet-600 text-white'
+                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <CalendarIcon className="w-3.5 h-3.5" />
+            <span>Kalender</span>
+          </button>
 
           <button
             onClick={() => {
@@ -459,7 +481,43 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
         </div>
       </div>
 
-      {tableStyle === 'excel' ? (
+      {showCalendar ? (
+        <MonthlyCalendarView
+          title={
+            requestGroup === 'CUTI'
+              ? 'Kalender Pengajuan Cuti Karyawan'
+              : 'Kalender Pengajuan Sakit / Izin'
+          }
+          subtitle="Klik item pada tanggal untuk melihat detail formulir pengajuan"
+          events={list.map<CalendarEventItem>((row) => ({
+            id: row.id,
+            startDate: row.startDate,
+            endDate: row.endDate || row.startDate,
+            title: row.employeeName || 'Karyawan',
+            subtitle: `${(row.leaveCategory || '').replace(/_/g, ' ')} (${row.totalDays} hr)`,
+            tone:
+              row.status === 'APPROVED' || row.status === 'RETURN_CONFIRMED'
+                ? 'emerald'
+                : row.status === 'REJECTED'
+                  ? 'rose'
+                  : row.status === 'PENDING_HRD'
+                    ? 'indigo'
+                    : 'amber',
+            onClick: () => {
+              setSelectedRecord(row);
+              setEditMode(false);
+              setModalOpen(true);
+            },
+          }))}
+          legend={[
+            { label: 'Disetujui', tone: 'emerald' },
+            { label: 'Menunggu Atasan', tone: 'amber' },
+            { label: 'Menunggu HRD', tone: 'indigo' },
+            { label: 'Ditolak', tone: 'rose' },
+          ]}
+          emptyText={`Tidak ada jadwal ${requestGroup === 'CUTI' ? 'cuti' : 'sakit / izin'} pada bulan ini.`}
+        />
+      ) : tableStyle === 'excel' ? (
         <ExcelSpreadsheetTable
           title={
             requestGroup === 'CUTI'
