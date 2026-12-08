@@ -69,8 +69,8 @@ const TAB_META: Record<SalesTabId, { title: string; description: string }> = {
     description: 'Laporan Incoming Order & Sales Invoice berdasarkan Product, Sales Person, Customer & Zonasi + Export Excel (.xlsx) / CSV.',
   },
   daily_activities: {
-    title: 'Sales Daily Activity (SDA), Permintaan Sample & PDS (6.2)',
-    description: 'Laporan harian tim Sales, cetak rekap, formulir Permintaan Sample (Win/Lose) & Permintaan PDS beserta dokumen TDS/PDS.',
+    title: 'Sales Daily Activity (SDA), Sales Target, Permintaan Sample & PDS (6.2)',
+    description: 'Laporan harian tim Sales, Tabulasi & Grafik Sales Target (Export Excel), formulir Permintaan Sample (Win/Lose) & Permintaan PDS.',
   },
   commissions: {
     title: 'Komisi Sales — Auto-Sync SDA & Penjualan (6.3)',
@@ -112,6 +112,7 @@ function normalizeSalesTab(subFeature: string | null | undefined): SalesTabId {
       return 'market_analysis';
     case 'daily_activities':
     case 'sales_activities':
+    case 'sales_target':
     case 'sample_requests':
     case 'pds_requests':
       return 'daily_activities';
@@ -225,8 +226,8 @@ export const SalesTrackingModule: React.FC = () => {
       },
       {
         id: 'daily_activities',
-        label: '6.2 Sales Daily Activity (SDA), Sample & Permintaan PDS',
-        subtitle: 'Laporan harian kehadiran, target vs actual, visiting/calling/new company, cetak rekap + Form Sample (Win/Lose) & Permintaan PDS',
+        label: '6.2 Sales Daily Activity (SDA), Sales Target, Sample & PDS',
+        subtitle: 'Laporan harian SDA, Tabulasi & Grafik Sales Target (Export .xlsx), Form Permintaan Sample (Kode Barang/Part#/Width/Length) & PDS',
         icon: ClipboardList,
         iconColor: 'text-indigo-600',
         badge: '6.2',
@@ -294,6 +295,8 @@ export const SalesTrackingModule: React.FC = () => {
       ? 'pds'
       : activeSubFeature === 'sample_requests'
       ? 'samples'
+      : activeSubFeature === 'sales_target'
+      ? 'sales_target'
       : 'sda';
 
   return (

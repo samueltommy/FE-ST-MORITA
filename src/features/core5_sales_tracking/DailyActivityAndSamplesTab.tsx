@@ -16,6 +16,8 @@ import {
   ExternalLink,
   CheckCircle2,
   XCircle,
+  HelpCircle,
+  Target,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -41,6 +43,8 @@ import {
   listSalesDropdownEmployeesApi,
   listSalesDropdownCustomersApi,
   listSalesDropdownItemsApi,
+  listSalesApproversApi,
+  listSampleUnitChoicesApi,
   extractSalesErrorMessage,
   AttendanceStatus,
   SalesDailyActivityPayload,
@@ -66,6 +70,7 @@ import {
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
+import { SalesTargetTabulationView } from './SalesTargetTabulationView';
 
 const todayStr = () => new Date().toISOString().split('T')[0];
 
@@ -86,29 +91,36 @@ const emptySdaDraft = (): SalesDailyActivityPayload => ({
   notes: '',
 });
 
-const emptySampleDraft = (reqType: SampleRequestType = 'SAMPLE'): SampleRequestPayload => ({
+const emptySampleDraft = (reqType: SampleRequestType = 'SAMPLE', defaultRequester = ''): SampleRequestPayload => ({
   requestType: reqType,
   salesPersonId: '',
+  requesterName: defaultRequester,
+  approverId: '',
+  approverName: '',
   customerId: '',
   customerName: '',
   contactPerson: '',
   contactPhone: '',
   itemId: '',
+  itemCode: '',
+  partNo: '',
   productName: '',
   specificationNotes: '',
   qtyRequested: 1,
-  unit: reqType === 'PDS' ? 'Dokumen' : 'Roll',
+  unit: reqType === 'PDS' ? 'Dokumen' : 'AU',
+  widthMm: null,
+  lengthM: null,
   requestDate: todayStr(),
-  neededDate: '',
+  neededDate: todayStr(),
   purpose: '',
   estimatedPotentialValue: 0,
   pdsDocumentUrl: '',
   notes: '',
 });
 
-export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'samples' | 'pds' }> = ({
-  initialSection = 'sda',
-}) => {
+export const DailyActivityAndSamplesTab: React.FC<{
+  initialSection?: 'sda' | 'sales_target' | 'samples' | 'pds';
+}> = ({ initialSection = 'sda' }) => {
   const queryClient = useQueryClient();
   const authUser = useAuthStore((s) => s.user);
   const { isSuperAdmin, isExecutive, isAdminBidang, userDivision } = useRBAC();
@@ -118,7 +130,7 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
   const canApproveSample =
     isSuperAdmin || isExecutive || (isAdminBidang && (userDivision === 'SALES' || userDivision === 'RND'));
 
-  const [section, setSection] = useState<'sda' | 'samples' | 'pds'>(initialSection);
+  const [section, setSection] = useState<'sda' | 'sales_target' | 'samples' | 'pds'>(initialSection);
   const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
 
   // SDA Filters & Form
@@ -141,9 +153,15 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
   const [smpFormOpen, setSmpFormOpen] = useState(false);
   const [editingSmpId, setEditingSmpId] = useState<string | null>(null);
   const [editingSmpNum, setEditingSmpNum] = useState<string>('AUTO-SMP');
-  const [smpDraft, setSmpDraft] = useState<SampleRequestPayload>(() => emptySampleDraft('SAMPLE'));
+  const [smpDraft, setSmpDraft] = useState<SampleRequestPayload>(() =>
+    emptySampleDraft('SAMPLE', authUser?.name || '')
+  );
   const [uploadingPds, setUploadingPds] = useState(false);
   const [deleteSmpTarget, setDeleteSmpTarget] = useState<SampleRequestRecord | null>(null);
+
+  // Searchable Lookup Modal for '?' buttons in Permintaan Sample (Customer / Kode Barang / Disetujui Oleh)
+  const [lookupKind, setLookupKind] = useState<'customer' | 'item' | 'approver' | null>(null);
+  const [lookupQuery, setLookupQuery] = useState('');
 
   // Approval Modal (supports attaching pdsDocumentUrl when approving PDS!)
   const [approvalTarget, setApprovalTarget] = useState<{
@@ -224,11 +242,20 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
   });
   const { data: customers = [] } = useQuery({
     queryKey: ['salesDropdownCustomers'],
-    queryFn: listSalesDropdownCustomersApi,
+    queryFn: () => listSalesDropdownCustomersApi(),
   });
   const { data: items = [] } = useQuery({
     queryKey: ['salesDropdownItems'],
-    queryFn: listSalesDropdownItemsApi,
+    queryFn: () => listSalesDropdownItemsApi(),
+  });
+  const { data: approvers = [] } = useQuery({
+    queryKey: ['salesApproversLookup'],
+    queryFn: () => listSalesApproversApi(),
+  });
+  const { data: sampleUnits = [] } = useQuery({
+    queryKey: ['sampleUnitChoices'],
+    queryFn: listSampleUnitChoicesApi,
+    staleTime: 5 * 60_000,
   });
 
   const invalidateSda = () => {
@@ -279,8 +306,21 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
         ...smpDraft,
         requestType: reqType,
         salesPersonId: smpDraft.salesPersonId || undefined,
+        requesterName: smpDraft.requesterName?.trim() || authUser?.name || undefined,
+        approverId: smpDraft.approverId || null,
+        approverName: smpDraft.approverName?.trim() || null,
         customerId: smpDraft.customerId || null,
         itemId: smpDraft.itemId || null,
+        itemCode: smpDraft.itemCode?.trim() || null,
+        partNo: smpDraft.partNo?.trim() || null,
+        widthMm:
+          smpDraft.widthMm !== undefined && smpDraft.widthMm !== null && String(smpDraft.widthMm) !== ''
+            ? Number(smpDraft.widthMm)
+            : null,
+        lengthM:
+          smpDraft.lengthM !== undefined && smpDraft.lengthM !== null && String(smpDraft.lengthM) !== ''
+            ? Number(smpDraft.lengthM)
+            : null,
         neededDate: smpDraft.neededDate || null,
         pdsDocumentUrl: smpDraft.pdsDocumentUrl || null,
       };
@@ -299,7 +339,7 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
       invalidateSamples();
       setSmpFormOpen(false);
       setEditingSmpId(null);
-      setSmpDraft(emptySampleDraft(section === 'pds' ? 'PDS' : 'SAMPLE'));
+      setSmpDraft(emptySampleDraft(section === 'pds' ? 'PDS' : 'SAMPLE', authUser?.name || ''));
     },
     onError: (err) => toast.error(extractSalesErrorMessage(err, 'Gagal menyimpan permintaan')),
   });
@@ -399,15 +439,22 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
     setSmpDraft({
       requestType: (s.requestType === 'PDS' ? 'PDS' : 'SAMPLE') as SampleRequestType,
       salesPersonId: s.salesPersonId,
+      requesterName: s.requesterName || s.salesPersonName || authUser?.name || '',
+      approverId: s.approverId || '',
+      approverName: s.approverName || '',
       customerId: s.customerId || '',
       customerName: s.customerName,
       contactPerson: s.contactPerson || '',
       contactPhone: s.contactPhone || '',
       itemId: s.itemId || '',
+      itemCode: s.itemCode || '',
+      partNo: s.partNo || '',
       productName: s.productName,
       specificationNotes: s.specificationNotes || '',
       qtyRequested: s.qtyRequested,
-      unit: s.unit,
+      unit: s.unit || 'AU',
+      widthMm: s.widthMm ?? null,
+      lengthM: s.lengthM ?? null,
       requestDate: s.requestDate,
       neededDate: s.neededDate || '',
       purpose: s.purpose || '',
@@ -470,12 +517,25 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
   const smpExcelColumns: ExcelColumn<SampleRequestRecord>[] = [
     { key: 'requestNumber', header: section === 'pds' ? 'No. PDS' : 'No. Sampel', mono: true, getValue: (s) => s.requestNumber },
     { key: 'requestType', header: 'Tipe', align: 'center', getValue: (s) => s.requestType },
-    { key: 'requestDate', header: 'Tgl Pengajuan', mono: true, getValue: (s) => s.requestDate },
-    { key: 'neededDate', header: 'Tgl Dibutuhkan', mono: true, getValue: (s) => s.neededDate || '-' },
+    { key: 'requestDate', header: 'Tgl. Permintaan', mono: true, getValue: (s) => s.requestDate },
+    { key: 'neededDate', header: 'Tgl. Diperlukan', mono: true, getValue: (s) => s.neededDate || '-' },
     { key: 'customerName', header: 'Customer', minWidth: 'min-w-[180px]', getValue: (s) => s.customerName },
-    { key: 'salesPersonName', header: 'Sales Person', getValue: (s) => s.salesPersonName || '-' },
-    { key: 'productName', header: 'Produk', minWidth: 'min-w-[180px]', getValue: (s) => s.productName },
-    { key: 'qty', header: 'Qty', align: 'right', mono: true, getValue: (s) => `${s.qtyRequested} ${s.unit}` },
+    { key: 'itemCode', header: 'Kode Barang', mono: true, getValue: (s) => s.itemCode || '-' },
+    { key: 'partNo', header: 'Part#', mono: true, getValue: (s) => s.partNo || '-' },
+    { key: 'productName', header: 'Nama Barang', minWidth: 'min-w-[180px]', getValue: (s) => s.productName },
+    { key: 'qty', header: 'Qty & Unit', align: 'right', mono: true, getValue: (s) => `${s.qtyRequested} ${s.unit}` },
+    {
+      key: 'dimensions',
+      header: 'Width × Length',
+      align: 'center',
+      mono: true,
+      getValue: (s) =>
+        s.widthMm != null || s.lengthM != null
+          ? `${s.widthMm ?? '-'} mm × ${s.lengthM ?? '-'} m`
+          : '-',
+    },
+    { key: 'requesterName', header: 'Nama Pemohon', getValue: (s) => s.requesterName || s.salesPersonName || '-' },
+    { key: 'approverName', header: 'Disetujui Oleh', getValue: (s) => s.approverName || s.approvedBy || '-' },
     {
       key: 'estimatedPotentialValue',
       header: 'Nilai Potensial',
@@ -511,7 +571,7 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
         </span>
       ),
     },
-    { key: 'purpose', header: 'Tujuan', minWidth: 'min-w-[160px]', getValue: (s) => s.purpose || '-' },
+    { key: 'notes', header: 'Keterangan', minWidth: 'min-w-[160px]', getValue: (s) => s.notes || s.purpose || '-' },
     {
       key: 'actions',
       header: 'Aksi',
@@ -534,7 +594,7 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
 
   return (
     <div className="space-y-4">
-      {/* Sub-tab Switcher (SDA | Sample | Permintaan PDS) + Excel Toggle */}
+      {/* Sub-tab Switcher (Sales Target | SDA | Sample | Permintaan PDS) + Excel Toggle */}
       <div className="bg-white rounded-xl border border-slate-200 p-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           <button
@@ -545,6 +605,15 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
           >
             <ClipboardList className="w-4 h-4" />
             <span>Sales Daily Activity (SDA)</span>
+          </button>
+          <button
+            onClick={() => setSection('sales_target')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+              section === 'sales_target' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Target className="w-4 h-4" />
+            <span>Sales Target (Tabulasi &amp; Grafik)</span>
           </button>
           <button
             onClick={() => { setSection('samples'); setSmpPage(1); }}
@@ -566,21 +635,26 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
           </button>
         </div>
 
-        <ExcelViewToggle
-          value={tableStyle}
-          onChange={setTableStyle}
-          onExport={() =>
-            section === 'sda'
-              ? exportExcelCsv('sales-daily-activities', sdaExcelColumns.filter((c) => c.key !== 'actions'), sdaRows)
-              : exportExcelCsv(
-                  isPdsSection ? 'sales-pds-requests' : 'sales-sample-requests',
-                  smpExcelColumns.filter((c) => c.key !== 'actions'),
-                  samples
-                )
-          }
-          exportDisabled={section === 'sda' ? sdaRows.length === 0 : samples.length === 0}
-        />
+        {section !== 'sales_target' && (
+          <ExcelViewToggle
+            value={tableStyle}
+            onChange={setTableStyle}
+            onExport={() =>
+              section === 'sda'
+                ? exportExcelCsv('sales-daily-activities', sdaExcelColumns.filter((c) => c.key !== 'actions'), sdaRows)
+                : exportExcelCsv(
+                    isPdsSection ? 'sales-pds-requests' : 'sales-sample-requests',
+                    smpExcelColumns.filter((c) => c.key !== 'actions'),
+                    samples
+                  )
+            }
+            exportDisabled={section === 'sda' ? sdaRows.length === 0 : samples.length === 0}
+          />
+        )}
       </div>
+
+      {/* SECTION 0: SALES TARGET TABULATION & CHART (Sales Activities.jpg) */}
+      {section === 'sales_target' && <SalesTargetTabulationView />}
 
       {/* SECTION A: SDA */}
       {section === 'sda' && (
@@ -793,7 +867,7 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
                 onClick={() => {
                   setEditingSmpId(null);
                   setEditingSmpNum(isPdsSection ? 'AUTO-PDS' : 'AUTO-SMP');
-                  setSmpDraft(emptySampleDraft(isPdsSection ? 'PDS' : 'SAMPLE'));
+                  setSmpDraft(emptySampleDraft(isPdsSection ? 'PDS' : 'SAMPLE', authUser?.name || ''));
                   setSmpFormOpen(true);
                 }}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white text-xs font-bold cursor-pointer ${
@@ -859,11 +933,21 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
                           </td>
                           <td className="px-3.5 py-2.5 border-r border-slate-200">
                             <div className="font-semibold text-slate-900">{s.customerName}</div>
-                            <div className="text-xs text-slate-500">Sales: {s.salesPersonName}</div>
+                            <div className="text-xs text-slate-500">Pemohon: {s.requesterName || s.salesPersonName || '-'}</div>
+                            {s.approverName && (
+                              <div className="text-[11px] text-slate-500">Acc: {s.approverName}</div>
+                            )}
                           </td>
                           <td className="px-3.5 py-2.5 border-r border-slate-200">
                             <div className="font-medium text-slate-800">{s.productName}</div>
-                            <div className="text-xs text-slate-500 font-mono">{s.qtyRequested} {s.unit}</div>
+                            <div className="text-xs text-slate-500 font-mono flex flex-wrap items-center gap-x-2">
+                              {s.itemCode && <span>Kode: {s.itemCode}</span>}
+                              {s.partNo && <span>Part#: {s.partNo}</span>}
+                              <span>{s.qtyRequested} {s.unit}</span>
+                              {(s.widthMm != null || s.lengthM != null) && (
+                                <span>({s.widthMm ?? '-'}mm × {s.lengthM ?? '-'}m)</span>
+                              )}
+                            </div>
                             {s.pdsDocumentUrl && (
                               <a
                                 href={resolveSalesFileUrl(s.pdsDocumentUrl) || '#'}
@@ -1048,22 +1132,26 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
         </form>
       </PaperFormModal>
 
-      {/* 2. HRD PaperFormModal: Permintaan Sample / Permintaan PDS (RM-SLS-602B) */}
+      {/* 2. HRD PaperFormModal: Permintaan Sample / Permintaan PDS (RM-SLS-602B — sesuai Permintaan Sampel.jpg) */}
       <PaperFormModal
         open={smpFormOpen}
         toolbarTitle={
           smpDraft.requestType === 'PDS'
             ? `FORMULIR PERMINTAAN PDS / PRODUCT DATA SHEET — ${editingSmpNum} (RM-SLS-602B)`
-            : `FORMULIR PENGAJUAN SAMPEL PRODUK — ${editingSmpNum} (RM-SLS-602B)`
+            : `FORMULIR PERMINTAAN SAMPLE — ${editingSmpNum} (RM-SLS-602B)`
         }
-        onClose={() => { setSmpFormOpen(false); setEditingSmpId(null); }}
+        onClose={() => {
+          setSmpFormOpen(false);
+          setEditingSmpId(null);
+          setLookupKind(null);
+        }}
         maxWidthClass="max-w-[840px]"
       >
         <form
           onSubmit={(e) => {
             e.preventDefault();
             if (!smpDraft.customerName.trim() || !smpDraft.productName.trim()) {
-              toast.error('Nama Customer dan Nama Produk wajib diisi');
+              toast.error('Customer dan Nama Barang wajib diisi');
               return;
             }
             saveSmpMut.mutate();
@@ -1071,20 +1159,33 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
           className="space-y-3"
         >
           <PaperFormHeader
-            title={smpDraft.requestType === 'PDS' ? 'FORMULIR PERMINTAAN PRODUCT DATA SHEET (PDS)' : 'FORMULIR PERMINTAAN SAMPLE PRODUK'}
+            title={
+              smpDraft.requestType === 'PDS'
+                ? 'PERMINTAAN PRODUCT DATA SHEET (PDS)'
+                : 'PERMINTAAN SAMPLE'
+            }
             subtitle="MODUL 6.2 — SALES & R&D COLLABORATION"
           />
 
           <div className="border border-black text-xs">
+            {/* Jenis Permintaan */}
             <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">JENIS PERMINTAAN *</div>
-              <div className="col-span-9 px-2 py-1.5 flex items-center gap-5">
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                Jenis Permintaan *
+              </div>
+              <div className="col-span-8 sm:col-span-9 px-2 py-1.5 flex flex-wrap items-center gap-5">
                 {(['SAMPLE', 'PDS'] as SampleRequestType[]).map((rt) => (
                   <label key={rt} className="inline-flex items-center gap-1.5 font-bold cursor-pointer">
                     <input
                       type="checkbox"
                       checked={(smpDraft.requestType || 'SAMPLE') === rt}
-                      onChange={() => setSmpDraft({ ...smpDraft, requestType: rt })}
+                      onChange={() =>
+                        setSmpDraft({
+                          ...smpDraft,
+                          requestType: rt,
+                          unit: rt === 'PDS' ? 'Dokumen' : smpDraft.unit === 'Dokumen' ? 'AU' : smpDraft.unit || 'AU',
+                        })
+                      }
                       className="w-3.5 h-3.5 accent-black"
                     />
                     <span>{rt === 'SAMPLE' ? 'Permintaan Sample Fisik' : 'Permintaan PDS / Technical Data Sheet'}</span>
@@ -1093,135 +1194,564 @@ export const DailyActivityAndSamplesTab: React.FC<{ initialSection?: 'sda' | 'sa
               </div>
             </div>
 
+            {/* Row 1: Tgl. Permintaan | Tgl. Diperlukan */}
             <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">CUSTOMER MASTER</div>
-              <div className="col-span-4 border-r border-black p-1">
-                <select
-                  value={smpDraft.customerId || ''}
-                  onChange={(e) => {
-                    const cid = e.target.value;
-                    const c = customers.find((x) => x.id === cid);
-                    setSmpDraft({
-                      ...smpDraft,
-                      customerId: cid,
-                      customerName: c?.name || smpDraft.customerName,
-                      contactPerson: c?.contactPersonName || smpDraft.contactPerson,
-                      contactPhone: c?.contactPhone || smpDraft.contactPhone,
-                    });
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                Tgl. Permintaan
+              </div>
+              <div className="col-span-8 sm:col-span-3 border-b sm:border-b-0 sm:border-r border-black p-1">
+                <input
+                  type="date"
+                  value={smpDraft.requestDate || todayStr()}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, requestDate: e.target.value })}
+                  className="w-full px-1.5 py-1 font-mono bg-slate-50 border border-slate-300 focus:border-black outline-none"
+                />
+              </div>
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                Tgl. Diperlukan
+              </div>
+              <div className="col-span-8 sm:col-span-3 p-1">
+                <input
+                  type="date"
+                  value={smpDraft.neededDate || ''}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, neededDate: e.target.value })}
+                  className="w-full px-1.5 py-1 font-mono border border-slate-300 focus:border-black outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Row 2: Customer + (?) Lookup */}
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLookupQuery('');
+                    setLookupKind('customer');
                   }}
-                  className="w-full px-1.5 py-1 border border-slate-300 bg-white"
+                  className="text-blue-700 underline hover:text-blue-900 cursor-pointer text-left"
                 >
-                  <option value="">-- Prospek Baru / Manual --</option>
-                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                  Customer *
+                </button>
               </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">NAMA CUSTOMER *</div>
-              <div className="col-span-3 p-1">
-                <input type="text" required value={smpDraft.customerName} onChange={(e) => setSmpDraft({ ...smpDraft, customerName: e.target.value })} className="w-full px-1.5 py-1 font-bold border border-slate-300" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">ITEM MASTER</div>
-              <div className="col-span-4 border-r border-black p-1">
-                <select
-                  value={smpDraft.itemId || ''}
-                  onChange={(e) => {
-                    const iid = e.target.value;
-                    const it = items.find((x) => x.id === iid);
-                    setSmpDraft({ ...smpDraft, itemId: iid, productName: it?.name || smpDraft.productName, unit: it?.unit || smpDraft.unit });
+              <div className="col-span-8 sm:col-span-9 p-1 flex items-center gap-1">
+                <input
+                  type="text"
+                  required
+                  value={smpDraft.customerName}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, customerName: e.target.value, customerId: '' })}
+                  placeholder="Pilih dari Master Customer (?) atau ketik nama customer..."
+                  className="flex-1 px-2 py-1 font-bold border border-slate-300 focus:border-black outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLookupQuery('');
+                    setLookupKind('customer');
                   }}
-                  className="w-full px-1.5 py-1 border border-slate-300 bg-white"
+                  title="Cari Master Customer"
+                  className="px-2.5 py-1 border border-slate-300 bg-slate-100 hover:bg-emerald-50 text-emerald-700 font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
                 >
-                  <option value="">-- Custom / Spesifikasi Baru --</option>
-                  {items.map((it) => <option key={it.id} value={it.id}>[{it.code}] {it.name}</option>)}
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline text-[11px]">Cari</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Row 3: Kode Barang + (?) Lookup */}
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLookupQuery('');
+                    setLookupKind('item');
+                  }}
+                  className="text-blue-700 underline hover:text-blue-900 cursor-pointer text-left"
+                >
+                  Kode Barang
+                </button>
+              </div>
+              <div className="col-span-8 sm:col-span-9 p-1 flex items-center gap-1">
+                <input
+                  type="text"
+                  value={smpDraft.itemCode || ''}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, itemCode: e.target.value, itemId: '' })}
+                  placeholder="Pilih Kode Barang (?) dari Master Item untuk auto-fill Part#, Nama, Width & Length..."
+                  className="w-full sm:w-64 px-2 py-1 font-mono border border-slate-300 focus:border-black outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLookupQuery('');
+                    setLookupKind('item');
+                  }}
+                  title="Cari Master Item (Kode Barang / Part#)"
+                  className="px-2.5 py-1 border border-slate-300 bg-slate-100 hover:bg-emerald-50 text-emerald-700 font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline text-[11px]">Cari</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Row 4: Part# */}
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                Part#
+              </div>
+              <div className="col-span-8 sm:col-span-9 p-1">
+                <input
+                  type="text"
+                  value={smpDraft.partNo || ''}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, partNo: e.target.value })}
+                  placeholder="Otomatis terisi dari Master Item atau isi manual..."
+                  className="w-full px-2 py-1 font-mono bg-slate-50 border border-slate-300 focus:bg-white focus:border-black outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Row 5: Nama Barang */}
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                Nama Barang *
+              </div>
+              <div className="col-span-8 sm:col-span-9 p-1">
+                <input
+                  type="text"
+                  required
+                  value={smpDraft.productName}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, productName: e.target.value })}
+                  placeholder="Otomatis terisi dari Master Item atau ketik nama barang..."
+                  className="w-full px-2 py-1 font-bold bg-slate-50 border border-slate-300 focus:bg-white focus:border-black outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Row 6: Qty + Unit (AU) + Width (mm) + Length (m) */}
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                Qty
+              </div>
+              <div className="col-span-8 sm:col-span-9 p-1 flex flex-wrap items-center gap-1.5">
+                <input
+                  type="number"
+                  min={0.01}
+                  step="any"
+                  value={smpDraft.qtyRequested}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, qtyRequested: Number(e.target.value) || 1 })}
+                  className="w-20 px-2 py-1 font-mono text-right font-bold border border-slate-300 focus:border-black outline-none"
+                />
+                <select
+                  value={smpDraft.unit || 'AU'}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, unit: e.target.value })}
+                  className="px-2 py-1 border border-slate-300 bg-white font-semibold focus:border-black outline-none"
+                >
+                  {sampleUnits.length > 0 ? (
+                    sampleUnits.map((u) => (
+                      <option key={u.value} value={u.value}>
+                        {u.label}
+                      </option>
+                    ))
+                  ) : (
+                    <>
+                      <option value="AU">AU</option>
+                      <option value="ROLL">Roll</option>
+                      <option value="PCS">Pcs</option>
+                    </>
+                  )}
+                  {smpDraft.unit && !sampleUnits.some((u) => u.value === smpDraft.unit) && (
+                    <option value={smpDraft.unit}>{smpDraft.unit}</option>
+                  )}
                 </select>
-              </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">NAMA PRODUK *</div>
-              <div className="col-span-3 p-1">
-                <input type="text" required value={smpDraft.productName} onChange={(e) => setSmpDraft({ ...smpDraft, productName: e.target.value })} className="w-full px-1.5 py-1 font-bold border border-slate-300" />
+
+                <div className="inline-flex items-center border border-slate-300">
+                  <span className="px-2 py-1 bg-slate-100 text-slate-700 font-semibold border-r border-slate-300">
+                    Width
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={smpDraft.widthMm ?? ''}
+                    onChange={(e) =>
+                      setSmpDraft({
+                        ...smpDraft,
+                        widthMm: e.target.value === '' ? null : Number(e.target.value),
+                      })
+                    }
+                    placeholder="0"
+                    className="w-20 px-2 py-1 font-mono text-right outline-none"
+                  />
+                  <span className="px-2 py-1 bg-slate-100 text-slate-700 font-semibold border-l border-slate-300">
+                    mm
+                  </span>
+                </div>
+
+                <div className="inline-flex items-center border border-slate-300">
+                  <span className="px-2 py-1 bg-slate-100 text-slate-700 font-semibold border-r border-slate-300">
+                    Length
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={smpDraft.lengthM ?? ''}
+                    onChange={(e) =>
+                      setSmpDraft({
+                        ...smpDraft,
+                        lengthM: e.target.value === '' ? null : Number(e.target.value),
+                      })
+                    }
+                    placeholder="0"
+                    className="w-20 px-2 py-1 font-mono text-right outline-none"
+                  />
+                  <span className="px-2 py-1 bg-slate-100 text-slate-700 font-semibold border-l border-slate-300">
+                    m
+                  </span>
+                </div>
               </div>
             </div>
 
+            {/* Row 7: Keterangan */}
             <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">QTY &amp; SATUAN</div>
-              <div className="col-span-4 border-r border-black p-1 flex gap-1">
-                <input type="number" min={0.01} step="any" value={smpDraft.qtyRequested} onChange={(e) => setSmpDraft({ ...smpDraft, qtyRequested: Number(e.target.value) || 1 })} className="w-1/2 px-1.5 py-1 font-mono text-right border border-slate-300" />
-                <input type="text" value={smpDraft.unit} onChange={(e) => setSmpDraft({ ...smpDraft, unit: e.target.value })} className="w-1/2 px-1.5 py-1 border border-slate-300" />
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50">
+                Keterangan
               </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">POTENSI (IDR)</div>
-              <div className="col-span-3 p-1">
-                <input type="number" min={0} value={smpDraft.estimatedPotentialValue || 0} onChange={(e) => setSmpDraft({ ...smpDraft, estimatedPotentialValue: Number(e.target.value) || 0 })} className="w-full px-1.5 py-1 font-mono text-right font-bold border border-slate-300" />
+              <div className="col-span-8 sm:col-span-9 p-1">
+                <textarea
+                  rows={3}
+                  value={smpDraft.notes || ''}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, notes: e.target.value })}
+                  placeholder="Spesifikasi tambahan, tujuan trial customer, alamat/catatan pengiriman..."
+                  className="w-full px-2 py-1 border border-slate-300 focus:border-black outline-none"
+                />
               </div>
             </div>
 
+            {/* Row 8: Nama Pemohon */}
             <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">TGL DIBUTUHKAN</div>
-              <div className="col-span-4 border-r border-black p-1">
-                <input type="date" value={smpDraft.neededDate || ''} onChange={(e) => setSmpDraft({ ...smpDraft, neededDate: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300" />
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                Nama Pemohon
               </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">PIC / TELP</div>
-              <div className="col-span-3 p-1 flex gap-1">
-                <input type="text" placeholder="PIC" value={smpDraft.contactPerson || ''} onChange={(e) => setSmpDraft({ ...smpDraft, contactPerson: e.target.value })} className="w-1/2 px-1.5 py-1 border border-slate-300" />
-                <input type="text" placeholder="Telp" value={smpDraft.contactPhone || ''} onChange={(e) => setSmpDraft({ ...smpDraft, contactPhone: e.target.value })} className="w-1/2 px-1.5 py-1 font-mono border border-slate-300" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">SPESIFIKASI TEKNIS</div>
-              <div className="col-span-9 p-1">
-                <input type="text" value={smpDraft.specificationNotes || ''} onChange={(e) => setSmpDraft({ ...smpDraft, specificationNotes: e.target.value })} placeholder="Lebar, ketebalan, daya rekat, suhu tahan panas, standar uji..." className="w-full px-1.5 py-1 border border-slate-300" />
+              <div className="col-span-8 sm:col-span-9 p-1">
+                <input
+                  type="text"
+                  value={smpDraft.requesterName || ''}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, requesterName: e.target.value })}
+                  placeholder={authUser?.name || 'Otomatis dari user login'}
+                  className="w-full px-2 py-1 font-semibold bg-slate-50 border border-slate-300 focus:bg-white focus:border-black outline-none"
+                />
               </div>
             </div>
 
+            {/* Row 9: Disetujui Oleh + (?) Lookup */}
             <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">LAMPIRAN PDS / TDS</div>
-              <div className="col-span-9 p-1.5 flex items-center gap-2 flex-wrap">
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                Disetujui Oleh
+              </div>
+              <div className="col-span-8 sm:col-span-9 p-1 flex items-center gap-1">
+                <input
+                  type="text"
+                  value={smpDraft.approverName || ''}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, approverName: e.target.value, approverId: '' })}
+                  placeholder="Klik (?) untuk memilih Manager / Approver..."
+                  className="flex-1 px-2 py-1 font-semibold border border-slate-300 focus:border-black outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLookupQuery('');
+                    setLookupKind('approver');
+                  }}
+                  title="Cari Approver (Disetujui Oleh)"
+                  className="px-2.5 py-1 border border-slate-300 bg-slate-100 hover:bg-emerald-50 text-emerald-700 font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline text-[11px]">Cari</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Optional Extra Row: Potensi Nilai & PIC/Telp */}
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                Potensi Nilai (IDR)
+              </div>
+              <div className="col-span-8 sm:col-span-3 border-b sm:border-b-0 sm:border-r border-black p-1">
+                <input
+                  type="number"
+                  min={0}
+                  value={smpDraft.estimatedPotentialValue || 0}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, estimatedPotentialValue: Number(e.target.value) || 0 })}
+                  className="w-full px-1.5 py-1 font-mono text-right border border-slate-300"
+                />
+              </div>
+              <div className="col-span-4 sm:col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                PIC / Telp
+              </div>
+              <div className="col-span-8 sm:col-span-4 p-1 flex gap-1">
+                <input
+                  type="text"
+                  placeholder="PIC"
+                  value={smpDraft.contactPerson || ''}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, contactPerson: e.target.value })}
+                  className="w-1/2 px-1.5 py-1 border border-slate-300"
+                />
+                <input
+                  type="text"
+                  placeholder="Telp"
+                  value={smpDraft.contactPhone || ''}
+                  onChange={(e) => setSmpDraft({ ...smpDraft, contactPhone: e.target.value })}
+                  className="w-1/2 px-1.5 py-1 font-mono border border-slate-300"
+                />
+              </div>
+            </div>
+
+            {/* Optional PDS / TDS Attachment */}
+            <div className="grid grid-cols-12">
+              <div className="col-span-4 sm:col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50 flex items-center">
+                Lampiran PDS / TDS
+              </div>
+              <div className="col-span-8 sm:col-span-9 p-1.5 flex items-center gap-2 flex-wrap">
                 <label className="px-2.5 py-1 border border-black bg-slate-50 hover:bg-slate-100 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
                   {uploadingPds ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                   <span>{smpDraft.pdsDocumentUrl ? 'Ganti Dokumen PDS' : 'Upload Dokumen PDS/TDS (Opsional)'}</span>
                   <input type="file" accept=".pdf,image/*,.doc,.docx" className="hidden" onChange={(e) => handleUploadPds(e, 'form')} />
                 </label>
                 {smpDraft.pdsDocumentUrl && (
-                  <a href={resolveSalesFileUrl(smpDraft.pdsDocumentUrl) || '#'} target="_blank" rel="noreferrer" className="text-blue-700 font-bold underline">Lihat File PDS</a>
+                  <a href={resolveSalesFileUrl(smpDraft.pdsDocumentUrl) || '#'} target="_blank" rel="noreferrer" className="text-blue-700 font-bold underline">
+                    Lihat File PDS
+                  </a>
                 )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-12">
-              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50">TUJUAN PENGAJUAN</div>
-              <div className="col-span-9 p-1">
-                <textarea rows={2} value={smpDraft.purpose || ''} onChange={(e) => setSmpDraft({ ...smpDraft, purpose: e.target.value })} placeholder="Kebutuhan trial line customer / tender / kualifikasi supplier..." className="w-full px-1.5 py-1 border border-slate-300" />
               </div>
             </div>
           </div>
 
+          {/* Signature Block */}
           <div className="grid grid-cols-3 border border-black divide-x divide-black text-center text-xs">
             <div>
-              <div className="py-1 border-b border-black font-bold bg-slate-50">PEMOHON (SALES)</div>
-              <div className="h-12 flex items-center justify-center font-bold text-[11px]">{authUser?.name || 'Sales'}</div>
+              <div className="py-1 border-b border-black font-bold bg-slate-50">NAMA PEMOHON</div>
+              <div className="h-12 flex items-center justify-center font-bold text-[11px]">
+                {smpDraft.requesterName || authUser?.name || 'Sales'}
+              </div>
             </div>
             <div>
-              <div className="py-1 border-b border-black font-bold bg-slate-50">MANAGER MARKETING</div>
-              <div className="h-12 flex items-center justify-center text-[11px] text-slate-500">Approval</div>
+              <div className="py-1 border-b border-black font-bold bg-slate-50">DISETUJUI OLEH</div>
+              <div className="h-12 flex items-center justify-center font-semibold text-[11px] text-slate-700">
+                {smpDraft.approverName || 'Manager Marketing'}
+              </div>
             </div>
             <div>
               <div className="py-1 border-b border-black font-bold bg-slate-50">R&amp;D / QC</div>
-              <div className="h-12 flex items-center justify-center text-[11px] text-slate-500">Penyiapan Sample / PDS</div>
+              <div className="h-12 flex items-center justify-center text-[11px] text-slate-500">
+                Penyiapan Sample / PDS
+              </div>
             </div>
           </div>
 
           <PaperFormFooter formCode="RM-SLS-602B" />
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-            <button type="button" onClick={() => { setSmpFormOpen(false); setEditingSmpId(null); }} className="px-4 py-1.5 rounded-lg border border-slate-400 text-xs font-bold text-slate-700 cursor-pointer">Batal</button>
-            <button type="submit" disabled={saveSmpMut.isPending} className="px-5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+            <button
+              type="button"
+              onClick={() => {
+                setSmpFormOpen(false);
+                setEditingSmpId(null);
+                setLookupKind(null);
+              }}
+              className="px-4 py-1.5 rounded-lg border border-slate-400 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              Back / Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saveSmpMut.isPending}
+              className="px-5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
               {saveSmpMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-              <span>{smpDraft.requestType === 'PDS' ? 'Kirim Permintaan PDS' : 'Kirim Pengajuan Sampel'}</span>
+              <span>{smpDraft.requestType === 'PDS' ? 'Simpan Permintaan PDS' : 'Save / Simpan'}</span>
             </button>
           </div>
         </form>
       </PaperFormModal>
+
+      {/* Searchable Lookup Modal for (?) buttons: Customer, Kode Barang, Disetujui Oleh */}
+      {lookupKind && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full overflow-hidden flex flex-col max-h-[82vh]">
+            <div className="px-4 py-3 bg-slate-800 text-white flex items-center justify-between">
+              <div className="text-sm font-bold flex items-center gap-2">
+                <Search className="w-4 h-4 text-emerald-400" />
+                <span>
+                  {lookupKind === 'customer'
+                    ? 'Pilih Customer (Master Customer)'
+                    : lookupKind === 'item'
+                    ? 'Pilih Kode Barang / Part# (Master Item)'
+                    : 'Pilih Disetujui Oleh (Daftar Approver)'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLookupKind(null)}
+                className="p-1 rounded-lg hover:bg-slate-700 text-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 border-b border-slate-200 bg-slate-50">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={lookupQuery}
+                  onChange={(e) => setLookupQuery(e.target.value)}
+                  placeholder={
+                    lookupKind === 'customer'
+                      ? 'Ketik nama atau kode customer...'
+                      : lookupKind === 'item'
+                      ? 'Ketik kode barang, Part#, atau nama barang...'
+                      : 'Ketik nama, NIK, atau divisi approver...'
+                  }
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:border-emerald-600 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-y-auto divide-y divide-slate-100 text-xs">
+              {lookupKind === 'customer' &&
+                (() => {
+                  const q = lookupQuery.trim().toLowerCase();
+                  const filtered = customers.filter(
+                    (c) =>
+                      !q ||
+                      c.name.toLowerCase().includes(q) ||
+                      c.code.toLowerCase().includes(q) ||
+                      (c.zoning || '').toLowerCase().includes(q)
+                  );
+                  if (filtered.length === 0) {
+                    return <div className="p-6 text-center text-slate-400">Customer tidak ditemukan.</div>;
+                  }
+                  return filtered.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setSmpDraft((prev) => ({
+                          ...prev,
+                          customerId: c.id,
+                          customerName: c.name,
+                          contactPerson: c.contactPersonName || prev.contactPerson,
+                          contactPhone: c.contactPhone || prev.contactPhone,
+                        }));
+                        setLookupKind(null);
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-emerald-50 flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-900">{c.name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {c.code} {c.zoning ? `• ${c.zoning}` : ''} {c.contactPersonName ? `• PIC: ${c.contactPersonName}` : ''}
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">Pilih</span>
+                    </button>
+                  ));
+                })()}
+
+              {lookupKind === 'item' &&
+                (() => {
+                  const q = lookupQuery.trim().toLowerCase();
+                  const filtered = items.filter(
+                    (it) =>
+                      !q ||
+                      it.code.toLowerCase().includes(q) ||
+                      it.name.toLowerCase().includes(q) ||
+                      (it.partNo || '').toLowerCase().includes(q) ||
+                      (it.brand || '').toLowerCase().includes(q)
+                  );
+                  if (filtered.length === 0) {
+                    return <div className="p-6 text-center text-slate-400">Item barang tidak ditemukan.</div>;
+                  }
+                  return filtered.map((it) => (
+                    <button
+                      key={it.id}
+                      type="button"
+                      onClick={() => {
+                        setSmpDraft((prev) => ({
+                          ...prev,
+                          itemId: it.id,
+                          itemCode: it.code,
+                          partNo: it.partNo || prev.partNo || '',
+                          productName: it.name,
+                          widthMm: it.widthMm ?? prev.widthMm ?? null,
+                          lengthM: it.lengthM ?? prev.lengthM ?? null,
+                          unit: prev.unit || it.unit || 'AU',
+                        }));
+                        setLookupKind(null);
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-emerald-50 flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-900">
+                          <span className="font-mono text-blue-700 mr-1.5">[{it.code}]</span>
+                          {it.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono flex flex-wrap gap-x-3">
+                          {it.partNo && <span>Part#: {it.partNo}</span>}
+                          {it.widthMm != null && <span>Width: {it.widthMm} mm</span>}
+                          {it.lengthM != null && <span>Length: {it.lengthM} m</span>}
+                          <span>Unit: {it.unit}</span>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] shrink-0">Pilih</span>
+                    </button>
+                  ));
+                })()}
+
+              {lookupKind === 'approver' &&
+                (() => {
+                  const q = lookupQuery.trim().toLowerCase();
+                  const filtered = approvers.filter(
+                    (a) =>
+                      !q ||
+                      a.fullName.toLowerCase().includes(q) ||
+                      a.employeeCode.toLowerCase().includes(q) ||
+                      a.department.toLowerCase().includes(q)
+                  );
+                  if (filtered.length === 0) {
+                    return <div className="p-6 text-center text-slate-400">Approver tidak ditemukan.</div>;
+                  }
+                  return filtered.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => {
+                        setSmpDraft((prev) => ({
+                          ...prev,
+                          approverId: a.id,
+                          approverName: a.fullName,
+                        }));
+                        setLookupKind(null);
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-emerald-50 flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-900">{a.fullName}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {a.employeeCode} • {a.department} {a.userLevel ? `(${a.userLevel})` : ''}
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">Pilih</span>
+                    </button>
+                  ));
+                })()}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Approval Modal with optional PDS Document Upload */}
       {approvalTarget && (

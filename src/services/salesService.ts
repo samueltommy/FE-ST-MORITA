@@ -137,8 +137,30 @@ export interface SalesItemOption {
   name: string;
   unit: string;
   category?: string;
+  partNo?: string;
+  brand?: string;
+  widthMm?: number | null;
+  lengthM?: number | null;
+  thicknessMic?: number | null;
+  color?: string;
   sellingPrice: number;
   hppCost: number;
+}
+
+export interface SalesLookupPersonOption {
+  id: string;
+  employeeCode: string;
+  fullName: string;
+  department: string;
+  userLevel?: string;
+  email?: string;
+  phone?: string;
+}
+
+export interface SampleUnitChoice {
+  value: string;
+  label: string;
+  description?: string;
 }
 
 export interface SalesCustomerOption {
@@ -157,6 +179,20 @@ export interface SalesCustomerOption {
 
 export async function listSalesDropdownEmployeesApi(): Promise<SalesEmployeeOption[]> {
   try {
+    const res = await apiClient.get('/sales/sales-persons', { params: { includeAllDepartments: false } });
+    const raw = res.data?.data || (Array.isArray(res.data) ? res.data : []);
+    if (Array.isArray(raw) && raw.length > 0) {
+      return raw.map((e: any) => ({
+        id: String(e.id),
+        nik: e.employeeCode || e.nik || '',
+        fullName: String(e.fullName || e.name || e.username || e.id),
+        department: e.department || 'SALES',
+      }));
+    }
+  } catch {
+    // Fallback to HRD employees endpoint
+  }
+  try {
     const res = await apiClient.get('/hrd/employees', { params: { page: 1, limit: 100, department: 'SALES' } });
     const raw = res.data?.data || res.data?.employees || (Array.isArray(res.data) ? res.data : []);
     if (!Array.isArray(raw)) return [];
@@ -171,6 +207,90 @@ export async function listSalesDropdownEmployeesApi(): Promise<SalesEmployeeOpti
   }
 }
 
+export async function listSalesPersonsLookupApi(params?: {
+  search?: string;
+  includeAllDepartments?: boolean;
+}): Promise<SalesLookupPersonOption[]> {
+  try {
+    const query: Record<string, unknown> = {};
+    if (params?.search) query.search = params.search;
+    if (params?.includeAllDepartments !== undefined) {
+      query.includeAllDepartments = params.includeAllDepartments;
+    }
+    const res = await apiClient.get('/sales/sales-persons', { params: query });
+    const raw = res.data?.data || (Array.isArray(res.data) ? res.data : []);
+    if (!Array.isArray(raw)) return [];
+    return raw.map((e: any) => ({
+      id: String(e.id),
+      employeeCode: String(e.employeeCode || e.nik || ''),
+      fullName: String(e.fullName || e.name || e.id),
+      department: String(e.department || 'SALES'),
+      userLevel: e.userLevel || '',
+      email: e.email || '',
+      phone: e.phone || '',
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function listSalesApproversApi(params?: {
+  search?: string;
+  department?: string;
+}): Promise<SalesLookupPersonOption[]> {
+  try {
+    const query: Record<string, unknown> = {};
+    if (params?.search) query.search = params.search;
+    if (params?.department) query.department = params.department;
+    const res = await apiClient.get('/sales/approvers', { params: query });
+    const raw = res.data?.data || (Array.isArray(res.data) ? res.data : []);
+    if (!Array.isArray(raw)) return [];
+    return raw.map((e: any) => ({
+      id: String(e.id),
+      employeeCode: String(e.employeeCode || e.nik || ''),
+      fullName: String(e.fullName || e.name || e.id),
+      department: String(e.department || ''),
+      userLevel: e.userLevel || '',
+      email: e.email || '',
+      phone: e.phone || '',
+    }));
+  } catch {
+    return [];
+  }
+}
+
+const DEFAULT_SAMPLE_UNITS: SampleUnitChoice[] = [
+  { value: 'AU', label: 'AU', description: 'Activity Unit / Default Sample Unit' },
+  { value: 'ROLL', label: 'Roll', description: 'Gulungan tape / produk jadi' },
+  { value: 'PCS', label: 'Pcs', description: 'Pieces / satuan' },
+  { value: 'LOG', label: 'Log', description: 'Log roll' },
+  { value: 'JUMBO', label: 'Jumbo', description: 'Jumbo roll' },
+  { value: 'SHEET', label: 'Sheet', description: 'Lembaran' },
+  { value: 'BOX', label: 'Box', description: 'Karton / box' },
+  { value: 'METER', label: 'Meter (m)', description: 'Panjang meter' },
+  { value: 'M2', label: 'M²', description: 'Luas meter persegi' },
+  { value: 'KG', label: 'Kg', description: 'Kilogram' },
+  { value: 'SET', label: 'Set', description: 'Paket / set' },
+  { value: 'PACK', label: 'Pack', description: 'Kemasan pack' },
+];
+
+export async function listSampleUnitChoicesApi(): Promise<SampleUnitChoice[]> {
+  try {
+    const res = await apiClient.get('/choices/sample_units');
+    const raw = res.data?.data || (Array.isArray(res.data) ? res.data : []);
+    if (Array.isArray(raw) && raw.length > 0) {
+      return raw.map((c: any) => ({
+        value: String(c.value ?? c),
+        label: String(c.label ?? c.value ?? c),
+        description: c.description || '',
+      }));
+    }
+    return DEFAULT_SAMPLE_UNITS;
+  } catch {
+    return DEFAULT_SAMPLE_UNITS;
+  }
+}
+
 export async function listSalesDropdownItemsApi(): Promise<SalesItemOption[]> {
   try {
     const res = await apiClient.get('/mdm/items', { params: { page: 1, limit: 200 } });
@@ -182,6 +302,12 @@ export async function listSalesDropdownItemsApi(): Promise<SalesItemOption[]> {
       name: String(it.itemName || it.name || it.id),
       unit: String(it.uomCode || it.unit || 'PCS'),
       category: it.category || it.categoryName || '',
+      partNo: it.partNo || '',
+      brand: it.brand || '',
+      widthMm: it.widthMm != null ? Number(it.widthMm) : null,
+      lengthM: it.lengthM != null ? Number(it.lengthM) : null,
+      thicknessMic: it.thicknessMic != null ? Number(it.thicknessMic) : null,
+      color: it.color || '',
       sellingPrice: Number(it.sellingPrice ?? it.salePrice ?? it.basePrice ?? 0),
       hppCost: Number(it.standardCostHpp ?? it.unitCost ?? it.costPrice ?? 0),
     }));
@@ -1577,16 +1703,22 @@ export interface SampleRequestRecord {
   requestType: SampleRequestType | string;
   salesPersonId: string;
   salesPersonName?: string | null;
+  requesterName?: string | null;
+  approverId?: string | null;
+  approverName?: string | null;
   customerId?: string | null;
   customerName: string;
   contactPerson?: string | null;
   contactPhone?: string | null;
   itemId?: string | null;
   itemCode?: string | null;
+  partNo?: string | null;
   productName: string;
   specificationNotes?: string | null;
   qtyRequested: number;
   unit: string;
+  widthMm?: number | null;
+  lengthM?: number | null;
   requestDate: string;
   neededDate?: string | null;
   purpose?: string | null;
@@ -1607,15 +1739,22 @@ export interface SampleRequestRecord {
 export interface SampleRequestPayload {
   requestType?: SampleRequestType;
   salesPersonId?: string | null;
+  requesterName?: string | null;
+  approverId?: string | null;
+  approverName?: string | null;
   customerId?: string | null;
   customerName: string;
   contactPerson?: string | null;
   contactPhone?: string | null;
   itemId?: string | null;
+  itemCode?: string | null;
+  partNo?: string | null;
   productName: string;
   specificationNotes?: string | null;
   qtyRequested: number;
   unit: string;
+  widthMm?: number | null;
+  lengthM?: number | null;
   requestDate?: string;
   neededDate?: string | null;
   purpose?: string | null;
@@ -1654,16 +1793,22 @@ function normalizeSampleRequest(r: any): SampleRequestRecord {
     requestType: String(r.requestType || 'SAMPLE').toUpperCase(),
     salesPersonId: String(r.salesPersonId || ''),
     salesPersonName: r.salesPersonName || '-',
+    requesterName: r.requesterName || r.salesPersonName || null,
+    approverId: r.approverId ? String(r.approverId) : null,
+    approverName: r.approverName || null,
     customerId: r.customerId ? String(r.customerId) : null,
     customerName: String(r.customerName || '-'),
     contactPerson: r.contactPerson || null,
     contactPhone: r.contactPhone || null,
     itemId: r.itemId ? String(r.itemId) : null,
     itemCode: r.itemCode || null,
+    partNo: r.partNo || null,
     productName: String(r.productName || '-'),
     specificationNotes: r.specificationNotes || null,
     qtyRequested: Number(r.qtyRequested ?? 1),
-    unit: String(r.unit || 'pcs'),
+    unit: String(r.unit || 'AU'),
+    widthMm: r.widthMm != null ? Number(r.widthMm) : null,
+    lengthM: r.lengthM != null ? Number(r.lengthM) : null,
     requestDate: String(r.requestDate || '').split('T')[0],
     neededDate: r.neededDate ? String(r.neededDate).split('T')[0] : null,
     purpose: r.purpose || null,
@@ -1690,6 +1835,7 @@ export async function listSampleRequestsApi(params: {
   approvalStatus?: string;
   sampleOutcome?: string;
   salesPersonId?: string;
+  approverId?: string;
   customerId?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -1700,6 +1846,7 @@ export async function listSampleRequestsApi(params: {
   if (params.approvalStatus && params.approvalStatus !== 'ALL') query.approvalStatus = params.approvalStatus;
   if (params.sampleOutcome && params.sampleOutcome !== 'ALL') query.sampleOutcome = params.sampleOutcome;
   if (params.salesPersonId && params.salesPersonId !== 'ALL') query.salesPersonId = params.salesPersonId;
+  if (params.approverId && params.approverId !== 'ALL') query.approverId = params.approverId;
   if (params.customerId && params.customerId !== 'ALL') query.customerId = params.customerId;
   if (params.dateFrom) query.dateFrom = params.dateFrom;
   if (params.dateTo) query.dateTo = params.dateTo;
@@ -1792,6 +1939,306 @@ export async function updateSampleOutcomeApi(
 
 export async function deleteSampleRequestApi(sampleId: string): Promise<void> {
   await apiClient.delete(`/sales/sample-requests/${sampleId}`);
+}
+
+// ===========================================================================
+// 6.2B SALES TARGET — TABULASI, GRAFIK, EXPORT & MASTER TARGET (Sales Activities.jpg)
+// ===========================================================================
+
+export type SalesTargetSource = 'AUTO' | 'SALES_INVOICE' | 'INCOMING_ORDER' | 'SDA';
+
+export interface SalesTargetMetric {
+  target: number;
+  actual: number;
+  percent: number;
+}
+
+export interface SalesTargetTabulationRow {
+  no: number;
+  targetId?: string | null;
+  employeeId: string;
+  employeeCode?: string | null;
+  salesPersonName: string;
+  department?: string | null;
+  sales: SalesTargetMetric;
+  quotation: SalesTargetMetric;
+  visit: SalesTargetMetric;
+  calling: SalesTargetMetric;
+  newCompany: SalesTargetMetric;
+}
+
+export interface SalesTargetTotals {
+  sales: SalesTargetMetric;
+  quotation: SalesTargetMetric;
+  visit: SalesTargetMetric;
+  calling: SalesTargetMetric;
+  newCompany: SalesTargetMetric;
+}
+
+export interface SalesTargetTabulationOut {
+  periodYear: number;
+  periodMonth?: number | null;
+  salesSource: SalesTargetSource | string;
+  rows: SalesTargetTabulationRow[];
+  totals: SalesTargetTotals;
+}
+
+export interface SalesTargetMonthlyPoint {
+  month: number;
+  period: string;
+  monthLabel: string;
+  sales: SalesTargetMetric;
+  quotation: SalesTargetMetric;
+  visit: SalesTargetMetric;
+  calling: SalesTargetMetric;
+  newCompany: SalesTargetMetric;
+}
+
+export interface SalesTargetChartOut {
+  periodYear: number;
+  periodMonth?: number | null;
+  salesSource: SalesTargetSource | string;
+  bySalesPerson: SalesTargetTabulationRow[];
+  monthlyTrend: SalesTargetMonthlyPoint[];
+  totals: SalesTargetTotals;
+}
+
+export interface SalesTargetRecord {
+  id: string;
+  employeeId: string;
+  employeeCode?: string | null;
+  salesPersonName?: string | null;
+  department?: string | null;
+  periodYear: number;
+  periodMonth: number;
+  salesTarget: number;
+  quotationTarget: number;
+  visitTarget: number;
+  callingTarget: number;
+  newCompanyTarget: number;
+  notes?: string | null;
+  createdBy?: string | null;
+  updatedBy?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface SalesTargetPayload {
+  employeeId: string;
+  periodYear: number;
+  periodMonth?: number;
+  salesTarget: number;
+  quotationTarget: number;
+  visitTarget: number;
+  callingTarget: number;
+  newCompanyTarget: number;
+  notes?: string | null;
+}
+
+export interface SalesTargetBulkItemPayload {
+  employeeId: string;
+  salesTarget: number;
+  quotationTarget: number;
+  visitTarget: number;
+  callingTarget: number;
+  newCompanyTarget: number;
+  notes?: string | null;
+}
+
+function normalizeTargetMetric(m: any): SalesTargetMetric {
+  return {
+    target: Number(m?.target ?? 0),
+    actual: Number(m?.actual ?? 0),
+    percent: Number(m?.percent ?? 0),
+  };
+}
+
+function normalizeTabulationRow(r: any, idx: number): SalesTargetTabulationRow {
+  return {
+    no: Number(r?.no ?? idx + 1),
+    targetId: r?.targetId ? String(r.targetId) : null,
+    employeeId: String(r?.employeeId || ''),
+    employeeCode: r?.employeeCode || null,
+    salesPersonName: String(r?.salesPersonName || '-'),
+    department: r?.department || null,
+    sales: normalizeTargetMetric(r?.sales),
+    quotation: normalizeTargetMetric(r?.quotation),
+    visit: normalizeTargetMetric(r?.visit),
+    calling: normalizeTargetMetric(r?.calling),
+    newCompany: normalizeTargetMetric(r?.newCompany),
+  };
+}
+
+function normalizeTargetTotals(t: any): SalesTargetTotals {
+  return {
+    sales: normalizeTargetMetric(t?.sales),
+    quotation: normalizeTargetMetric(t?.quotation),
+    visit: normalizeTargetMetric(t?.visit),
+    calling: normalizeTargetMetric(t?.calling),
+    newCompany: normalizeTargetMetric(t?.newCompany),
+  };
+}
+
+export async function getSalesTargetTabulationApi(params: {
+  year?: number;
+  month?: number | null;
+  salesSource?: SalesTargetSource;
+  search?: string;
+}): Promise<SalesTargetTabulationOut> {
+  const query: Record<string, unknown> = {};
+  if (params.year) query.year = params.year;
+  if (params.month && params.month > 0) query.month = params.month;
+  if (params.salesSource) query.salesSource = params.salesSource;
+  if (params.search) query.search = params.search;
+  const res = await apiClient.get('/sales/targets/tabulation', { params: query });
+  const d = (res.data?.data || res.data || {}) as any;
+  return {
+    periodYear: Number(d.periodYear ?? params.year ?? new Date().getFullYear()),
+    periodMonth: d.periodMonth != null ? Number(d.periodMonth) : null,
+    salesSource: String(d.salesSource || params.salesSource || 'AUTO'),
+    rows: Array.isArray(d.rows) ? d.rows.map(normalizeTabulationRow) : [],
+    totals: normalizeTargetTotals(d.totals),
+  };
+}
+
+export async function getSalesTargetChartApi(params: {
+  year?: number;
+  month?: number | null;
+  salesSource?: SalesTargetSource;
+  employeeId?: string;
+}): Promise<SalesTargetChartOut> {
+  const query: Record<string, unknown> = {};
+  if (params.year) query.year = params.year;
+  if (params.month && params.month > 0) query.month = params.month;
+  if (params.salesSource) query.salesSource = params.salesSource;
+  if (params.employeeId && params.employeeId !== 'ALL') query.employeeId = params.employeeId;
+  const res = await apiClient.get('/sales/targets/chart', { params: query });
+  const d = (res.data?.data || res.data || {}) as any;
+  return {
+    periodYear: Number(d.periodYear ?? params.year ?? new Date().getFullYear()),
+    periodMonth: d.periodMonth != null ? Number(d.periodMonth) : null,
+    salesSource: String(d.salesSource || params.salesSource || 'AUTO'),
+    bySalesPerson: Array.isArray(d.bySalesPerson) ? d.bySalesPerson.map(normalizeTabulationRow) : [],
+    monthlyTrend: Array.isArray(d.monthlyTrend)
+      ? d.monthlyTrend.map((m: any) => ({
+          month: Number(m.month ?? 0),
+          period: String(m.period || ''),
+          monthLabel: String(m.monthLabel || ''),
+          sales: normalizeTargetMetric(m.sales),
+          quotation: normalizeTargetMetric(m.quotation),
+          visit: normalizeTargetMetric(m.visit),
+          calling: normalizeTargetMetric(m.calling),
+          newCompany: normalizeTargetMetric(m.newCompany),
+        }))
+      : [],
+    totals: normalizeTargetTotals(d.totals),
+  };
+}
+
+export async function exportSalesTargetTabulationApi(params: {
+  year?: number;
+  month?: number | null;
+  salesSource?: SalesTargetSource;
+  search?: string;
+  format: 'xlsx' | 'csv';
+}): Promise<void> {
+  const baseUrl = apiClient.defaults.baseURL || 'http://127.0.0.1:8000/api/v1';
+  const token = localStorage.getItem('samhance_access_token') || '';
+  const sp = new URLSearchParams();
+  if (params.year) sp.set('year', String(params.year));
+  if (params.month && params.month > 0) sp.set('month', String(params.month));
+  if (params.salesSource) sp.set('sales_source', params.salesSource);
+  if (params.search) sp.set('search', params.search);
+  sp.set('format', params.format);
+
+  const res = await fetch(`${baseUrl}/sales/targets/export?${sp.toString()}`, {
+    method: 'GET',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(errText || `Gagal mengunduh file ${params.format.toUpperCase()} (${res.status})`);
+  }
+  const blob = await res.blob();
+  const disp = res.headers.get('Content-Disposition') || '';
+  const match = disp.match(/filename="?([^"]+)"?/i);
+  const filename =
+    match?.[1] ||
+    `sales-target-${params.year || new Date().getFullYear()}.${params.format}`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function listSalesTargetsApi(params: {
+  periodYear?: number;
+  periodMonth?: number;
+  employeeId?: string;
+}): Promise<SalesTargetRecord[]> {
+  const query: Record<string, unknown> = {};
+  if (params.periodYear) query.periodYear = params.periodYear;
+  if (params.periodMonth !== undefined) query.periodMonth = params.periodMonth;
+  if (params.employeeId) query.employeeId = params.employeeId;
+  const res = await apiClient.get('/sales/targets', { params: query });
+  const raw = res.data?.data || (Array.isArray(res.data) ? res.data : []);
+  return Array.isArray(raw)
+    ? raw.map((t: any) => ({
+        id: String(t.id),
+        employeeId: String(t.employeeId),
+        employeeCode: t.employeeCode || null,
+        salesPersonName: t.salesPersonName || null,
+        department: t.department || null,
+        periodYear: Number(t.periodYear),
+        periodMonth: Number(t.periodMonth ?? 0),
+        salesTarget: Number(t.salesTarget ?? 0),
+        quotationTarget: Number(t.quotationTarget ?? 0),
+        visitTarget: Number(t.visitTarget ?? 0),
+        callingTarget: Number(t.callingTarget ?? 0),
+        newCompanyTarget: Number(t.newCompanyTarget ?? 0),
+        notes: t.notes || null,
+        createdBy: t.createdBy || null,
+        updatedBy: t.updatedBy || null,
+        createdAt: t.createdAt || null,
+        updatedAt: t.updatedAt || null,
+      }))
+    : [];
+}
+
+export async function upsertSalesTargetApi(payload: SalesTargetPayload): Promise<SalesTargetRecord> {
+  const res = await apiClient.post('/sales/targets', {
+    ...payload,
+    periodMonth: payload.periodMonth ?? 0,
+  });
+  return res.data?.data || res.data;
+}
+
+export async function bulkUpsertSalesTargetsApi(payload: {
+  periodYear: number;
+  periodMonth?: number;
+  items: SalesTargetBulkItemPayload[];
+}): Promise<SalesTargetRecord[]> {
+  const res = await apiClient.put('/sales/targets/bulk', {
+    periodYear: payload.periodYear,
+    periodMonth: payload.periodMonth ?? 0,
+    items: payload.items,
+  });
+  const raw = res.data?.data || res.data;
+  return Array.isArray(raw) ? raw : [];
+}
+
+export async function updateSalesTargetApi(
+  targetId: string,
+  payload: Partial<Omit<SalesTargetPayload, 'employeeId'>>
+): Promise<SalesTargetRecord> {
+  const res = await apiClient.put(`/sales/targets/${targetId}`, payload);
+  return res.data?.data || res.data;
+}
+
+export async function deleteSalesTargetApi(targetId: string): Promise<void> {
+  await apiClient.delete(`/sales/targets/${targetId}`);
 }
 
 // ===========================================================================
