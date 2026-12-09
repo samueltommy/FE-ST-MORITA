@@ -894,11 +894,49 @@ export async function getHrdLeaveRequestsApi(params?: {
 
   const res = await apiClient.get('/hrd/leave-requests', { params: query });
   const payload = res.data;
-  return Array.isArray(payload)
+  const list: any[] = Array.isArray(payload)
     ? payload
     : Array.isArray(payload?.data)
       ? payload.data
       : [];
+  return list.map((r: any) => {
+    const st = String(r?.status || '').toUpperCase();
+    const supBy = r?.supervisorByName ?? r?.supervisorApprovedBy ?? r?.supervisor_approved_by ?? r?.supervisor_by_name;
+    const supAt = r?.supervisorAt ?? r?.supervisorApprovedAt ?? r?.supervisor_approved_at ?? r?.supervisor_at;
+    const hrdBy = r?.hrdByName ?? r?.hrdApprovedBy ?? r?.hrd_approved_by ?? r?.hrd_by_name;
+    const hrdAt = r?.hrdAt ?? r?.hrdApprovedAt ?? r?.hrd_approved_at ?? r?.hrd_at;
+
+    const rawSupStatus = r?.supervisorStatus ?? r?.supervisor_status;
+    const rawHrdStatus = r?.hrdStatus ?? r?.hrd_status;
+
+    const supervisorStatus =
+      rawSupStatus && rawSupStatus !== 'PENDING'
+        ? rawSupStatus
+        : st === 'PENDING_HRD' || st === 'APPROVED' || st === 'RETURN_CONFIRMED' || Boolean(supBy)
+          ? 'APPROVED'
+          : st === 'REJECTED' && !hrdBy
+            ? 'REJECTED'
+            : rawSupStatus || 'PENDING';
+
+    const hrdStatus =
+      rawHrdStatus && rawHrdStatus !== 'PENDING'
+        ? rawHrdStatus
+        : st === 'APPROVED' || st === 'RETURN_CONFIRMED'
+          ? 'APPROVED'
+          : st === 'REJECTED' && (supervisorStatus === 'APPROVED' || Boolean(hrdBy))
+            ? 'REJECTED'
+            : rawHrdStatus || 'PENDING';
+
+    return {
+      ...r,
+      supervisorStatus,
+      supervisorByName: supBy || undefined,
+      supervisorAt: supAt || undefined,
+      hrdStatus,
+      hrdByName: hrdBy || undefined,
+      hrdAt: hrdAt || undefined,
+    };
+  });
 }
 
 export async function createHrdLeaveRequestApi(
@@ -1003,11 +1041,49 @@ export async function getExitPermitsApi(params?: {
 
   const res = await apiClient.get('/hrd/exit-permits', { params: query });
   const payload = res.data;
-  return Array.isArray(payload)
+  const list: any[] = Array.isArray(payload)
     ? payload
     : Array.isArray(payload?.data)
       ? payload.data
       : [];
+  return list.map((r: any) => {
+    const st = String(r?.status || '').toUpperCase();
+    const supBy = r?.supervisorByName ?? r?.supervisorApprovedBy ?? r?.supervisor_approved_by;
+    const supAt = r?.supervisorAt ?? r?.supervisorApprovedAt ?? r?.supervisor_approved_at;
+    const hrdBy = r?.hrdByName ?? r?.hrdApprovedBy ?? r?.hrd_approved_by;
+    const hrdAt = r?.hrdAt ?? r?.hrdApprovedAt ?? r?.hrd_approved_at;
+
+    const rawSupStatus = r?.supervisorStatus ?? r?.supervisor_status;
+    const rawHrdStatus = r?.hrdStatus ?? r?.hrd_status;
+
+    const supervisorStatus =
+      rawSupStatus && rawSupStatus !== 'PENDING'
+        ? rawSupStatus
+        : st === 'PENDING_HRD' || st === 'APPROVED' || st === 'RETURN_CONFIRMED' || st === 'COMPLETED' || Boolean(supBy)
+          ? 'APPROVED'
+          : st === 'REJECTED' && !hrdBy
+            ? 'REJECTED'
+            : rawSupStatus || 'PENDING';
+
+    const hrdStatus =
+      rawHrdStatus && rawHrdStatus !== 'PENDING'
+        ? rawHrdStatus
+        : st === 'APPROVED' || st === 'RETURN_CONFIRMED' || st === 'COMPLETED'
+          ? 'APPROVED'
+          : st === 'REJECTED' && (supervisorStatus === 'APPROVED' || Boolean(hrdBy))
+            ? 'REJECTED'
+            : rawHrdStatus || 'PENDING';
+
+    return {
+      ...r,
+      supervisorStatus,
+      supervisorByName: supBy || undefined,
+      supervisorAt: supAt || undefined,
+      hrdStatus,
+      hrdByName: hrdBy || undefined,
+      hrdAt: hrdAt || undefined,
+    };
+  });
 }
 
 export async function createExitPermitApi(
@@ -1182,11 +1258,32 @@ export async function getHrdVehicleBookingsApi(params?: {
 
   const res = await apiClient.get('/hrd/vehicle-bookings', { params: query });
   const payload = res.data;
-  return Array.isArray(payload)
+  const list: any[] = Array.isArray(payload)
     ? payload
     : Array.isArray(payload?.data)
       ? payload.data
       : [];
+  return list.map((r: any) => {
+    const st = String(r?.status || '').toUpperCase();
+    const hrdBy = r?.hrdByName ?? r?.hrdApprovedBy ?? r?.hrd_approved_by;
+    const hrdAt = r?.hrdAt ?? r?.hrdApprovedAt ?? r?.hrd_approved_at;
+    const rawHrdStatus = r?.hrdStatus ?? r?.hrd_status;
+    const hrdStatus =
+      rawHrdStatus && rawHrdStatus !== 'PENDING'
+        ? rawHrdStatus
+        : st === 'APPROVED' || st === 'COMPLETED' || st === 'RETURNED'
+          ? 'APPROVED'
+          : st === 'REJECTED'
+            ? 'REJECTED'
+            : rawHrdStatus || 'PENDING';
+
+    return {
+      ...r,
+      hrdStatus,
+      hrdByName: hrdBy || undefined,
+      hrdAt: hrdAt || undefined,
+    };
+  });
 }
 
 export async function createHrdVehicleBookingApi(payload: {
@@ -1291,11 +1388,49 @@ export async function getOutOfTownVisitsApi(params?: {
 
   const res = await apiClient.get('/hrd/out-of-town-visits', { params: query });
   const payload = res.data;
-  return Array.isArray(payload)
+  const list: any[] = Array.isArray(payload)
     ? payload
     : Array.isArray(payload?.data)
       ? payload.data
       : [];
+  return list.map((r: any) => {
+    const st = String(r?.status || '').toUpperCase();
+    const hrdBy = r?.hrdByName ?? r?.hrdApprovedBy ?? r?.hrd_approved_by;
+    const hrdAt = r?.hrdAt ?? r?.hrdApprovedAt ?? r?.hrd_approved_at;
+    const finBy = r?.financeByName ?? r?.financeApprovedBy ?? r?.finance_approved_by;
+    const finAt = r?.financeAt ?? r?.financeApprovedAt ?? r?.finance_approved_at;
+
+    const rawHrdStatus = r?.hrdStatus ?? r?.hrd_status;
+    const rawFinStatus = r?.financeStatus ?? r?.finance_status;
+
+    const hrdStatus =
+      rawHrdStatus && rawHrdStatus !== 'PENDING'
+        ? rawHrdStatus
+        : st === 'PENDING_FINANCE' || st === 'APPROVED' || Boolean(hrdBy)
+          ? 'APPROVED'
+          : st === 'REJECTED' && !finBy
+            ? 'REJECTED'
+            : rawHrdStatus || 'PENDING';
+
+    const financeStatus =
+      rawFinStatus && rawFinStatus !== 'PENDING'
+        ? rawFinStatus
+        : st === 'APPROVED'
+          ? 'APPROVED'
+          : st === 'REJECTED' && (hrdStatus === 'APPROVED' || Boolean(finBy))
+            ? 'REJECTED'
+            : rawFinStatus || 'PENDING';
+
+    return {
+      ...r,
+      hrdStatus,
+      hrdByName: hrdBy || undefined,
+      hrdAt: hrdAt || undefined,
+      financeStatus,
+      financeByName: finBy || undefined,
+      financeAt: finAt || undefined,
+    };
+  });
 }
 
 export interface CreateOutOfTownVisitPayload {
@@ -1442,10 +1577,60 @@ export async function getOvertimeRequestsApi(params?: {
     : Array.isArray(payload?.data)
       ? payload.data
       : [];
-  return list.map((r: any) => ({
-    ...r,
-    items: Array.isArray(r?.items) ? r.items : [],
-  }));
+  return list.map((r: any) => {
+    const st = String(r?.status || '').toUpperCase();
+    const supBy = r?.supervisorByName ?? r?.supervisorApprovedBy ?? r?.supervisor_approved_by;
+    const supAt = r?.supervisorAt ?? r?.supervisorApprovedAt ?? r?.supervisor_approved_at;
+    const mgrBy = r?.managerByName ?? r?.managerApprovedBy ?? r?.manager_approved_by;
+    const mgrAt = r?.managerAt ?? r?.managerApprovedAt ?? r?.manager_approved_at;
+    const hrdBy = r?.hrdByName ?? r?.hrdApprovedBy ?? r?.hrd_approved_by;
+    const hrdAt = r?.hrdAt ?? r?.hrdApprovedAt ?? r?.hrd_approved_at;
+
+    const rawSupStatus = r?.supervisorStatus ?? r?.supervisor_status;
+    const rawMgrStatus = r?.managerStatus ?? r?.manager_status;
+    const rawHrdStatus = r?.hrdStatus ?? r?.hrd_status;
+
+    const supervisorStatus =
+      rawSupStatus && rawSupStatus !== 'PENDING'
+        ? rawSupStatus
+        : st === 'PENDING_MANAGER' || st === 'PENDING_HRD' || st === 'APPROVED' || Boolean(supBy)
+          ? 'APPROVED'
+          : st === 'REJECTED' && !mgrBy && !hrdBy
+            ? 'REJECTED'
+            : rawSupStatus || 'PENDING';
+
+    const managerStatus =
+      rawMgrStatus && rawMgrStatus !== 'PENDING'
+        ? rawMgrStatus
+        : st === 'PENDING_HRD' || st === 'APPROVED' || Boolean(mgrBy)
+          ? 'APPROVED'
+          : st === 'REJECTED' && supervisorStatus === 'APPROVED' && !hrdBy
+            ? 'REJECTED'
+            : rawMgrStatus || 'PENDING';
+
+    const hrdStatus =
+      rawHrdStatus && rawHrdStatus !== 'PENDING'
+        ? rawHrdStatus
+        : st === 'APPROVED'
+          ? 'APPROVED'
+          : st === 'REJECTED' && managerStatus === 'APPROVED'
+            ? 'REJECTED'
+            : rawHrdStatus || 'PENDING';
+
+    return {
+      ...r,
+      items: Array.isArray(r?.items) ? r.items : [],
+      supervisorStatus,
+      supervisorByName: supBy || undefined,
+      supervisorAt: supAt || undefined,
+      managerStatus,
+      managerByName: mgrBy || undefined,
+      managerAt: mgrAt || undefined,
+      hrdStatus,
+      hrdByName: hrdBy || undefined,
+      hrdAt: hrdAt || undefined,
+    };
+  });
 }
 
 export async function createOvertimeRequestApi(
