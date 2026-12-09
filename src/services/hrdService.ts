@@ -1367,6 +1367,7 @@ export interface OvertimeItemRecord {
   endTime: string; // HH:MM
   durationHours?: number;
   isConfirmed?: boolean;
+  replacementDate?: string | null;
 }
 
 export interface OvertimeRequestRecord {
@@ -1379,6 +1380,7 @@ export interface OvertimeRequestRecord {
   supervisorName?: string;
   reason: string;
   compensationType: OvertimeCompensation | string;
+  replacementDate?: string | null;
   status: string;
   totalEmployees?: number;
   totalHours?: number;
@@ -1403,6 +1405,7 @@ export interface CreateOvertimeRequestPayload {
   supervisorName?: string;
   reason: string;
   compensationType: OvertimeCompensation;
+  replacementDate?: string | null;
   items: Array<{
     employeeId?: string | null;
     employeeName: string;
@@ -1410,6 +1413,7 @@ export interface CreateOvertimeRequestPayload {
     startTime: string;
     endTime: string;
     isConfirmed?: boolean;
+    replacementDate?: string | null;
   }>;
 }
 
@@ -1479,6 +1483,18 @@ export async function deleteOvertimeRequestApi(id: string): Promise<void> {
   await apiClient.delete(`/hrd/overtime-requests/${id}`);
 }
 
+export async function updateOvertimeItemReplacementDateApi(
+  requestId: string,
+  itemId: string,
+  payload: { replacementDate: string | null; notes?: string }
+): Promise<OvertimeItemRecord> {
+  const res = await apiClient.patch(
+    `/hrd/overtime-requests/${requestId}/items/${itemId}/replacement-date`,
+    payload
+  );
+  return res.data?.data || res.data;
+}
+
 // ===========================================================================
 // 6. REKAP ABSENSI BULANAN (UPLOAD EXCEL / TXT) (/hrd/attendance)
 // ===========================================================================
@@ -1494,6 +1510,8 @@ export interface AttendanceMonthlyRecapRow {
   department?: string | null;
   sourceLocation?: string | null;
   presentDays: number;
+  businessTripDays: number;
+  dayOffSwapDays: number;
   onTimeDays: number;
   lateDays: number;
   lateMinutesTotal: number;
@@ -1501,6 +1519,7 @@ export interface AttendanceMonthlyRecapRow {
   totalWorkHours: number;
   leaveDays: number;
   sickDays: number;
+  permitDays: number;
   overtimeHoursApproved: number;
   overtimeHoursPaid: number;
   overtimeHoursTimeOff: number;
@@ -1524,6 +1543,8 @@ export interface AttendanceDailyLogRecord {
   id: string;
   attendanceDate: string;
   sourceLocation?: string;
+  sourceType?: string | null;
+  sourceDocumentNumber?: string | null;
   employeeId?: string | null;
   rawName?: string;
   employeeName?: string;
@@ -1551,6 +1572,9 @@ export interface AttendanceBatchRecord {
 export interface AttendanceUploadResult {
   totalRawLogs: number;
   totalDailyRecords: number;
+  insertedCount?: number;
+  updatedCount?: number;
+  skippedDuplicatesCount?: number;
   periodsDetected: string[];
   unmatchedNames: string[];
   message?: string;
@@ -1581,6 +1605,18 @@ export async function uploadAttendanceFilesApi(
   return {
     totalRawLogs: Number(d.totalRawLogs ?? d.total_raw_logs ?? 0),
     totalDailyRecords: Number(d.totalDailyRecords ?? d.total_daily_records ?? 0),
+    insertedCount:
+      d.insertedCount !== undefined || d.inserted_count !== undefined
+        ? Number(d.insertedCount ?? d.inserted_count ?? 0)
+        : undefined,
+    updatedCount:
+      d.updatedCount !== undefined || d.updated_count !== undefined
+        ? Number(d.updatedCount ?? d.updated_count ?? 0)
+        : undefined,
+    skippedDuplicatesCount:
+      d.skippedDuplicatesCount !== undefined || d.skipped_duplicates_count !== undefined
+        ? Number(d.skippedDuplicatesCount ?? d.skipped_duplicates_count ?? 0)
+        : undefined,
     periodsDetected: Array.isArray(d.periodsDetected ?? d.periods_detected)
       ? (d.periodsDetected ?? d.periods_detected)
       : [],
@@ -1635,14 +1671,17 @@ export async function getAttendanceMonthlyRecapApi(params?: {
       isMatched: Boolean(r.isMatched ?? r.is_matched ?? Boolean(r.employeeId ?? r.employee_id)),
       department: r.department ?? null,
       sourceLocation: r.sourceLocation ?? r.source_location ?? null,
-      presentDays: Number(r.presentDays ?? r.present_days ?? 0),
+      presentDays: Number(r.totalPresentDays ?? r.total_present_days ?? r.presentDays ?? r.present_days ?? 0),
+      businessTripDays: Number(r.businessTripDays ?? r.business_trip_days ?? 0),
+      dayOffSwapDays: Number(r.dayOffSwapDays ?? r.day_off_swap_days ?? 0),
       onTimeDays: Number(r.onTimeDays ?? r.on_time_days ?? 0),
       lateDays: Number(r.lateDays ?? r.late_days ?? 0),
       lateMinutesTotal: Number(r.lateMinutesTotal ?? r.late_minutes_total ?? 0),
       singleTapDays: Number(r.singleTapDays ?? r.single_tap_days ?? 0),
       totalWorkHours: Number(r.totalWorkHours ?? r.total_work_hours ?? 0),
-      leaveDays: Number(r.leaveDays ?? r.leave_days ?? 0),
-      sickDays: Number(r.sickDays ?? r.sick_days ?? 0),
+      leaveDays: Number(r.approvedLeaveDays ?? r.approved_leave_days ?? r.leaveDays ?? r.leave_days ?? 0),
+      sickDays: Number(r.approvedSickDays ?? r.approved_sick_days ?? r.sickDays ?? r.sick_days ?? 0),
+      permitDays: Number(r.approvedPermitDays ?? r.approved_permit_days ?? r.permitDays ?? r.permit_days ?? 0),
       overtimeHoursApproved: Number(r.overtimeHoursApproved ?? r.overtime_hours_approved ?? 0),
       overtimeHoursPaid: Number(r.overtimeHoursPaid ?? r.overtime_hours_paid ?? 0),
       overtimeHoursTimeOff: Number(r.overtimeHoursTimeOff ?? r.overtime_hours_time_off ?? 0),
@@ -1677,6 +1716,8 @@ export async function getAttendanceDailyLogsApi(params?: {
     id: String(r.id ?? ''),
     attendanceDate: String(r.attendanceDate ?? r.attendance_date ?? ''),
     sourceLocation: r.sourceLocation ?? r.source_location ?? '-',
+    sourceType: r.sourceType ?? r.source_type ?? null,
+    sourceDocumentNumber: r.sourceDocumentNumber ?? r.source_document_number ?? null,
     employeeId: r.employeeId ?? r.employee_id ?? null,
     rawName: r.rawName ?? r.raw_name ?? '',
     employeeName: r.employeeName ?? r.employee_name ?? '',
@@ -1742,4 +1783,20 @@ export async function getAttendanceBatchesApi(): Promise<AttendanceBatchRecord[]
 
 export async function deleteAttendanceBatchApi(batchId: string): Promise<void> {
   await apiClient.delete(`/hrd/attendance/batches/${batchId}`);
+}
+
+export async function syncAttendanceFormsApi(params?: {
+  year?: number;
+  month?: number;
+}): Promise<{ message?: string; syncedCount?: number; data?: any }> {
+  const query: Record<string, any> = {};
+  if (params?.year) query.year = params.year;
+  if (params?.month) query.month = params.month;
+  const res = await apiClient.post('/hrd/attendance/sync-forms', null, { params: query });
+  const d = res.data?.data ?? res.data ?? {};
+  return {
+    message: res.data?.message || d?.message,
+    syncedCount: Number(d?.syncedCount ?? d?.synced_count ?? d?.totalSynced ?? d?.total_synced ?? 0),
+    data: d,
+  };
 }

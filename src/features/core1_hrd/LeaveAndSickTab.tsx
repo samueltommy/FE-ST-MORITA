@@ -78,6 +78,8 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['hrdLeaveRequests'] });
     queryClient.invalidateQueries({ queryKey: ['myEmployeeProfile'] });
+    queryClient.invalidateQueries({ queryKey: ['hrdAttendanceMonthlyRecap'] });
+    queryClient.invalidateQueries({ queryKey: ['hrdAttendanceDailyLogs'] });
   };
 
   const supMutation = useMutation({

@@ -8,6 +8,7 @@ export type CalendarEventTone =
   | 'blue'
   | 'indigo'
   | 'purple'
+  | 'teal'
   | 'slate';
 
 export interface CalendarEventItem {
@@ -63,6 +64,7 @@ const TONE_CHIP: Record<CalendarEventTone, string> = {
   blue: 'bg-blue-50 border-blue-200 text-blue-800 hover:bg-blue-100',
   indigo: 'bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100',
   purple: 'bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100',
+  teal: 'bg-teal-50 border-teal-200 text-teal-800 hover:bg-teal-100',
   slate: 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200',
 };
 
@@ -73,6 +75,7 @@ const TONE_DOT: Record<CalendarEventTone, string> = {
   blue: 'bg-blue-500',
   indigo: 'bg-indigo-500',
   purple: 'bg-purple-500',
+  teal: 'bg-teal-500',
   slate: 'bg-slate-500',
 };
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Plus, Trash2, XCircle } from 'lucide-react';
+import { Calendar as CalendarIcon, CheckCircle2, Plus, Trash2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   createOvertimeRequestApi,
@@ -9,8 +9,10 @@ import {
   OvertimeCompensation,
   OvertimeRequestRecord,
   printHrdReport,
+  updateOvertimeItemReplacementDateApi,
 } from '../../services/hrdService';
 import { useAuthStore } from '../../store/useAuthStore';
+import { useRBAC } from '../../hooks/useRBAC';
 import { OFFICIAL_DIVISIONS } from '../../types';
 import {
   PaperFormFooter,
@@ -19,12 +21,14 @@ import {
 } from './PaperFormSheet';
 
 interface DraftOvertimeItem {
+  id?: string;
   employeeId: string;
   employeeName: string;
   jobDescription: string;
   startTime: string;
   endTime: string;
   isConfirmed: boolean;
+  replacementDate: string;
 }
 
 function calcDurationHours(start: string, end: string): number {
@@ -51,6 +55,9 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
   onSuccess,
 }) => {
   const user = useAuthStore((s) => s.user);
+  const { isSuperAdmin, isExecutive, isAdminBidang, userDivision } = useRBAC();
+  const canEditReplacementDate =
+    isSuperAdmin || isExecutive || isAdminBidang || userDivision === 'HRD';
   const isReadOnly = !!record;
 
   const { data: myProfile } = useQuery({
@@ -76,6 +83,8 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
   const [supervisorName, setSupervisorName] = useState('');
   const [reason, setReason] = useState('');
   const [compensationType, setCompensationType] = useState<OvertimeCompensation>('DIUANGKAN');
+  const [defaultReplacementDate, setDefaultReplacementDate] = useState('');
+  const [savingItemId, setSavingItemId] = useState<string | null>(null);
   const [items, setItems] = useState<DraftOvertimeItem[]>([
     {
       employeeId: '',
@@ -84,6 +93,7 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
       startTime: '17:00',
       endTime: '20:00',
       isConfirmed: true,
+      replacementDate: '',
     },
   ]);
   const [submitting, setSubmitting] = useState(false);
@@ -99,14 +109,17 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
       setCompensationType(
         (record.compensationType as OvertimeCompensation) || 'DIUANGKAN'
       );
+      setDefaultReplacementDate(record.replacementDate?.slice(0, 10) || '');
       setItems(
         (record.items || []).map((it) => ({
+          id: it.id,
           employeeId: it.employeeId || '',
           employeeName: it.employeeName || '',
           jobDescription: it.jobDescription || '',
           startTime: it.startTime || '17:00',
           endTime: it.endTime || '20:00',
           isConfirmed: it.isConfirmed ?? true,
+          replacementDate: it.replacementDate?.slice(0, 10) || '',
         }))
       );
     } else {
@@ -117,6 +130,7 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
       setSupervisorName('');
       setReason('');
       setCompensationType('DIUANGKAN');
+      setDefaultReplacementDate('');
       setItems([
         {
           employeeId: '',
@@ -125,6 +139,7 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
           startTime: '17:00',
           endTime: '20:00',
           isConfirmed: true,
+          replacementDate: '',
         },
       ]);
     }
@@ -147,8 +162,29 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
         startTime: prev[prev.length - 1]?.startTime || '17:00',
         endTime: prev[prev.length - 1]?.endTime || '20:00',
         isConfirmed: true,
+        replacementDate: defaultReplacementDate || '',
       },
     ]);
+  };
+
+  const handleSaveItemReplacementDate = async (itemId: string, newDate: string) => {
+    if (!record) return;
+    setSavingItemId(itemId);
+    try {
+      await updateOvertimeItemReplacementDateApi(record.id, itemId, {
+        replacementDate: newDate || null,
+      });
+      toast.success(
+        newDate
+          ? `Tanggal tukar hari (${newDate}) disimpan & otomatis disinkronkan ke Rekap Absensi.`
+          : 'Tanggal tukar hari dikosongkan.'
+      );
+      onSuccess();
+    } catch {
+      // handled by apiClient
+    } finally {
+      setSavingItemId(null);
+    }
   };
 
   const removeRow = (idx: number) => {
@@ -180,6 +216,10 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
         supervisorName: supervisorName.trim() || undefined,
         reason: reason.trim(),
         compensationType,
+        replacementDate:
+          compensationType === 'GANTI_WAKTU_KERJA' && defaultReplacementDate
+            ? defaultReplacementDate
+            : undefined,
         items: validItems.map((it) => ({
           employeeId: it.employeeId || null,
           employeeName: it.employeeName.trim(),
@@ -187,13 +227,24 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
           startTime: it.startTime,
           endTime: it.endTime,
           isConfirmed: it.isConfirmed,
+          replacementDate:
+            compensationType === 'GANTI_WAKTU_KERJA'
+              ? it.replacementDate || defaultReplacementDate || undefined
+              : undefined,
         })),
       });
       toast.success('Pengajuan Kerja Lembur (RM-HRD-304) berhasil dikirim');
       onSuccess();
       onClose();
-    } catch {
-      // handled by apiClient
+    } catch (err: any) {
+      const status = err?.response?.status;
+      const code = err?.response?.data?.code || err?.response?.data?.detail?.code || '';
+      const msg = err?.response?.data?.detail?.message || err?.response?.data?.message || '';
+      if (status === 409 || String(code).includes('DUPLICATE_OVERTIME')) {
+        toast.warning(
+          msg || 'Karyawan tersebut sudah terdaftar lembur pada tanggal & jam yang bertumpuk.'
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -344,9 +395,34 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
                     onChange={() => setCompensationType('GANTI_WAKTU_KERJA')}
                     className="accent-black"
                   />
-                  <span className="font-semibold">Ganti Waktu Kerja</span>
+                  <span className="font-semibold">Ganti Waktu Kerja / Tukar Hari</span>
                 </label>
               </div>
+              {compensationType === 'GANTI_WAKTU_KERJA' && (
+                <div className="flex items-center gap-2 pt-1">
+                  <span className="w-28 shrink-0 font-bold text-teal-800">Tgl Tukar Hari :</span>
+                  {isReadOnly ? (
+                    <span className="font-semibold text-teal-800">
+                      {defaultReplacementDate || 'Diatur per karyawan'}
+                    </span>
+                  ) : (
+                    <input
+                      type="date"
+                      value={defaultReplacementDate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDefaultReplacementDate(val);
+                        setItems((prev) =>
+                          prev.map((row) =>
+                            row.replacementDate ? row : { ...row, replacementDate: val }
+                          )
+                        );
+                      }}
+                      className="flex-1 border-b border-teal-600 bg-teal-50/40 py-0.5 text-xs focus:outline-none"
+                    />
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -394,6 +470,11 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
                     <th className="py-1.5 px-2 border-r border-black w-24 text-center">Mulai</th>
                     <th className="py-1.5 px-2 border-r border-black w-24 text-center">Selesai</th>
                     <th className="py-1.5 px-2 border-r border-black w-16 text-center">Jam</th>
+                    {compensationType === 'GANTI_WAKTU_KERJA' && (
+                      <th className="py-1.5 px-2 border-r border-black min-w-[155px] text-center bg-teal-50 text-teal-900">
+                        Tgl Tukar Hari
+                      </th>
+                    )}
                     <th className="py-1.5 px-2 border-r border-black w-14 text-center">Paraf</th>
                     {!isReadOnly && <th className="py-1.5 px-1 w-8 text-center"></th>}
                   </tr>
@@ -489,6 +570,49 @@ export const OvertimeRequestFormModal: React.FC<Props> = ({
                         <td className="py-1.5 px-2 border-r border-black text-center font-bold">
                           {hrs}
                         </td>
+                        {compensationType === 'GANTI_WAKTU_KERJA' && (
+                          <td className="py-1.5 px-1.5 border-r border-black">
+                            {isReadOnly ? (
+                              canEditReplacementDate && row.id ? (
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="date"
+                                    value={row.replacementDate}
+                                    onChange={(e) =>
+                                      updateRow(idx, { replacementDate: e.target.value })
+                                    }
+                                    className="w-full border border-teal-300 rounded px-1 py-0.5 text-[11px] bg-white"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={savingItemId === row.id}
+                                    onClick={() =>
+                                      handleSaveItemReplacementDate(row.id!, row.replacementDate)
+                                    }
+                                    className="px-2 py-0.5 rounded bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                                    title="Simpan & sinkronkan tanggal tukar hari ke absensi"
+                                  >
+                                    {savingItemId === row.id ? '...' : 'Simpan'}
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-teal-800">
+                                  <CalendarIcon className="w-3 h-3" />
+                                  {row.replacementDate || 'Belum diatur'}
+                                </span>
+                              )
+                            ) : (
+                              <input
+                                type="date"
+                                value={row.replacementDate}
+                                onChange={(e) =>
+                                  updateRow(idx, { replacementDate: e.target.value })
+                                }
+                                className="w-full border border-teal-300 rounded px-1 py-0.5 text-[11px] bg-white"
+                              />
+                            )}
+                          </td>
+                        )}
                         <td className="py-1.5 px-2 border-r border-black text-center">
                           <input
                             type="checkbox"

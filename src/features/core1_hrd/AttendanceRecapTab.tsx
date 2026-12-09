@@ -11,6 +11,7 @@ import {
   Loader2,
   Pencil,
   Printer,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -31,6 +32,7 @@ import {
   getHrdTeamMembersApi,
   linkAttendanceEmployeeApi,
   printHrdReport,
+  syncAttendanceFormsApi,
   updateAttendanceDailyLogApi,
   uploadAttendanceFilesApi,
 } from '../../services/hrdService';
@@ -55,21 +57,33 @@ const DAILY_STATUS_META: Record<string, { label: string; cls: string }> = {
     label: 'Hadir',
     cls: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
   },
+  BUSINESS_TRIP: {
+    label: 'Hadir (Visit Luar Kota)',
+    cls: 'bg-blue-100 text-blue-800 border border-blue-200',
+  },
+  DAY_OFF_SWAP: {
+    label: 'Tukar Hari Lembur',
+    cls: 'bg-teal-100 text-teal-800 border border-teal-200',
+  },
   LATE: {
     label: 'Terlambat',
     cls: 'bg-amber-100 text-amber-800 border border-amber-200',
   },
   SINGLE_TAP: {
     label: '1x Tap',
-    cls: 'bg-rose-100 text-rose-800 border border-rose-200',
+    cls: 'bg-orange-100 text-orange-800 border border-orange-200',
   },
   LEAVE: {
     label: 'Cuti',
-    cls: 'bg-blue-100 text-blue-800 border border-blue-200',
+    cls: 'bg-purple-100 text-purple-800 border border-purple-200',
   },
   SICK: {
     label: 'Sakit',
-    cls: 'bg-purple-100 text-purple-800 border border-purple-200',
+    cls: 'bg-rose-100 text-rose-800 border border-rose-200',
+  },
+  PERMIT: {
+    label: 'Izin',
+    cls: 'bg-slate-200 text-slate-700 border border-slate-300',
   },
   ABSENT: {
     label: 'Alpa',
@@ -266,6 +280,21 @@ export const AttendanceRecapTab: React.FC = () => {
     },
   });
 
+  const syncFormsMutation = useMutation({
+    mutationFn: () =>
+      syncAttendanceFormsApi({
+        year: periodYear,
+        month: periodMonth,
+      }),
+    onSuccess: (res) => {
+      toast.success(
+        res.message ||
+          `Sinkronisasi Cuti, Sakit/Izin & Visit Luar Kota periode ${selectedPeriod} berhasil.`
+      );
+      refreshAll();
+    },
+  });
+
   const handleFilesSelected = (incoming: FileList | File[]) => {
     const arr = Array.from(incoming);
     if (arr.length === 0) return;
@@ -333,6 +362,16 @@ export const AttendanceRecapTab: React.FC = () => {
       align: 'right',
       mono: true,
       getValue: (r) => r.presentDays,
+      render: (r) => (
+        <div className="text-right">
+          <div className="font-bold text-slate-900">{r.presentDays}</div>
+          {r.businessTripDays > 0 && (
+            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold">
+              termasuk {r.businessTripDays} Visit
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       key: 'onTimeDays',
@@ -371,10 +410,25 @@ export const AttendanceRecapTab: React.FC = () => {
     },
     {
       key: 'leaveDays',
-      header: 'Cuti / Sakit',
+      header: 'Cuti / Sakit / Izin',
       align: 'center',
       mono: true,
-      getValue: (r) => `${r.leaveDays} / ${r.sickDays}`,
+      getValue: (r) => `${r.leaveDays} / ${r.sickDays} / ${r.permitDays}`,
+    },
+    {
+      key: 'dayOffSwapDays',
+      header: 'Tukar Hari',
+      align: 'right',
+      mono: true,
+      getValue: (r) => r.dayOffSwapDays,
+      render: (r) =>
+        r.dayOffSwapDays > 0 ? (
+          <span className="inline-block px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
+            {r.dayOffSwapDays} hr
+          </span>
+        ) : (
+          <span className="text-slate-400">0</span>
+        ),
     },
     {
       key: 'overtimeHoursApproved',
@@ -472,18 +526,38 @@ export const AttendanceRecapTab: React.FC = () => {
         </div>
 
         {subTab === 'recap' && (
-          <button
-            type="button"
-            onClick={() =>
-              printHrdReport(
-                `/hrd/attendance/monthly-recap/print?year=${periodYear}&month=${periodMonth}`
-              ).catch((e) => toast.error(e.message))
-            }
-            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-sm font-bold flex items-center gap-2 cursor-pointer"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Cetak Rekap Bulanan</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canManageAttendance && (
+              <button
+                type="button"
+                disabled={syncFormsMutation.isPending}
+                onClick={() => syncFormsMutation.mutate()}
+                className="px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                title="Sinkronkan ulang seluruh pengajuan Cuti, Sakit/Izin, dan Visit Luar Kota yang sudah disetujui ke rekap absensi periode ini"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${syncFormsMutation.isPending ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {syncFormsMutation.isPending
+                    ? 'Menyinkronkan...'
+                    : 'Sinkronkan Cuti, Visit & Tukar Hari'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                printHrdReport(
+                  `/hrd/attendance/monthly-recap/print?year=${periodYear}&month=${periodMonth}`
+                ).catch((e) => toast.error(e.message))
+              }
+              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-sm font-bold flex items-center gap-2 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Cetak Rekap Bulanan</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -667,6 +741,21 @@ export const AttendanceRecapTab: React.FC = () => {
               {lastUploadResult.periodsDetected.length > 0 && (
                 <div className="text-emerald-800">
                   Periode terdeteksi: <b>{lastUploadResult.periodsDetected.join(', ')}</b>
+                </div>
+              )}
+              {(lastUploadResult.insertedCount !== undefined ||
+                lastUploadResult.updatedCount !== undefined ||
+                lastUploadResult.skippedDuplicatesCount !== undefined) && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                    Baru: {lastUploadResult.insertedCount ?? 0}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800">
+                    Diperbarui: {lastUploadResult.updatedCount ?? 0}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                    Duplikat Dilewati: {lastUploadResult.skippedDuplicatesCount ?? 0}
+                  </span>
                 </div>
               )}
               {lastUploadResult.unmatchedNames.length > 0 && (
@@ -871,6 +960,11 @@ export const AttendanceRecapTab: React.FC = () => {
                         <td className="py-3.5 px-4 text-center border-r border-slate-200 text-xs">
                           <div className="font-black text-slate-900">{r.presentDays} hari</div>
                           <div className="text-emerald-700">Tepat: {r.onTimeDays} hr</div>
+                          {r.businessTripDays > 0 && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold">
+                              termasuk {r.businessTripDays} Visit
+                            </span>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 text-center border-r border-slate-200 text-xs">
                           <div
@@ -890,7 +984,13 @@ export const AttendanceRecapTab: React.FC = () => {
                           <div className="font-bold text-slate-800">{r.totalWorkHours} jam</div>
                           <div className="text-slate-500">
                             Cuti: {r.leaveDays} • Sakit: {r.sickDays}
+                            {r.permitDays > 0 ? ` • Izin: ${r.permitDays}` : ''}
                           </div>
+                          {r.dayOffSwapDays > 0 && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-bold">
+                              Tukar Hari: {r.dayOffSwapDays} hr
+                            </span>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 text-center border-r border-slate-200 text-xs">
                           <div className="font-bold text-indigo-700">
@@ -1075,25 +1175,39 @@ export const AttendanceRecapTab: React.FC = () => {
                   const tone =
                     log.attendanceStatus === 'PRESENT'
                       ? 'emerald'
-                      : log.attendanceStatus === 'LATE'
-                        ? 'amber'
-                        : log.attendanceStatus === 'SINGLE_TAP'
-                          ? 'rose'
-                          : log.attendanceStatus === 'LEAVE'
-                            ? 'blue'
-                            : log.attendanceStatus === 'SICK'
-                              ? 'purple'
-                              : 'slate';
+                      : log.attendanceStatus === 'BUSINESS_TRIP'
+                        ? 'blue'
+                        : log.attendanceStatus === 'DAY_OFF_SWAP'
+                          ? 'teal'
+                          : log.attendanceStatus === 'LATE'
+                            ? 'amber'
+                            : log.attendanceStatus === 'SINGLE_TAP'
+                              ? 'rose'
+                              : log.attendanceStatus === 'LEAVE'
+                                ? 'purple'
+                                : log.attendanceStatus === 'SICK'
+                                  ? 'rose'
+                                  : 'slate';
                   const timeStr =
-                    log.checkIn || log.checkOut
-                      ? `${log.checkIn || '--:--'} - ${log.checkOut || '--:--'}`
-                      : stMeta.label;
+                    log.attendanceStatus === 'BUSINESS_TRIP'
+                      ? 'Visit Luar Kota'
+                      : log.attendanceStatus === 'DAY_OFF_SWAP'
+                        ? 'Tukar Hari Lembur'
+                        : log.checkIn || log.checkOut
+                          ? `${log.checkIn || '--:--'} - ${log.checkOut || '--:--'}`
+                          : stMeta.label;
                   const subStr =
-                    log.lateMinutes && log.lateMinutes > 0
-                      ? `${stMeta.label} (${log.lateMinutes} mnt)`
-                      : log.workHours !== null && log.workHours !== undefined
-                        ? `${stMeta.label} • ${log.workHours} jam`
-                        : stMeta.label;
+                    log.attendanceStatus === 'BUSINESS_TRIP' ||
+                    log.attendanceStatus === 'DAY_OFF_SWAP' ||
+                    log.attendanceStatus === 'LEAVE' ||
+                    log.attendanceStatus === 'SICK' ||
+                    log.attendanceStatus === 'PERMIT'
+                      ? [log.sourceDocumentNumber, log.notes].filter(Boolean).join(' • ') || stMeta.label
+                      : log.lateMinutes && log.lateMinutes > 0
+                        ? `${stMeta.label} (${log.lateMinutes} mnt)`
+                        : log.workHours !== null && log.workHours !== undefined
+                          ? `${stMeta.label} • ${log.workHours} jam`
+                          : stMeta.label;
 
                   return {
                     id: log.id,
@@ -1117,11 +1231,12 @@ export const AttendanceRecapTab: React.FC = () => {
                 })}
                 legend={[
                   { label: 'Hadir', tone: 'emerald' },
+                  { label: 'Visit Luar Kota (Hadir)', tone: 'blue' },
+                  { label: 'Tukar Hari Lembur', tone: 'teal' },
                   { label: 'Terlambat', tone: 'amber' },
-                  { label: '1x Tap', tone: 'rose' },
-                  { label: 'Cuti', tone: 'blue' },
-                  { label: 'Sakit', tone: 'purple' },
-                  { label: 'Alpa', tone: 'slate' },
+                  { label: '1x Tap / Sakit', tone: 'rose' },
+                  { label: 'Cuti', tone: 'purple' },
+                  { label: 'Izin / Alpa', tone: 'slate' },
                 ]}
                 emptyText="Tidak ada log kehadiran pada bulan ini."
               />
@@ -1139,6 +1254,7 @@ export const AttendanceRecapTab: React.FC = () => {
                 <th className="py-2.5 px-3 text-right">Durasi</th>
                 <th className="py-2.5 px-3 text-right">Telat</th>
                 <th className="py-2.5 px-3 text-center">Status</th>
+                <th className="py-2.5 px-3">Keterangan / Dokumen</th>
                 {canManageAttendance && <th className="py-2.5 px-3 text-right">Aksi</th>}
               </tr>
             </thead>
@@ -1191,6 +1307,16 @@ export const AttendanceRecapTab: React.FC = () => {
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${stMeta.cls}`}>
                           {stMeta.label}
                         </span>
+                      </td>
+                      <td className="py-2.5 px-3 max-w-[220px]">
+                        {log.sourceDocumentNumber && (
+                          <div className="font-mono text-[10px] font-bold text-blue-700">
+                            {log.sourceDocumentNumber}
+                          </div>
+                        )}
+                        <div className="text-[11px] text-slate-600 line-clamp-2">
+                          {log.notes || '-'}
+                        </div>
                       </td>
                       {canManageAttendance && (
                         <td className="py-2.5 px-3 text-right">
@@ -1292,10 +1418,13 @@ export const AttendanceRecapTab: React.FC = () => {
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
               >
                 <option value="PRESENT">PRESENT (Hadir)</option>
+                <option value="BUSINESS_TRIP">BUSINESS_TRIP (Hadir - Visit Luar Kota)</option>
+                <option value="DAY_OFF_SWAP">DAY_OFF_SWAP (Tukar Hari Lembur)</option>
                 <option value="LATE">LATE (Terlambat)</option>
                 <option value="SINGLE_TAP">SINGLE_TAP (1x Tap)</option>
                 <option value="LEAVE">LEAVE (Cuti)</option>
                 <option value="SICK">SICK (Sakit)</option>
+                <option value="PERMIT">PERMIT (Izin)</option>
                 <option value="ABSENT">ABSENT (Alpa)</option>
               </select>
             </div>
