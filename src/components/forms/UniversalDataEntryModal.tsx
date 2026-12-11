@@ -69,19 +69,17 @@ export const UniversalDataEntryModal: React.FC<Props> = ({ isOpen, onClose }) =>
     },
     {
       moduleId: 'delivery',
-      title: 'Delivery & RM Stock',
+      title: 'Delivery / Logistik',
       desc: isEn
-        ? 'Delivery Plan, Request DO (RDO), Surat Jalan DO, E-Tracking, & RM Stock Transfer'
-        : 'Delivery Plan, Request DO (RDO), Surat Jalan DO, E-Tracking, & Mutasi RM Stock',
+        ? 'Delivery Plan & Delivery Order / Surat Jalan (DO)'
+        : 'Delivery Plan & Penerbitan Delivery Order / Surat Jalan (DO)',
       icon: Truck,
       color: 'bg-cyan-50 text-cyan-700 border-cyan-200',
       badge: 'DELIVERY',
       items: [
         { label: 'Delivery Plan', subFeatureId: 'delivery_plans' },
-        { label: 'Request DO (RDO)', subFeatureId: 'delivery_requests' },
         { label: 'Delivery Order / Surat Jalan', subFeatureId: 'delivery_orders' },
-        { label: 'E-Tracking Terpadu', subFeatureId: 'e_tracking' },
-        { label: 'RM Stock & Transfer', subFeatureId: 'rm_stocks' },
+        { label: 'Monitoring Pengiriman IO', subFeatureId: 'delivery_monitoring' },
       ],
     },
     {

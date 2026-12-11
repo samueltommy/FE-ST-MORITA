@@ -3,24 +3,15 @@ import type {
   LogisticsDashboardSummary,
   DeliveryPlan,
   DeliveryPlanItem,
-  DeliveryRequest,
-  DeliveryRequestItem,
   DeliveryOrderRecord,
   DeliveryOrderItem,
-  TrackingEvent,
-  RMStockItemSummary,
-  StockMovement,
-  StockMovementType,
+  DeliveryMonitoringResponse,
+  DeliveryMonitoringRow,
+  DeliveryTimeliness,
   ShippingMethod,
 } from '../types/logisticsRmStock';
 
-export type LogisticsDocType =
-  | 'pod_photo'
-  | 'delivery_note'
-  | 'bc_document'
-  | 'stock_opname_sheet'
-  | 'transfer_slip'
-  | 'tracking_photo';
+export type LogisticsDocType = 'pod_photo' | 'delivery_note' | 'bc_document';
 
 // ─── Shared Helpers ───────────────────────────────────────────
 
@@ -89,7 +80,7 @@ export async function printLogisticsHtmlReport(path: string): Promise<void> {
     throw new Error(errText || `Gagal memuat dokumen cetak (${res.status})`);
   }
   const html = await res.text();
-  const win = window.open('', '_blank', 'width=960,height=740');
+  const win = window.open('', '_blank', 'width=1024,height=760');
   if (!win) {
     throw new Error('Popup browser diblokir, mohon izinkan pop-up untuk mencetak.');
   }
@@ -106,49 +97,47 @@ export async function printLogisticsHtmlReport(path: string): Promise<void> {
   }, 350);
 }
 
-// ─── Dashboard Summary ───────────────────────────────────────
+// ─── Dashboard Summary (5 KPI) ───────────────────────────────
 
 export async function getLogisticsDashboardSummaryApi(): Promise<LogisticsDashboardSummary> {
   try {
     const res = await apiClient.get('/logistics/dashboard-summary');
     const d = (res.data?.data || res.data || {}) as any;
     return {
-      deliveryPlansTotal: Number(d.deliveryPlansTotal ?? 0),
-      deliveryPlansActive: Number(d.deliveryPlansActive ?? 0),
-      rdoPendingCount: Number(d.rdoPendingCount ?? 0),
-      doTotal: Number(d.doTotal ?? 0),
-      doPreparing: Number(d.doPreparing ?? 0),
-      doOnTheWay: Number(d.doOnTheWay ?? 0),
-      doDelivered: Number(d.doDelivered ?? 0),
-      trackingEventsTotal: Number(d.trackingEventsTotal ?? 0),
-      rmItemsTotal: Number(d.rmItemsTotal ?? 0),
-      rmLowStockCount: Number(d.rmLowStockCount ?? 0),
-      rmOutOfStockCount: Number(d.rmOutOfStockCount ?? 0),
-      stockAdjustmentsCount: Number(d.stockAdjustmentsCount ?? 0),
-      rmTransfersCount: Number(d.rmTransfersCount ?? 0),
+      deliveryPlansTotal: Number(d.deliveryPlansTotal ?? d.delivery_plans_total ?? 0),
+      deliveryPlansActive: Number(d.deliveryPlansActive ?? d.delivery_plans_active ?? 0),
+      totalPlannedBox: Number(d.totalPlannedBox ?? d.total_planned_box ?? 0),
+      totalPlannedJumbo: Number(d.totalPlannedJumbo ?? d.total_planned_jumbo ?? 0),
+      doTotal: Number(d.doTotal ?? d.do_total ?? 0),
+      doPreparing: Number(d.doPreparing ?? d.do_preparing ?? 0),
+      doOnTheWay: Number(d.doOnTheWay ?? d.do_on_the_way ?? 0),
+      doDelivered: Number(d.doDelivered ?? d.do_delivered ?? 0),
+      doOntimeCount: Number(d.doOntimeCount ?? d.do_ontime_count ?? 0),
+      doOverdueCount: Number(d.doOverdueCount ?? d.do_overdue_count ?? 0),
+      ontimeRatePct: Number(d.ontimeRatePct ?? d.ontime_rate_pct ?? 0),
     };
   } catch {
     return {
       deliveryPlansTotal: 0,
       deliveryPlansActive: 0,
-      rdoPendingCount: 0,
+      totalPlannedBox: 0,
+      totalPlannedJumbo: 0,
       doTotal: 0,
       doPreparing: 0,
       doOnTheWay: 0,
       doDelivered: 0,
-      trackingEventsTotal: 0,
-      rmItemsTotal: 0,
-      rmLowStockCount: 0,
-      rmOutOfStockCount: 0,
-      stockAdjustmentsCount: 0,
-      rmTransfersCount: 0,
+      doOntimeCount: 0,
+      doOverdueCount: 0,
+      ontimeRatePct: 0,
     };
   }
 }
 
 // ─── Incoming Order Dropdown (limit <= 100) ──────────────────
 
-export async function listIncomingOrdersDropdownApi(): Promise<{ id: string; ioNumber: string; customerId?: string; customerName?: string }[]> {
+export async function listIncomingOrdersDropdownApi(): Promise<
+  { id: string; ioNumber: string; customerId?: string; customerName?: string }[]
+> {
   try {
     const res = await apiClient.get('/sales/incoming-orders', { params: { page: 1, limit: 100 } });
     const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
@@ -179,43 +168,55 @@ export async function listIncomingOrdersDropdownApi(): Promise<{ id: string; ioN
   }
 }
 
-// ─── Tab 1: 5.3.1 Delivery Plans ─────────────────────────────
+// ─── Tab 1: Delivery Plans (Format Excel 11 Kolom) ───────────
 
 function normalizePlan(p: any): DeliveryPlan {
   const items: DeliveryPlanItem[] = Array.isArray(p.items)
     ? p.items.map((it: any) => ({
         id: it.id ? String(it.id) : undefined,
-        itemId: String(it.itemId || ''),
-        itemCode: it.itemCode || null,
-        itemName: it.itemName || '-',
+        itemId: String(it.itemId ?? it.item_id ?? ''),
+        itemCode: it.itemCode ?? it.item_code ?? null,
+        itemName: it.itemName ?? it.item_name ?? '-',
         unit: it.unit || 'PCS',
-        plannedQty: Number(it.plannedQty ?? 0),
-        lotNumber: it.lotNumber || null,
+        plannedQty: Number(it.plannedQty ?? it.planned_qty ?? 0),
+        productionStatus: it.productionStatus ?? it.production_status ?? p.productionStatus ?? p.production_status ?? 'proses',
+        boxQty: Number(it.boxQty ?? it.box_qty ?? 0),
+        jumboQty: Number(it.jumboQty ?? it.jumbo_qty ?? 0),
+        lotNumber: it.lotNumber ?? it.lot_number ?? null,
         notes: it.notes || null,
       }))
     : [];
+
+  const sumQty = items.reduce((acc, it) => acc + (Number(it.plannedQty) || 0), 0);
+  const sumBox = items.reduce((acc, it) => acc + (Number(it.boxQty) || 0), 0);
+  const sumJumbo = items.reduce((acc, it) => acc + (Number(it.jumboQty) || 0), 0);
+
   return {
     id: String(p.id),
-    planNumber: String(p.planNumber || '-'),
-    planDate: String(p.planDate || '').split('T')[0],
-    customerId: p.customerId ? String(p.customerId) : null,
-    customerName: p.customerName || '-',
-    incomingOrderId: p.incomingOrderId ? String(p.incomingOrderId) : null,
-    ioNumber: p.ioNumber || null,
-    deliveryRequestId: p.deliveryRequestId ? String(p.deliveryRequestId) : null,
-    requestNumber: p.requestNumber || null,
-    vehicleNumber: p.vehicleNumber || null,
-    driverName: p.driverName || null,
-    shippingMethod: p.shippingMethod || 'OWN_VEHICLE',
-    destinationAddress: p.destinationAddress || null,
-    zoning: p.zoning || null,
-    estimatedDepartureTime: p.estimatedDepartureTime || null,
+    planNumber: String(p.planNumber ?? p.plan_number ?? '-'),
+    planDate: String(p.planDate ?? p.plan_date ?? '').split('T')[0],
+    customerId: p.customerId ?? p.customer_id ? String(p.customerId ?? p.customer_id) : null,
+    customerName: p.customerName ?? p.customer_name ?? '-',
+    incomingOrderId: p.incomingOrderId ?? p.incoming_order_id ? String(p.incomingOrderId ?? p.incoming_order_id) : null,
+    ioNumber: p.ioNumber ?? p.io_number ?? null,
+    vehicleNumber: p.vehicleNumber ?? p.vehicle_number ?? null,
+    driverName: p.driverName ?? p.driver_name ?? null,
+    shippingMethod: p.shippingMethod ?? p.shipping_method ?? 'OWN_VEHICLE',
+    destinationAddress: p.destinationAddress ?? p.destination_address ?? null,
+    area: p.area ?? p.zoning ?? null,
+    zoning: p.zoning ?? p.area ?? null,
+    branch: p.branch ?? null,
+    productionStatus: p.productionStatus ?? p.production_status ?? 'proses',
+    estimatedDepartureTime: p.estimatedDepartureTime ?? p.estimated_departure_time ?? null,
     priority: String(p.priority || 'NORMAL').toUpperCase(),
     status: String(p.status || 'PLANNED').toUpperCase(),
-    plannedBy: p.plannedBy || null,
+    plannedBy: p.plannedBy ?? p.planned_by ?? null,
     notes: p.notes || null,
+    totalQty: Number(p.totalQty ?? p.total_qty ?? sumQty),
+    totalBox: Number(p.totalBox ?? p.total_box ?? sumBox),
+    totalJumbo: Number(p.totalJumbo ?? p.total_jumbo ?? sumJumbo),
     items,
-    createdAt: p.createdAt ? String(p.createdAt).split('T')[0] : null,
+    createdAt: p.createdAt ?? p.created_at ? String(p.createdAt ?? p.created_at).split('T')[0] : null,
   };
 }
 
@@ -223,22 +224,42 @@ export interface DeliveryPlanPayload {
   planDate: string;
   customerId?: string | null;
   incomingOrderId?: string | null;
-  deliveryRequestId?: string | null;
   vehicleNumber?: string | null;
   driverName?: string | null;
   shippingMethod: ShippingMethod;
   destinationAddress?: string | null;
+  area?: string | null;
   zoning?: string | null;
+  branch?: string | null;
+  productionStatus?: string;
   estimatedDepartureTime?: string | null;
   priority: 'NORMAL' | 'URGENT';
   notes?: string | null;
   items: DeliveryPlanItem[];
 }
 
-export async function listDeliveryPlansApi(params: { page?: number; limit?: number; search?: string; status?: string }) {
-  const query: Record<string, unknown> = { page: params.page || 1, limit: Math.min(100, params.limit || 20) };
+export async function listDeliveryPlansApi(params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: string;
+  planDate?: string;
+  area?: string;
+  branch?: string;
+  productionStatus?: string;
+}) {
+  const query: Record<string, unknown> = {
+    page: params.page || 1,
+    limit: Math.min(100, params.limit || 20),
+  };
   if (params.search) query.search = params.search;
   if (params.status && params.status !== 'ALL') query.status = params.status;
+  if (params.planDate) query.plan_date = params.planDate;
+  if (params.area && params.area !== 'ALL') query.area = params.area;
+  if (params.branch && params.branch !== 'ALL') query.branch = params.branch;
+  if (params.productionStatus && params.productionStatus !== 'ALL') {
+    query.production_status = params.productionStatus;
+  }
   const res = await apiClient.get('/logistics/delivery-plans', { params: query });
   const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
   const meta = res.data?.meta || { totalPages: 1, page: 1 };
@@ -250,7 +271,10 @@ export async function createDeliveryPlanApi(payload: DeliveryPlanPayload): Promi
   return normalizePlan(res.data?.data || res.data);
 }
 
-export async function updateDeliveryPlanApi(id: string, payload: Partial<DeliveryPlanPayload>): Promise<DeliveryPlan> {
+export async function updateDeliveryPlanApi(
+  id: string,
+  payload: Partial<DeliveryPlanPayload>
+): Promise<DeliveryPlan> {
   const res = await apiClient.put(`/logistics/delivery-plans/${id}`, payload);
   return normalizePlan(res.data?.data || res.data);
 }
@@ -259,136 +283,79 @@ export async function deleteDeliveryPlanApi(id: string): Promise<void> {
   await apiClient.delete(`/logistics/delivery-plans/${id}`);
 }
 
-// ─── Tab 2: 5.3.2 Request Delivery Orders (RDO) ──────────────
-
-function normalizeRdo(r: any): DeliveryRequest {
-  const items: DeliveryRequestItem[] = Array.isArray(r.items)
-    ? r.items.map((it: any) => ({
-        id: it.id ? String(it.id) : undefined,
-        itemId: String(it.itemId || ''),
-        itemCode: it.itemCode || null,
-        itemName: it.itemName || '-',
-        unit: it.unit || 'PCS',
-        qtyToShip: Number(it.qtyToShip ?? 0),
-      }))
-    : [];
-  return {
-    id: String(r.id),
-    requestNumber: String(r.requestNumber || '-'),
-    incomingOrderId: r.incomingOrderId ? String(r.incomingOrderId) : null,
-    ioNumber: r.ioNumber || null,
-    customerPoId: r.customerPoId ? String(r.customerPoId) : null,
-    poNumber: r.poNumber || null,
-    customerId: r.customerId ? String(r.customerId) : null,
-    customerName: r.customerName || '-',
-    requestDate: String(r.requestDate || '').split('T')[0],
-    requestedDeliveryDate: r.requestedDeliveryDate ? String(r.requestedDeliveryDate).split('T')[0] : null,
-    deliverTo: r.deliverTo || null,
-    poDeliveryNote: r.poDeliveryNote || null,
-    requestedBy: r.requestedBy || '-',
-    approvedBy: r.approvedBy || null,
-    approvedAt: r.approvedAt || null,
-    status: String(r.status || 'PENDING').toUpperCase(),
-    notes: r.notes || null,
-    items,
-    createdAt: r.createdAt ? String(r.createdAt).split('T')[0] : null,
-  };
-}
-
-export interface DeliveryRequestPayload {
-  incomingOrderId?: string | null;
-  customerPoId?: string | null;
-  customerId?: string | null;
-  requestedDeliveryDate?: string | null;
-  deliverTo?: string | null;
-  poDeliveryNote?: string | null;
-  notes?: string | null;
-  items: DeliveryRequestItem[];
-}
-
-export async function listDeliveryRequestsApi(params: { page?: number; limit?: number; search?: string; status?: string }) {
-  const query: Record<string, unknown> = { page: params.page || 1, limit: Math.min(100, params.limit || 20) };
-  if (params.search) query.search = params.search;
-  if (params.status && params.status !== 'ALL') query.status = params.status;
-  const res = await apiClient.get('/logistics/delivery-requests', { params: query });
-  const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
-  const meta = res.data?.meta || { totalPages: 1, page: 1 };
-  return { data: Array.isArray(raw) ? raw.map(normalizeRdo) : [], meta };
-}
-
-export async function createDeliveryRequestApi(payload: DeliveryRequestPayload): Promise<DeliveryRequest> {
-  const res = await apiClient.post('/logistics/delivery-requests', payload);
-  return normalizeRdo(res.data?.data || res.data);
-}
-
-export async function updateDeliveryRequestApi(id: string, payload: Partial<DeliveryRequestPayload>): Promise<DeliveryRequest> {
-  const res = await apiClient.put(`/logistics/delivery-requests/${id}`, payload);
-  return normalizeRdo(res.data?.data || res.data);
-}
-
-export async function deleteDeliveryRequestApi(id: string): Promise<void> {
-  await apiClient.delete(`/logistics/delivery-requests/${id}`);
-}
-
-export async function reviewDeliveryRequestApi(id: string, payload: { action: 'APPROVE' | 'REJECT'; notes?: string | null }) {
-  const res = await apiClient.patch(`/logistics/delivery-requests/${id}/review`, payload);
-  return normalizeRdo(res.data?.data || res.data);
-}
-
-// ─── Tab 3: 5.3.3 Delivery Orders (DO / Surat Jalan) ─────────
+// ─── Tab 2: Delivery Orders (DO / Surat Jalan) ───────────────
 
 function normalizeDo(d: any): DeliveryOrderRecord {
   const items: DeliveryOrderItem[] = Array.isArray(d.items)
     ? d.items.map((it: any) => ({
         id: it.id ? String(it.id) : undefined,
-        itemId: String(it.itemId || ''),
-        itemCode: it.itemCode || null,
-        itemName: it.itemName || '-',
+        itemId: String(it.itemId ?? it.item_id ?? ''),
+        itemCode: it.itemCode ?? it.item_code ?? null,
+        itemName: it.itemName ?? it.item_name ?? '-',
         unit: it.unit || 'PCS',
-        stockInventoryId: it.stockInventoryId ? String(it.stockInventoryId) : null,
-        qtyShipped: Number(it.qtyShipped ?? 0),
-        lotNumber: it.lotNumber || '',
+        stockInventoryId: it.stockInventoryId ?? it.stock_inventory_id ? String(it.stockInventoryId ?? it.stock_inventory_id) : null,
+        qtyShipped: Number(it.qtyShipped ?? it.qty_shipped ?? 0),
+        boxQty: Number(it.boxQty ?? it.box_qty ?? 0),
+        jumboQty: Number(it.jumboQty ?? it.jumbo_qty ?? 0),
+        lotNumber: it.lotNumber ?? it.lot_number ?? '',
         notes: it.notes || null,
       }))
     : [];
+
+  const sumQty = items.reduce((acc, it) => acc + (Number(it.qtyShipped) || 0), 0);
+  const sumBox = items.reduce((acc, it) => acc + (Number(it.boxQty) || 0), 0);
+  const sumJumbo = items.reduce((acc, it) => acc + (Number(it.jumboQty) || 0), 0);
+
   return {
     id: String(d.id),
-    doNumber: String(d.doNumber || '-'),
-    deliveryRequestId: d.deliveryRequestId ? String(d.deliveryRequestId) : null,
-    requestNumber: d.requestNumber || null,
-    deliveryPlanId: d.deliveryPlanId ? String(d.deliveryPlanId) : null,
-    planNumber: d.planNumber || null,
-    incomingOrderId: d.incomingOrderId ? String(d.incomingOrderId) : null,
-    ioNumber: d.ioNumber || null,
-    customerId: d.customerId ? String(d.customerId) : null,
-    customerName: d.customerName || '-',
-    doDate: String(d.doDate || '').split('T')[0],
-    vehicleNumber: d.vehicleNumber || null,
-    driverName: d.driverName || null,
-    shippingMethod: d.shippingMethod || 'OWN_VEHICLE',
-    customsDocType: d.customsDocType || 'NONE',
-    customsDocNumber: d.customsDocNumber || null,
-    deliverTo: d.deliverTo || null,
-    recipientName: d.recipientName || null,
-    recipientPhone: d.recipientPhone || null,
-    coaNumber: d.coaNumber || null,
-    oqcInspectionId: d.oqcInspectionId ? String(d.oqcInspectionId) : null,
-    podFileUrl: d.podFileUrl || null,
-    deliveredAt: d.deliveredAt || null,
-    issuedBy: d.issuedBy || null,
+    doNumber: String(d.doNumber ?? d.do_number ?? '-'),
+    deliveryPlanId: d.deliveryPlanId ?? d.delivery_plan_id ? String(d.deliveryPlanId ?? d.delivery_plan_id) : null,
+    planNumber: d.planNumber ?? d.plan_number ?? null,
+    incomingOrderId: d.incomingOrderId ?? d.incoming_order_id ? String(d.incomingOrderId ?? d.incoming_order_id) : null,
+    ioNumber: d.ioNumber ?? d.io_number ?? null,
+    customerId: d.customerId ?? d.customer_id ? String(d.customerId ?? d.customer_id) : null,
+    customerName: d.customerName ?? d.customer_name ?? '-',
+    doDate: String(d.doDate ?? d.do_date ?? '').split('T')[0],
+    plannedDeliveryDate: d.plannedDeliveryDate ?? d.planned_delivery_date ? String(d.plannedDeliveryDate ?? d.planned_delivery_date).split('T')[0] : null,
+    actualDeliveryDate: d.actualDeliveryDate ?? d.actual_delivery_date ? String(d.actualDeliveryDate ?? d.actual_delivery_date).split('T')[0] : null,
+    deliveryTimeliness: (d.deliveryTimeliness ?? d.delivery_timeliness ?? 'pending') as DeliveryTimeliness,
+    salesPerson: d.salesPerson ?? d.sales_person ?? null,
+    branch: d.branch ?? null,
+    deliveryRemarks: d.deliveryRemarks ?? d.delivery_remarks ?? null,
+    vehicleNumber: d.vehicleNumber ?? d.vehicle_number ?? null,
+    driverName: d.driverName ?? d.driver_name ?? null,
+    shippingMethod: d.shippingMethod ?? d.shipping_method ?? 'OWN_VEHICLE',
+    customsDocType: d.customsDocType ?? d.customs_doc_type ?? 'NONE',
+    customsDocNumber: d.customsDocNumber ?? d.customs_doc_number ?? null,
+    deliverTo: d.deliverTo ?? d.deliver_to ?? null,
+    recipientName: d.recipientName ?? d.recipient_name ?? null,
+    recipientPhone: d.recipientPhone ?? d.recipient_phone ?? null,
+    coaNumber: d.coaNumber ?? d.coa_number ?? null,
+    oqcInspectionId: d.oqcInspectionId ?? d.oqc_inspection_id ? String(d.oqcInspectionId ?? d.oqc_inspection_id) : null,
+    podFileUrl: d.podFileUrl ?? d.pod_file_url ?? null,
+    deliveredAt: d.deliveredAt ?? d.delivered_at ?? null,
+    issuedBy: d.issuedBy ?? d.issued_by ?? null,
     status: String(d.status || 'PREPARING_LOADING').toUpperCase(),
     notes: d.notes || null,
+    totalQty: Number(d.totalQty ?? d.total_qty ?? sumQty),
+    totalBox: Number(d.totalBox ?? d.total_box ?? sumBox),
+    totalJumbo: Number(d.totalJumbo ?? d.total_jumbo ?? sumJumbo),
     items,
-    createdAt: d.createdAt ? String(d.createdAt).split('T')[0] : null,
+    createdAt: d.createdAt ?? d.created_at ? String(d.createdAt ?? d.created_at).split('T')[0] : null,
   };
 }
 
 export interface DeliveryOrderPayload {
+  doNumber?: string | null;
   deliveryPlanId?: string | null;
-  deliveryRequestId?: string | null;
   incomingOrderId?: string | null;
   customerId?: string | null;
   doDate: string;
+  plannedDeliveryDate?: string | null;
+  actualDeliveryDate?: string | null;
+  salesPerson?: string | null;
+  branch?: string | null;
+  deliveryRemarks?: string | null;
   vehicleNumber?: string | null;
   driverName?: string | null;
   shippingMethod?: string | null;
@@ -405,30 +372,48 @@ export interface DeliveryOrderPayload {
 
 export interface DeliveryOrderStatusPayload {
   status: 'PREPARING_LOADING' | 'ON_THE_WAY' | 'DELIVERED_RECEIVED' | 'DELIVERY_FAILED_RETURNED';
-  location?: string | null;
+  actualDeliveryDate?: string | null;
   recipientName?: string | null;
-  gpsLatitude?: number | null;
-  gpsLongitude?: number | null;
   podFileUrl?: string | null;
+  deliveryRemarks?: string | null;
   notes?: string | null;
 }
 
-export async function listDeliveryOrdersApi(params: { page?: number; limit?: number; search?: string; status?: string }) {
-  const query: Record<string, unknown> = { page: params.page || 1, limit: Math.min(100, params.limit || 20) };
+export async function listDeliveryOrdersApi(params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: string;
+  customerId?: string;
+  branch?: string;
+  timeliness?: string;
+}) {
+  const query: Record<string, unknown> = {
+    page: params.page || 1,
+    limit: Math.min(100, params.limit || 20),
+  };
   if (params.search) query.search = params.search;
   if (params.status && params.status !== 'ALL') query.status = params.status;
+  if (params.customerId) query.customer_id = params.customerId;
+  if (params.branch && params.branch !== 'ALL') query.branch = params.branch;
+  if (params.timeliness && params.timeliness !== 'ALL') query.timeliness = params.timeliness;
   const res = await apiClient.get('/logistics/delivery-orders', { params: query });
   const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
   const meta = res.data?.meta || { totalPages: 1, page: 1 };
   return { data: Array.isArray(raw) ? raw.map(normalizeDo) : [], meta };
 }
 
-export async function createDeliveryOrderApi(payload: DeliveryOrderPayload): Promise<DeliveryOrderRecord> {
+export async function createDeliveryOrderApi(
+  payload: DeliveryOrderPayload
+): Promise<DeliveryOrderRecord> {
   const res = await apiClient.post('/logistics/delivery-orders', payload);
   return normalizeDo(res.data?.data || res.data);
 }
 
-export async function updateDeliveryOrderApi(id: string, payload: Partial<DeliveryOrderPayload>): Promise<DeliveryOrderRecord> {
+export async function updateDeliveryOrderApi(
+  id: string,
+  payload: Partial<DeliveryOrderPayload>
+): Promise<DeliveryOrderRecord> {
   const res = await apiClient.put(`/logistics/delivery-orders/${id}`, payload);
   return normalizeDo(res.data?.data || res.data);
 }
@@ -437,193 +422,84 @@ export async function deleteDeliveryOrderApi(id: string): Promise<void> {
   await apiClient.delete(`/logistics/delivery-orders/${id}`);
 }
 
-export async function updateDeliveryOrderStatusApi(id: string, payload: DeliveryOrderStatusPayload): Promise<DeliveryOrderRecord> {
+export async function updateDeliveryOrderStatusApi(
+  id: string,
+  payload: DeliveryOrderStatusPayload
+): Promise<DeliveryOrderRecord> {
   const res = await apiClient.patch(`/logistics/delivery-orders/${id}/status`, payload);
   return normalizeDo(res.data?.data || res.data);
 }
 
-// ─── Tab 4: 5.4.1 & 5.4.2 E-Tracking ─────────────────────────
+// ─── Tab 3: Monitoring Pengiriman Incoming Order (ONTIME/OVERDUE) ──
 
-function normalizeTracking(t: any): TrackingEvent {
-  return {
-    id: String(t.id),
-    trackingCode: String(t.trackingCode || '-'),
-    incomingOrderId: t.incomingOrderId ? String(t.incomingOrderId) : null,
-    ioNumber: t.ioNumber || null,
-    customerPoId: t.customerPoId ? String(t.customerPoId) : null,
-    deliveryOrderId: t.deliveryOrderId ? String(t.deliveryOrderId) : null,
-    doNumber: t.doNumber || null,
-    productionPlanId: t.productionPlanId ? String(t.productionPlanId) : null,
-    customerName: t.customerName || '-',
-    referenceNumber: t.referenceNumber || t.doNumber || t.ioNumber || '-',
-    stage: String(t.stage || 'WAITING_FOR_MATERIAL').toUpperCase(),
-    location: t.location || null,
-    gpsLatitude: t.gpsLatitude != null ? Number(t.gpsLatitude) : null,
-    gpsLongitude: t.gpsLongitude != null ? Number(t.gpsLongitude) : null,
-    notes: t.notes || null,
-    photoUrl: t.photoUrl || null,
-    updatedBy: t.updatedBy || '-',
-    eventTime: t.eventTime || t.createdAt || null,
+export async function listDeliveryMonitoringApi(params: {
+  page?: number;
+  limit?: number;
+  dateFrom?: string;
+  dateTo?: string;
+  branch?: string;
+  timeliness?: string;
+  salesPerson?: string;
+  search?: string;
+}): Promise<DeliveryMonitoringResponse> {
+  const query: Record<string, unknown> = {
+    page: params.page || 1,
+    limit: Math.min(200, params.limit || 50),
   };
-}
+  if (params.dateFrom) query.date_from = params.dateFrom;
+  if (params.dateTo) query.date_to = params.dateTo;
+  if (params.branch && params.branch !== 'ALL') query.branch = params.branch;
+  if (params.timeliness && params.timeliness !== 'ALL') query.timeliness = params.timeliness;
+  if (params.salesPerson) query.sales_person = params.salesPerson;
+  if (params.search) query.search = params.search;
 
-export interface TrackingEventPayload {
-  deliveryOrderId?: string | null;
-  incomingOrderId?: string | null;
-  referenceNumber?: string | null;
-  customerName?: string | null;
-  stage: string;
-  location?: string | null;
-  gpsLatitude?: number | null;
-  gpsLongitude?: number | null;
-  photoUrl?: string | null;
-  notes?: string | null;
-}
-
-export async function lookupTrackingApi(code: string): Promise<{ reference: string; events: TrackingEvent[] }> {
-  const res = await apiClient.get('/logistics/tracking/lookup', { params: { code } });
+  const res = await apiClient.get('/logistics/delivery-monitoring', { params: query });
   const d = res.data?.data || res.data || {};
-  const rawEvents = Array.isArray(d) ? d : Array.isArray(d.events) ? d.events : Array.isArray(d.timeline) ? d.timeline : [];
+  const rawSummary = d.summary || {};
+  const rawItems: any[] = Array.isArray(d.items) ? d.items : Array.isArray(d) ? d : [];
+
+  const items: DeliveryMonitoringRow[] = rawItems.map((r: any, idx: number) => ({
+    no: Number(r.no ?? idx + 1),
+    incomingOrderId: String(r.incomingOrderId ?? r.incoming_order_id ?? r.id ?? ''),
+    deliveryPlanId: r.deliveryPlanId ?? r.delivery_plan_id ?? null,
+    deliveryOrderId: r.deliveryOrderId ?? r.delivery_order_id ?? null,
+    ioDate: String(r.ioDate ?? r.io_date ?? '').split('T')[0],
+    ioNumber: String(r.ioNumber ?? r.io_number ?? '-'),
+    customerId: r.customerId ?? r.customer_id ?? null,
+    customerName: String(r.customerName ?? r.customer_name ?? '-'),
+    rencKirim: r.rencKirim ?? r.renc_kirim ? String(r.rencKirim ?? r.renc_kirim).split('T')[0] : null,
+    deliveryDate: r.deliveryDate ?? r.delivery_date ? String(r.deliveryDate ?? r.delivery_date).split('T')[0] : null,
+    timeliness: (String(r.timeliness ?? 'pending').toLowerCase() as DeliveryTimeliness),
+    doNumber: r.doNumber ?? r.do_number ?? null,
+    keterangan: r.keterangan ?? null,
+    salesPerson: r.salesPerson ?? r.sales_person ?? null,
+    branch: r.branch ?? null,
+    doStatus: r.doStatus ?? r.do_status ?? null,
+  }));
+
   return {
-    reference: String(d.referenceNumber || d.trackingCode || code),
-    events: rawEvents.map(normalizeTracking),
+    summary: {
+      totalIo: Number(rawSummary.totalIo ?? rawSummary.total_io ?? items.length),
+      ontimeCount: Number(rawSummary.ontimeCount ?? rawSummary.ontime_count ?? 0),
+      overdueCount: Number(rawSummary.overdueCount ?? rawSummary.overdue_count ?? 0),
+      pendingCount: Number(rawSummary.pendingCount ?? rawSummary.pending_count ?? 0),
+      ontimeRatePct: Number(rawSummary.ontimeRatePct ?? rawSummary.ontime_rate_pct ?? 0),
+    },
+    items,
+    meta: res.data?.meta || { totalPages: 1, page: 1, total: items.length },
   };
 }
 
-export async function listTrackingEventsApi(params: { page?: number; limit?: number; search?: string; stage?: string }) {
-  const query: Record<string, unknown> = { page: params.page || 1, limit: Math.min(100, params.limit || 20) };
-  if (params.search) query.search = params.search;
-  if (params.stage && params.stage !== 'ALL') query.stage = params.stage;
-  const res = await apiClient.get('/logistics/tracking-events', { params: query });
-  const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
-  const meta = res.data?.meta || { totalPages: 1, page: 1 };
-  return { data: Array.isArray(raw) ? raw.map(normalizeTracking) : [], meta };
-}
-
-export async function createTrackingEventApi(payload: TrackingEventPayload): Promise<TrackingEvent> {
-  const res = await apiClient.post('/logistics/tracking-events', payload);
-  return normalizeTracking(res.data?.data || res.data);
-}
-
-export async function updateTrackingEventApi(id: string, payload: Partial<TrackingEventPayload>): Promise<TrackingEvent> {
-  const res = await apiClient.put(`/logistics/tracking-events/${id}`, payload);
-  return normalizeTracking(res.data?.data || res.data);
-}
-
-export async function deleteTrackingEventApi(id: string): Promise<void> {
-  await apiClient.delete(`/logistics/tracking-events/${id}`);
-}
-
-// ─── Tab 5: 3.2.1 RM Stock Monitoring, Adjustments & Transfers
-
-function normalizeRmSummary(s: any): RMStockItemSummary {
-  return {
-    itemId: String(s.itemId || s.id || ''),
-    itemCode: String(s.itemCode || '-'),
-    itemName: String(s.itemName || '-'),
-    category: String(s.category || 'RAW_MATERIAL'),
-    unit: String(s.unit || 'PCS'),
-    minStock: Number(s.minStock ?? 0),
-    availableQty: Number(s.availableQty ?? 0),
-    holdQty: Number(s.holdQty ?? 0),
-    totalQty: Number(s.totalQty ?? 0),
-    batchCount: Number(s.batchCount ?? 0),
-    isLowStock: Boolean(s.isLowStock),
-    shortageQty: Number(s.shortageQty ?? 0),
-    stockHealth: (String(s.stockHealth || 'SAFE').toUpperCase() as RMStockItemSummary['stockHealth']),
-  };
-}
-
-function normalizeMovement(m: any): StockMovement {
-  return {
-    id: String(m.id),
-    movementNumber: String(m.movementNumber || '-'),
-    movementType: (String(m.movementType || 'ADJUSTMENT_IN').toUpperCase() as StockMovementType),
-    movementDate: String(m.movementDate || '').split('T')[0],
-    itemId: String(m.itemId || ''),
-    itemCode: m.itemCode || null,
-    itemName: m.itemName || '-',
-    unit: m.unit || 'PCS',
-    stockInventoryId: m.stockInventoryId ? String(m.stockInventoryId) : null,
-    targetStockInventoryId: m.targetStockInventoryId ? String(m.targetStockInventoryId) : null,
-    lotNumber: m.lotNumber || null,
-    qtyBefore: Number(m.qtyBefore ?? 0),
-    qtyChange: Number(m.qtyChange ?? 0),
-    qtyAfter: Number(m.qtyAfter ?? 0),
-    fromRack: m.fromRack || null,
-    toRack: m.toRack || null,
-    fromLocation: m.fromLocation || null,
-    toLocation: m.toLocation || null,
-    referenceNumber: m.referenceNumber || null,
-    reason: m.reason || null,
-    notes: m.notes || null,
-    performedBy: m.performedBy || '-',
-    createdAt: m.createdAt ? String(m.createdAt).split('T')[0] : null,
-  };
-}
-
-export async function getRmStockMonitoringApi(params: { category?: string; lowStockOnly?: boolean; search?: string }) {
-  const query: Record<string, unknown> = {};
-  if (params.category && params.category !== 'ALL') query.category = params.category;
-  if (params.lowStockOnly) query.lowStockOnly = true;
-  if (params.search) query.search = params.search;
-  const res = await apiClient.get('/warehouse/rm-stocks/monitoring', { params: query });
-  const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
-  return Array.isArray(raw) ? raw.map(normalizeRmSummary) : [];
-}
-
-export async function updateItemMinStockApi(itemId: string, minStock: number) {
-  const res = await apiClient.patch(`/warehouse/rm-stocks/items/${itemId}/min-stock`, { minStock });
+export async function updateDeliveryMonitoringApi(
+  incomingOrderId: string,
+  payload: {
+    rencKirim?: string | null;
+    deliveryDate?: string | null;
+    keterangan?: string | null;
+    salesPerson?: string | null;
+    branch?: string | null;
+  }
+): Promise<any> {
+  const res = await apiClient.patch(`/logistics/delivery-monitoring/${incomingOrderId}`, payload);
   return res.data?.data || res.data;
-}
-
-export async function listStockMovementsApi(params: { page?: number; limit?: number; movementType?: string; search?: string }) {
-  const query: Record<string, unknown> = { page: params.page || 1, limit: Math.min(100, params.limit || 20) };
-  if (params.movementType && params.movementType !== 'ALL') query.movementType = params.movementType;
-  if (params.search) query.search = params.search;
-  const res = await apiClient.get('/warehouse/rm-stocks/movements', { params: query });
-  const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
-  const meta = res.data?.meta || { totalPages: 1, page: 1 };
-  return { data: Array.isArray(raw) ? raw.map(normalizeMovement) : [], meta };
-}
-
-export interface StockAdjustmentPayload {
-  movementType: 'ADJUSTMENT_IN' | 'ADJUSTMENT_OUT' | 'STOCK_OPNAME';
-  movementDate: string;
-  stockInventoryId: string;
-  qty: number;
-  referenceNumber?: string | null;
-  reason?: string | null;
-  notes?: string | null;
-}
-
-export async function createStockAdjustmentApi(payload: StockAdjustmentPayload): Promise<StockMovement> {
-  const res = await apiClient.post('/warehouse/rm-stocks/adjustments', payload);
-  return normalizeMovement(res.data?.data || res.data);
-}
-
-export interface RmTransferPayload {
-  movementDate: string;
-  stockInventoryId: string;
-  qtyTransfer: number;
-  fromLocation: string;
-  toLocation: string;
-  toRack?: string | null;
-  referenceNumber?: string | null;
-  reason?: string | null;
-  notes?: string | null;
-}
-
-export async function createRmTransferApi(payload: RmTransferPayload): Promise<StockMovement> {
-  const res = await apiClient.post('/warehouse/rm-stocks/transfers', payload);
-  return normalizeMovement(res.data?.data || res.data);
-}
-
-export async function updateStockMovementApi(id: string, payload: { referenceNumber?: string | null; reason?: string | null; notes?: string | null }) {
-  const res = await apiClient.put(`/warehouse/rm-stocks/movements/${id}`, payload);
-  return normalizeMovement(res.data?.data || res.data);
-}
-
-export async function deleteStockMovementApi(id: string): Promise<void> {
-  await apiClient.delete(`/warehouse/rm-stocks/movements/${id}`);
 }

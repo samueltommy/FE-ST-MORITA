@@ -73,10 +73,8 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
   ],
   delivery: [
     { id: 'delivery_plans', label: 'Delivery Plan', icon: Calendar, endpoint: '/logistics/delivery-plans' },
-    { id: 'delivery_requests', label: 'Request DO (RDO)', icon: FileText, endpoint: '/logistics/delivery-requests' },
     { id: 'delivery_orders', label: 'Delivery Order / Surat Jalan', icon: Truck, endpoint: '/logistics/delivery-orders' },
-    { id: 'e_tracking', label: 'E-Tracking Terpadu', icon: Barcode, endpoint: '/logistics/tracking-events' },
-    { id: 'rm_stocks', label: 'RM Stock & Transfer', icon: Boxes, endpoint: '/warehouse/rm-stocks/monitoring' },
+    { id: 'delivery_monitoring', label: 'Monitoring Pengiriman IO', icon: ClipboardCheck, endpoint: '/logistics/delivery-monitoring' },
   ],
   warehouse_ppic: [
     { id: 'goods_receipts', label: 'Penerimaan Barang / Receiving LOG', icon: Truck, endpoint: '/warehouse/goods-receipts' },

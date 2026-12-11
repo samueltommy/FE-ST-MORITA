@@ -23,7 +23,6 @@ import {
   createDeliveryPlanApi,
   updateDeliveryPlanApi,
   deleteDeliveryPlanApi,
-  listDeliveryRequestsApi,
   listIncomingOrdersDropdownApi,
   printLogisticsHtmlReport,
   extractLogisticsError,
@@ -45,6 +44,9 @@ const todayStr = () => new Date().toISOString().split('T')[0];
 const emptyItem = (): DeliveryPlanItem => ({
   itemId: '',
   plannedQty: 1,
+  productionStatus: 'proses',
+  boxQty: 0,
+  jumboQty: 0,
   lotNumber: '',
   notes: '',
 });
@@ -53,17 +55,30 @@ const emptyDraft = (): DeliveryPlanPayload => ({
   planDate: todayStr(),
   customerId: '',
   incomingOrderId: '',
-  deliveryRequestId: '',
   vehicleNumber: '',
   driverName: '',
   shippingMethod: 'OWN_VEHICLE',
   destinationAddress: '',
-  zoning: '',
+  area: 'Jakarta',
+  zoning: 'Jakarta',
+  branch: 'Jakarta',
+  productionStatus: 'proses',
   estimatedDepartureTime: '08:30 WIB',
   priority: 'NORMAL',
   notes: '',
   items: [emptyItem()],
 });
+
+const PROD_STATUS_BADGE: Record<string, { label: string; cls: string }> = {
+  proses: { label: 'proses', cls: 'bg-lime-100 text-lime-800 border border-lime-300' },
+  ready: { label: 'ready', cls: 'bg-sky-100 text-sky-800 border border-sky-300' },
+  selesai: { label: 'selesai', cls: 'bg-emerald-100 text-emerald-800 border border-emerald-300' },
+  waiting_material: {
+    label: 'waiting_material',
+    cls: 'bg-amber-100 text-amber-800 border border-amber-300',
+  },
+  sebagian: { label: 'sebagian', cls: 'bg-indigo-100 text-indigo-800 border border-indigo-300' },
+};
 
 const SHIPPING_METHOD_LABELS: Record<string, string> = {
   OWN_VEHICLE: 'Armada Sendiri (OWN_VEHICLE)',
@@ -107,11 +122,6 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
     queryKey: ['salesIoDropdown'],
     queryFn: listIncomingOrdersDropdownApi,
   });
-  const { data: rdoRes } = useQuery({
-    queryKey: ['logisticsRdoDropdown'],
-    queryFn: () => listDeliveryRequestsApi({ page: 1, limit: 100 }),
-  });
-  const rdoList = rdoRes?.data || [];
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['logisticsDeliveryPlans'] });
@@ -122,16 +132,26 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
     planDate: p.planDate,
     customerId: p.customerId || '',
     incomingOrderId: p.incomingOrderId || '',
-    deliveryRequestId: p.deliveryRequestId || '',
     vehicleNumber: p.vehicleNumber || '',
     driverName: p.driverName || '',
     shippingMethod: (p.shippingMethod as ShippingMethod) || 'OWN_VEHICLE',
     destinationAddress: p.destinationAddress || '',
-    zoning: p.zoning || '',
+    area: p.area || p.zoning || '',
+    zoning: p.zoning || p.area || '',
+    branch: p.branch || 'Jakarta',
+    productionStatus: p.productionStatus || 'proses',
     estimatedDepartureTime: p.estimatedDepartureTime || '',
     priority: (p.priority as 'NORMAL' | 'URGENT') || 'NORMAL',
     notes: p.notes || '',
-    items: p.items && p.items.length > 0 ? p.items.map((it) => ({ ...it })) : [emptyItem()],
+    items:
+      p.items && p.items.length > 0
+        ? p.items.map((it) => ({
+            ...it,
+            productionStatus: it.productionStatus || p.productionStatus || 'proses',
+            boxQty: it.boxQty ?? 0,
+            jumboQty: it.jumboQty ?? 0,
+          }))
+        : [emptyItem()],
   });
 
   const openCreateSheet = () => {
@@ -202,7 +222,10 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
       ...draft,
       customerId: draft.customerId || null,
       incomingOrderId: draft.incomingOrderId || null,
-      deliveryRequestId: draft.deliveryRequestId || null,
+      area: draft.area || draft.zoning || null,
+      zoning: draft.area || draft.zoning || null,
+      branch: draft.branch || null,
+      productionStatus: draft.productionStatus || 'proses',
       items: validItems,
     };
     if (viewMode === 'edit' && selectedPlan) {
@@ -481,47 +504,8 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
 
                     {/* Row 3 */}
                     <tr>
-                      <th className={cellLabelClass}>Ref. RDO (Opsional)</th>
-                      <td className={cellValueClass}>
-                        {isReadOnly ? (
-                          <div className="px-3 py-2.5 font-mono">
-                            {selectedPlan?.requestNumber || '-'}
-                          </div>
-                        ) : (
-                          <select
-                            value={draft.deliveryRequestId || ''}
-                            onChange={(e) => {
-                              const rdo = rdoList.find((r) => r.id === e.target.value);
-                              setDraft({
-                                ...draft,
-                                deliveryRequestId: e.target.value,
-                                customerId: rdo?.customerId || draft.customerId,
-                                incomingOrderId: rdo?.incomingOrderId || draft.incomingOrderId,
-                                destinationAddress: rdo?.deliverTo || draft.destinationAddress,
-                                items:
-                                  rdo && rdo.items.length > 0
-                                    ? rdo.items.map((it) => ({
-                                        itemId: it.itemId,
-                                        plannedQty: it.qtyToShip,
-                                        lotNumber: '',
-                                        notes: '',
-                                      }))
-                                    : draft.items,
-                              });
-                            }}
-                            className={cellInputClass}
-                          >
-                            <option value="">-- Tanpa Referensi RDO --</option>
-                            {rdoList.map((r) => (
-                              <option key={r.id} value={r.id}>
-                                {r.requestNumber} — {r.customerName}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </td>
                       <th className={cellLabelClass}>Ref. IO (Opsional)</th>
-                      <td className={cellValueClass}>
+                      <td className={cellValueClass} colSpan={3}>
                         {isReadOnly ? (
                           <div className="px-3 py-2.5 font-mono">
                             {selectedPlan?.ioNumber || '-'}
@@ -632,10 +616,53 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
 
                     {/* Row 6 */}
                     <tr>
-                      <th className={cellLabelClass}>Prioritas</th>
+                      <th className={cellLabelClass}>Cabang &amp; Status Produksi</th>
                       <td className={cellValueClass}>
                         {isReadOnly ? (
-                          <div className="px-3 py-2.5">
+                          <div className="px-3 py-2.5 flex items-center gap-2 text-xs">
+                            <span className="font-bold text-slate-800">
+                              {selectedPlan?.branch || 'Jakarta'}
+                            </span>
+                            <span className="text-slate-400">•</span>
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold ${
+                                PROD_STATUS_BADGE[selectedPlan?.productionStatus || 'proses']?.cls ||
+                                'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {selectedPlan?.productionStatus || 'proses'}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 divide-x divide-slate-200">
+                            <select
+                              value={draft.branch || 'Jakarta'}
+                              onChange={(e) => setDraft({ ...draft, branch: e.target.value })}
+                              className={cellInputClass}
+                            >
+                              <option value="Jakarta">Jakarta</option>
+                              <option value="Delta Silikon">Delta Silikon</option>
+                            </select>
+                            <select
+                              value={draft.productionStatus || 'proses'}
+                              onChange={(e) =>
+                                setDraft({ ...draft, productionStatus: e.target.value })
+                              }
+                              className={`${cellInputClass} font-bold`}
+                            >
+                              <option value="proses">proses</option>
+                              <option value="ready">ready</option>
+                              <option value="selesai">selesai</option>
+                              <option value="waiting_material">waiting_material</option>
+                              <option value="sebagian">sebagian</option>
+                            </select>
+                          </div>
+                        )}
+                      </td>
+                      <th className={cellLabelClass}>Prioritas &amp; Status</th>
+                      <td className={cellValueClass}>
+                        {isReadOnly ? (
+                          <div className="px-3 py-2.5 flex items-center gap-2">
                             <span
                               className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
                                 selectedPlan?.priority === 'URGENT'
@@ -645,6 +672,7 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
                             >
                               {selectedPlan?.priority || 'NORMAL'}
                             </span>
+                            {renderBadge(selectedPlan?.status || 'PLANNED')}
                           </div>
                         ) : (
                           <select
@@ -661,14 +689,6 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
                             <option value="URGENT">URGENT</option>
                           </select>
                         )}
-                      </td>
-                      <th className={cellLabelClass}>Status Dokumen</th>
-                      <td className={cellValueClass}>
-                        <div className="px-3 py-2.5 bg-slate-50/70">
-                          {renderBadge(
-                            viewMode === 'create' ? 'PLANNED' : selectedPlan?.status || 'PLANNED'
-                          )}
-                        </div>
                       </td>
                     </tr>
 
@@ -747,11 +767,20 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
                       <th className="border border-slate-300 px-3 py-2.5 text-left min-w-[280px]">
                         Item / Produk *
                       </th>
-                      <th className="border border-slate-300 px-3 py-2.5 text-right w-36">
-                        Qty Rencana *
+                      <th className="border border-slate-300 px-3 py-2.5 text-right w-28">
+                        Qty *
                       </th>
-                      <th className="border border-slate-300 px-3 py-2.5 text-left w-48">
-                        No. LOT / Batch
+                      <th className="border border-slate-300 px-3 py-2.5 text-center w-32">
+                        Status Prod.
+                      </th>
+                      <th className="border border-slate-300 px-3 py-2.5 text-right w-24">
+                        Box
+                      </th>
+                      <th className="border border-slate-300 px-3 py-2.5 text-right w-24">
+                        Jumbo
+                      </th>
+                      <th className="border border-slate-300 px-3 py-2.5 text-left w-36">
+                        No. LOT
                       </th>
                       <th className="border border-slate-300 px-3 py-2.5 text-left min-w-[200px]">
                         Catatan Item
@@ -826,6 +855,85 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
                                   })
                                 }
                                 className={`${cellInputClass} font-mono text-right font-semibold`}
+                              />
+                            )}
+                          </td>
+                          <td className="border border-slate-300 p-0">
+                            {isReadOnly ? (
+                              <div className="px-2 py-2 text-center">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-xs font-bold ${
+                                    PROD_STATUS_BADGE[it.productionStatus || 'proses']?.cls ||
+                                    'bg-slate-100 text-slate-700'
+                                  }`}
+                                >
+                                  {it.productionStatus || 'proses'}
+                                </span>
+                              </div>
+                            ) : (
+                              <select
+                                value={it.productionStatus || draft.productionStatus || 'proses'}
+                                onChange={(e) =>
+                                  setDraft({
+                                    ...draft,
+                                    items: draft.items.map((x, i) =>
+                                      i === idx ? { ...x, productionStatus: e.target.value } : x
+                                    ),
+                                  })
+                                }
+                                className={cellInputClass}
+                              >
+                                <option value="proses">proses</option>
+                                <option value="ready">ready</option>
+                                <option value="selesai">selesai</option>
+                                <option value="waiting_material">waiting_material</option>
+                                <option value="sebagian">sebagian</option>
+                              </select>
+                            )}
+                          </td>
+                          <td className="border border-slate-300 p-0">
+                            {isReadOnly ? (
+                              <div className="px-2.5 py-2.5 text-sm font-mono font-bold text-right text-slate-900">
+                                {Number(it.boxQty || 0).toFixed(2)}
+                              </div>
+                            ) : (
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={it.boxQty ?? 0}
+                                onChange={(e) =>
+                                  setDraft({
+                                    ...draft,
+                                    items: draft.items.map((x, i) =>
+                                      i === idx ? { ...x, boxQty: Number(e.target.value) } : x
+                                    ),
+                                  })
+                                }
+                                className={`${cellInputClass} font-mono text-right`}
+                              />
+                            )}
+                          </td>
+                          <td className="border border-slate-300 p-0">
+                            {isReadOnly ? (
+                              <div className="px-2.5 py-2.5 text-sm font-mono font-bold text-right text-slate-900">
+                                {Number(it.jumboQty || 0).toFixed(1)}
+                              </div>
+                            ) : (
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.1"
+                                value={it.jumboQty ?? 0}
+                                onChange={(e) =>
+                                  setDraft({
+                                    ...draft,
+                                    items: draft.items.map((x, i) =>
+                                      i === idx ? { ...x, jumboQty: Number(e.target.value) } : x
+                                    ),
+                                  })
+                                }
+                                className={`${cellInputClass} font-mono text-right`}
                               />
                             )}
                           </td>
@@ -956,7 +1064,6 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
       'Customer',
       'Zonasi',
       'Alamat Tujuan',
-      'Ref. RDO',
       'Ref. IO',
       'Nopol Armada',
       'Nama Sopir',
@@ -980,7 +1087,6 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
       r.plan.customerName || '',
       r.plan.zoning || '',
       r.plan.destinationAddress || '',
-      r.plan.requestNumber || '',
       r.plan.ioNumber || '',
       r.plan.vehicleNumber || '',
       r.plan.driverName || '',
@@ -1080,6 +1186,18 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
               <span>Export Excel (.csv)</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() =>
+              printLogisticsHtmlReport('/logistics/delivery-plans/print-schedule').catch((e) =>
+                toast.error(e?.message || 'Gagal mencetak Jadwal Delivery Plan')
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-bold cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Cetak Jadwal Plan (HTML)</span>
+          </button>
           {canWrite && (
             <button
               type="button"
@@ -1156,7 +1274,6 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
                   <th className="border border-slate-300 px-3 py-2.5 min-w-[200px]">Customer</th>
                   <th className="border border-slate-300 px-3 py-2.5">Zonasi / Area</th>
                   <th className="border border-slate-300 px-3 py-2.5 min-w-[220px]">Alamat Tujuan</th>
-                  <th className="border border-slate-300 px-3 py-2.5">Ref. RDO</th>
                   <th className="border border-slate-300 px-3 py-2.5">Ref. IO</th>
                   <th className="border border-slate-300 px-3 py-2.5">Nopol Armada</th>
                   <th className="border border-slate-300 px-3 py-2.5">Nama Sopir</th>
@@ -1211,9 +1328,6 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
                         </td>
                         <td className="border border-slate-300 px-3 py-2 text-slate-600 max-w-[260px] truncate" title={p.destinationAddress || ''}>
                           {p.destinationAddress || '-'}
-                        </td>
-                        <td className="border border-slate-300 px-3 py-2 font-mono text-slate-700">
-                          {p.requestNumber || '-'}
                         </td>
                         <td className="border border-slate-300 px-3 py-2 font-mono text-slate-700">
                           {p.ioNumber || '-'}
@@ -1308,41 +1422,52 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
           </div>
         </div>
       ) : (
-        /* ── PREVIEW TABLE (RINGKAS) ── */
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
+        /* ── FORMAT EXCEL RESMI 11 KOLOM (PT. ST. MORITA INDUSTRIES) ── */
+        <div className="bg-white rounded-xl border border-slate-300 overflow-hidden shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-100/90 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wide">
-                <th className="px-3 py-3 text-center w-12 border-r border-slate-200/70">No</th>
-                <th className="px-3.5 py-3 border-r border-slate-200/70">No. Plan</th>
-                <th className="px-3.5 py-3 border-r border-slate-200/70">Tanggal</th>
-                <th className="px-3.5 py-3 border-r border-slate-200/70">Customer &amp; Zonasi</th>
-                <th className="px-3.5 py-3 border-r border-slate-200/70">Armada &amp; Sopir</th>
-                <th className="px-3.5 py-3 border-r border-slate-200/70">Metode &amp; Est.</th>
-                <th className="px-3 py-3 text-center border-r border-slate-200/70">Item</th>
-                <th className="px-3 py-3 text-center border-r border-slate-200/70">Prioritas</th>
-                <th className="px-3 py-3 text-center border-r border-slate-200/70">Status</th>
-                <th className="px-3.5 py-3 text-right">Aksi</th>
+              <tr className="bg-slate-200/80 border-b border-slate-300 text-xs font-black text-slate-800 uppercase tracking-wide">
+                <th className="px-3 py-2.5 border-r border-slate-300 whitespace-nowrap">Tgl</th>
+                <th className="px-3 py-2.5 border-r border-slate-300 min-w-[170px]">Customer</th>
+                <th className="px-3 py-2.5 border-r border-slate-300 whitespace-nowrap">No IO</th>
+                <th className="px-3 py-2.5 border-r border-slate-300 min-w-[200px]">Nama Barang</th>
+                <th className="px-3 py-2.5 border-r border-slate-300 text-right whitespace-nowrap">Quantity</th>
+                <th className="px-3 py-2.5 border-r border-slate-300 whitespace-nowrap">Area</th>
+                <th className="px-3 py-2.5 border-r border-slate-300 whitespace-nowrap">No Mobil</th>
+                <th className="px-3 py-2.5 border-r border-slate-300 whitespace-nowrap">Driver</th>
+                <th className="px-3 py-2.5 border-r border-slate-300 text-center whitespace-nowrap">Status Produksi</th>
+                <th className="px-3 py-2.5 border-r border-slate-300 text-right whitespace-nowrap">Box</th>
+                <th className="px-3 py-2.5 border-r border-slate-300 text-right whitespace-nowrap">Jumbo</th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200/80 text-sm">
+            <tbody className="divide-y divide-slate-200/80 text-xs">
               {isLoading ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400">
+                  <td colSpan={12} className="py-12 text-center text-slate-400">
                     <Loader2 className="w-5 h-5 animate-spin inline mr-2" /> Memuat Delivery Plan...
                   </td>
                 </tr>
               ) : list.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400">
+                  <td colSpan={12} className="py-12 text-center text-slate-400">
                     Belum ada data Delivery Plan.
                   </td>
                 </tr>
               ) : (
-                list.map((p, idx) => {
+                list.map((p) => {
                   const isVoid = p.status === 'CANCELLED';
-                  const rowNum = (page - 1) * 20 + idx + 1;
+                  const firstItem = p.items?.[0];
+                  const extraItems = Math.max(0, (p.items?.length || 0) - 1);
+                  const totalQty = p.totalQty ?? (p.items || []).reduce((s, it) => s + Number(it.plannedQty || 0), 0);
+                  const totalBox = p.totalBox ?? (p.items || []).reduce((s, it) => s + Number(it.boxQty || 0), 0);
+                  const totalJumbo = p.totalJumbo ?? (p.items || []).reduce((s, it) => s + Number(it.jumboQty || 0), 0);
+                  const prodBadge = PROD_STATUS_BADGE[p.productionStatus || 'proses'] || {
+                    label: p.productionStatus || 'proses',
+                    cls: 'bg-slate-100 text-slate-700',
+                  };
+
                   return (
                     <tr
                       key={p.id}
@@ -1351,54 +1476,58 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
                         isVoid ? 'opacity-60' : ''
                       }`}
                     >
-                      <td className="px-3 py-3 text-center font-mono text-xs text-slate-400 bg-slate-50/50 border-r border-slate-100">
-                        {rowNum}
+                      <td className="px-3 py-2.5 whitespace-nowrap font-mono font-bold text-slate-700 border-r border-slate-200">
+                        <div>{p.planDate}</div>
+                        <div className="text-[10px] text-blue-700 font-normal">{p.planNumber}</div>
                       </td>
-                      <td className="px-3.5 py-3 whitespace-nowrap border-r border-slate-100">
-                        <span className="font-mono font-bold text-blue-700 hover:underline">
-                          {p.planNumber}
-                        </span>
+                      <td className="px-3 py-2.5 border-r border-slate-200 font-bold text-slate-900">
+                        <div>{p.customerName}</div>
+                        {p.priority === 'URGENT' && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">
+                            URGENT
+                          </span>
+                        )}
                       </td>
-                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-slate-700 border-r border-slate-100">
-                        {p.planDate}
+                      <td className="px-3 py-2.5 whitespace-nowrap font-mono text-slate-700 border-r border-slate-200">
+                        {p.ioNumber || '-'}
                       </td>
-                      <td className="px-3.5 py-3 border-r border-slate-100">
-                        <div className="font-semibold text-slate-900">{p.customerName}</div>
-                        <div className="text-xs text-slate-500 mt-0.5">{p.zoning || '-'}</div>
-                      </td>
-                      <td className="px-3.5 py-3 border-r border-slate-100">
-                        <div className="font-mono font-semibold text-slate-800">
-                          {p.vehicleNumber || '-'}
+                      <td className="px-3 py-2.5 border-r border-slate-200">
+                        <div className="font-medium text-slate-800 line-clamp-1">
+                          {firstItem
+                            ? `${firstItem.itemCode ? `[${firstItem.itemCode}] ` : ''}${firstItem.itemName || '-'}`
+                            : '-'}
                         </div>
-                        <div className="text-xs text-slate-500 mt-0.5">{p.driverName || '-'}</div>
+                        {extraItems > 0 && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                            +{extraItems} item lainnya
+                          </span>
+                        )}
                       </td>
-                      <td className="px-3.5 py-3 border-r border-slate-100">
-                        <div className="text-slate-800">{p.shippingMethod}</div>
-                        <div className="text-xs text-slate-500 mt-0.5">
-                          {p.estimatedDepartureTime || '-'}
-                        </div>
+                      <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900 border-r border-slate-200 bg-amber-50/40">
+                        {totalQty.toLocaleString('id-ID')}
                       </td>
-                      <td className="px-3 py-3 text-center border-r border-slate-100">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-bold">
-                          {(p.items || []).length}
+                      <td className="px-3 py-2.5 whitespace-nowrap text-slate-700 border-r border-slate-200 font-semibold">
+                        {p.area || p.zoning || '-'}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap font-mono font-semibold text-slate-800 border-r border-slate-200">
+                        {p.vehicleNumber || '-'}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap text-slate-700 border-r border-slate-200">
+                        {p.driverName || '-'}
+                      </td>
+                      <td className="px-3 py-2.5 text-center border-r border-slate-200">
+                        <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-bold ${prodBadge.cls}`}>
+                          {prodBadge.label}
                         </span>
                       </td>
-                      <td className="px-3 py-3 text-center border-r border-slate-100">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                            p.priority === 'URGENT'
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {p.priority}
-                        </span>
+                      <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900 border-r border-slate-200">
+                        {totalBox.toFixed(2)}
                       </td>
-                      <td className="px-3 py-3 text-center border-r border-slate-100">
-                        {renderBadge(p.status)}
+                      <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900 border-r border-slate-200">
+                        {totalJumbo.toFixed(1)}
                       </td>
                       <td
-                        className="px-3.5 py-3 text-right whitespace-nowrap"
+                        className="px-3 py-2.5 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center gap-1.5">
@@ -1463,6 +1592,50 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
                 })
               )}
             </tbody>
+            {list.length > 0 && (
+              <tfoot>
+                <tr className="bg-slate-900 text-white text-xs font-black">
+                  <td colSpan={4} className="px-3 py-2.5 border-r border-slate-700 text-right uppercase">
+                    Subtotal ({new Set(list.map((x) => x.customerId || x.customerName)).size} Customer)
+                  </td>
+                  <td className="px-3 py-2.5 border-r border-slate-700 text-right font-mono">
+                    {list
+                      .reduce(
+                        (acc, p) =>
+                          acc +
+                          (p.totalQty ??
+                            (p.items || []).reduce((s, it) => s + Number(it.plannedQty || 0), 0)),
+                        0
+                      )
+                      .toLocaleString('id-ID')}
+                  </td>
+                  <td colSpan={4} className="px-3 py-2.5 border-r border-slate-700" />
+                  <td className="px-3 py-2.5 border-r border-slate-700 text-right font-mono">
+                    {list
+                      .reduce(
+                        (acc, p) =>
+                          acc +
+                          (p.totalBox ??
+                            (p.items || []).reduce((s, it) => s + Number(it.boxQty || 0), 0)),
+                        0
+                      )
+                      .toFixed(2)}
+                  </td>
+                  <td className="px-3 py-2.5 border-r border-slate-700 text-right font-mono">
+                    {list
+                      .reduce(
+                        (acc, p) =>
+                          acc +
+                          (p.totalJumbo ??
+                            (p.items || []).reduce((s, it) => s + Number(it.jumboQty || 0), 0)),
+                        0
+                      )
+                      .toFixed(1)}
+                  </td>
+                  <td className="px-3 py-2.5" />
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
 
