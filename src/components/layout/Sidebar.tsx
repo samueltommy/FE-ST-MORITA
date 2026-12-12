@@ -32,6 +32,7 @@ import {
   Mail,
   Clock,
   ClipboardCheck,
+  Inbox,
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { useRBAC } from '../../hooks/useRBAC';
@@ -100,14 +101,15 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
     { id: 'suppliers', label: 'Master Supplier', icon: Building2, endpoint: '/mdm/suppliers' },
   ],
   finance: [
+    { id: 'approvals_inbox', label: 'Pusat Approval Finance', icon: Inbox, endpoint: '/finance/approvals-inbox' },
     { id: 'invoices', label: 'Sales Invoice (13 Rumus)', icon: Calculator, endpoint: '/finance/invoices' },
     { id: 'payments', label: 'Pelunasan & Rekonsiliasi AR', icon: FileSpreadsheet, endpoint: '/finance/payments' },
     { id: 'ap', label: 'Account Payable (AP / Hutang)', icon: Building2, endpoint: '/finance/supplier-invoices' },
     { id: 'customer_pos', label: 'PO Customer & Incoming Order', icon: FileCheck2, endpoint: '/finance/customer-pos' },
     { id: 'commissions', label: 'Komisi Sales', icon: Award, endpoint: '/finance/commissions' },
-    { id: 'entertainments', label: 'Entertain Sales', icon: FileText, endpoint: '/finance/entertainments' },
+    { id: 'entertainments', label: 'Entertain Sales (RM-ACC-101)', icon: FileText, endpoint: '/finance/entertainments' },
     { id: 'visit_approvals', label: 'Approval Visit Luar Kota', icon: Navigation, endpoint: '/hrd/out-of-town-visits' },
-    { id: 'complaints_rma', label: 'E-Complaint & RMA / CN / DN', icon: AlertCircle, endpoint: '/finance/complaints' },
+    { id: 'complaints_rma', label: 'RMA & Credit/Debit Note', icon: AlertCircle, endpoint: '/finance/rma' },
   ],
   rnd: [
     { id: 'rnd_trials', label: 'R&D Trial Formula', icon: FlaskConical, endpoint: '/rnd/trials' },

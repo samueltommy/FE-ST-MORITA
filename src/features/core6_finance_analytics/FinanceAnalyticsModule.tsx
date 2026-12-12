@@ -9,12 +9,13 @@ import {
   Plane,
   AlertTriangle,
   Lock,
+  Inbox,
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { useRBAC } from '../../hooks/useRBAC';
 import { ModulePageHeader, PageOptionItem } from '../../components/layout/ModulePageHeader';
 import { ModuleFeatureHub, ModuleFeatureHubItem } from '../../components/layout/ModuleFeatureHub';
-import { ModuleViewFooter } from '../../components/layout/ModuleViewFooter';
+import { FinanceApprovalsInboxTab } from './FinanceApprovalsInboxTab';
 import { SalesInvoicesTab } from './SalesInvoicesTab';
 import { ArPaymentsTab } from './ArPaymentsTab';
 import { AccountPayableTab } from './AccountPayableTab';
@@ -54,6 +55,12 @@ export const FinanceAnalyticsModule: React.FC = () => {
   const pageOptions: PageOptionItem[] = [
     ...(canViewFinanceCore
       ? [
+        {
+          id: 'approvals_inbox',
+          label: 'Pusat Approval',
+          subtitle: 'Antrean Lintas Divisi',
+          icon: Inbox,
+        },
         {
           id: 'invoices',
           label: 'Sales Invoice',
@@ -110,8 +117,8 @@ export const FinanceAnalyticsModule: React.FC = () => {
       ? [
         {
           id: 'complaints_rma',
-          label: 'E-Complaint & RMA',
-          subtitle: 'CHR, Credit/Debit Note',
+          label: 'RMA & Credit/Debit Note',
+          subtitle: 'Potong AR & Potong AP',
           icon: AlertTriangle,
         },
       ]
@@ -122,6 +129,16 @@ export const FinanceAnalyticsModule: React.FC = () => {
     const hubItems: ModuleFeatureHubItem[] = [
       ...(canViewFinanceCore
         ? [
+          {
+            id: 'approvals_inbox',
+            label: 'Pusat Approval Finance Lintas-Divisi',
+            subtitle: 'Antrean 1 pintu untuk Cost Control Quotation & IO, Entertain Sales, Komisi Sales & Visit Luar Kota',
+            icon: Inbox,
+            iconColor: 'text-emerald-700',
+            badge: 'Inbox',
+            badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+            onClick: () => appStore.setActiveSubFeature('finance', 'approvals_inbox'),
+          },
           {
             id: 'invoices',
             label: 'Sales Invoice (Mesin 13 Rumus & Cetak)',
@@ -206,11 +223,11 @@ export const FinanceAnalyticsModule: React.FC = () => {
         ? [
           {
             id: 'complaints_rma',
-            label: 'E-Complaint (CHR) & RMA / Credit-Debit Note',
-            subtitle: 'Pencatatan komplain, QC Corrective Action, RMA Credit Note (AR) & Debit Note (AP) 2-tahap + cetak',
+            label: 'RMA & Credit Note (AR) / Debit Note (AP)',
+            subtitle: 'Retur barang, penerbitan Credit Note (potong AR) & Debit Note (potong AP), approval 2-tahap + cetak',
             icon: AlertTriangle,
             iconColor: 'text-orange-600',
-            badge: 'CHR & RMA',
+            badge: 'RMA / CN / DN',
             badgeColor: 'bg-orange-100 text-orange-800 border-orange-200',
             onClick: () => appStore.setActiveSubFeature('finance', 'complaints_rma'),
           },
@@ -231,6 +248,8 @@ export const FinanceAnalyticsModule: React.FC = () => {
   }
 
   const normalizedTab = (() => {
+    if (activeSubFeature === 'approvals_inbox') return 'approvals_inbox';
+    if (activeSubFeature === 'invoices') return 'invoices';
     if (activeSubFeature === 'ar_payments' || activeSubFeature === 'payments') return 'payments';
     if (activeSubFeature === 'ap') return 'ap';
     if (activeSubFeature === 'customer_pos' || activeSubFeature === 'incoming_orders') return 'customer_pos';
@@ -238,7 +257,7 @@ export const FinanceAnalyticsModule: React.FC = () => {
     if (activeSubFeature === 'entertainments') return 'entertainments';
     if (activeSubFeature === 'visit_approvals') return 'visit_approvals';
     if (activeSubFeature === 'complaints_rma' || activeSubFeature === 'complaints') return 'complaints_rma';
-    return canViewFinanceCore ? 'invoices' : canViewSharedSalesFinance ? 'customer_pos' : 'complaints_rma';
+    return canViewFinanceCore ? 'approvals_inbox' : canViewSharedSalesFinance ? 'customer_pos' : 'complaints_rma';
   })();
 
   const currentTab =
@@ -262,6 +281,7 @@ export const FinanceAnalyticsModule: React.FC = () => {
         menuName="Keuangan"
       />
 
+      {currentTab === 'approvals_inbox' && canViewFinanceCore && <FinanceApprovalsInboxTab />}
       {currentTab === 'invoices' && canViewFinanceCore && <SalesInvoicesTab canMutate={isFinanceUser} />}
       {currentTab === 'payments' && canViewFinanceCore && <ArPaymentsTab canMutate={isFinanceUser} />}
       {currentTab === 'ap' && canViewFinanceCore && <AccountPayableTab canMutate={isFinanceUser} />}
@@ -299,11 +319,6 @@ export const FinanceAnalyticsModule: React.FC = () => {
       {currentTab === 'entertainments' && canViewSharedSalesFinance && <SalesEntertainmentsTab />}
       {currentTab === 'visit_approvals' && canViewFinanceCore && <FinanceVisitApprovalTab />}
       {currentTab === 'complaints_rma' && canViewComplaintsRma && <ComplaintsAndRmaTab />}
-
-      <ModuleViewFooter
-        onBack={() => appStore.setActiveSubFeature('finance', null)}
-        backLabel="BACK (KEMBALI KE MENU KEUANGAN)"
-      />
     </div>
   );
 };

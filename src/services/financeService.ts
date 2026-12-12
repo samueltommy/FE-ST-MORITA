@@ -1083,6 +1083,74 @@ export async function markPaidSalesCommissionApi(id: string): Promise<SalesCommi
   return normalizeCommission(res.data?.data || res.data);
 }
 
+export interface CommissionPreviewSyncResult {
+  employeeId: string;
+  employeeName?: string;
+  periodMonth: number;
+  periodYear: number;
+  existingSalesAmount: number;
+  newCustomerSalesAmount: number;
+  newCustomerCount: number;
+  existingSalesRate: number;
+  newCustomerRate: number;
+  bonusAmount: number;
+  deductionAmount: number;
+  invoiceCount: number;
+  paidInvoiceCount: number;
+  sdaVisitCount: number;
+  sdaCallCount: number;
+  targetAmount: number;
+  achievementPct: number;
+  notes?: string;
+}
+
+export async function previewCommissionSyncApi(params: {
+  employeeId: string;
+  periodMonth: number;
+  periodYear: number;
+  usePaidInvoicesOnly?: boolean;
+}): Promise<CommissionPreviewSyncResult> {
+  const res = await apiClient.get('/finance/commissions/preview-sync', {
+    params: {
+      employee_id: params.employeeId,
+      period_month: params.periodMonth,
+      period_year: params.periodYear,
+      use_paid_invoices_only: Boolean(params.usePaidInvoicesOnly),
+    },
+  });
+  const d = (res.data?.data || res.data || {}) as any;
+  return {
+    employeeId: String(d.employeeId || d.employee_id || params.employeeId),
+    employeeName: d.employeeName || d.employee_name || undefined,
+    periodMonth: Number(d.periodMonth ?? d.period_month ?? params.periodMonth),
+    periodYear: Number(d.periodYear ?? d.period_year ?? params.periodYear),
+    existingSalesAmount: Number(d.existingSalesAmount ?? d.existing_sales_amount ?? 0),
+    newCustomerSalesAmount: Number(d.newCustomerSalesAmount ?? d.new_customer_sales_amount ?? 0),
+    newCustomerCount: Number(d.newCustomerCount ?? d.new_customer_count ?? 0),
+    existingSalesRate: Number(d.existingSalesRate ?? d.existing_sales_rate ?? 1),
+    newCustomerRate: Number(d.newCustomerRate ?? d.new_customer_rate ?? 2),
+    bonusAmount: Number(d.bonusAmount ?? d.bonus_amount ?? d.suggestedBonusAmount ?? 0),
+    deductionAmount: Number(d.deductionAmount ?? d.deduction_amount ?? 0),
+    invoiceCount: Number(d.invoiceCount ?? d.invoice_count ?? d.invoicesCount ?? 0),
+    paidInvoiceCount: Number(d.paidInvoiceCount ?? d.paid_invoice_count ?? 0),
+    sdaVisitCount: Number(d.sdaVisitCount ?? d.sda_visit_count ?? d.visitCount ?? 0),
+    sdaCallCount: Number(d.sdaCallCount ?? d.sda_call_count ?? d.callCount ?? 0),
+    targetAmount: Number(d.targetAmount ?? d.target_amount ?? 0),
+    achievementPct: Number(d.achievementPct ?? d.achievement_pct ?? d.targetAchievementPct ?? 0),
+    notes: d.notes || d.summaryNote || undefined,
+  };
+}
+
+export async function autoCalculateCommissionApi(
+  payload: SalesCommissionPayload & { usePaidInvoicesOnly?: boolean }
+): Promise<SalesCommissionRecord> {
+  const res = await apiClient.post('/finance/commissions/auto-calculate', {
+    ...payload,
+    use_paid_invoices_only: Boolean(payload.usePaidInvoicesOnly),
+  });
+  return normalizeCommission(res.data?.data || res.data);
+}
+
 export async function listSalesEmployeesApi(): Promise<{ id: string; nik?: string; fullName: string }[]> {
   try {
     const res = await apiClient.get('/hrd/employees', { params: { page: 1, limit: 100, department: 'SALES' } });
@@ -1098,7 +1166,13 @@ export async function listSalesEmployeesApi(): Promise<{ id: string; nik?: strin
   }
 }
 
-// ─── 6.4 Sales Entertainments ────────────────────────────────
+// ─── 6.4 Sales Entertainments (RM-ACC-101 Bukti Kas Keluar) ──
+
+export interface EntertainmentExpenseItem {
+  rekKredit: string;
+  keterangan: string;
+  jumlah: number;
+}
 
 export interface SalesEntertainmentPayload {
   customerId?: string | null;
@@ -1111,6 +1185,8 @@ export interface SalesEntertainmentPayload {
   actualAmount: number;
   receiptFileUrl?: string | null;
   notes?: string | null;
+  recipientName?: string | null;
+  expenseItems?: EntertainmentExpenseItem[];
 }
 
 export interface SalesEntertainmentRecord extends SalesEntertainmentPayload {
@@ -1120,26 +1196,48 @@ export interface SalesEntertainmentRecord extends SalesEntertainmentPayload {
   managerStatus: string;
   financeStatus: string;
   status: string;
+  disbursementStatus?: string;
+  voucherNumber?: string | null;
+  cashierName?: string | null;
+  disbursedAt?: string | null;
+  terbilang?: string | null;
+}
+
+function normalizeExpenseItems(raw: any): EntertainmentExpenseItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((it: any) => ({
+    rekKredit: String(it.rekKredit || it.rek_kredit || ''),
+    keterangan: String(it.keterangan || it.description || ''),
+    jumlah: Number(it.jumlah ?? it.amount ?? 0),
+  }));
 }
 
 function normalizeEntertainment(e: any): SalesEntertainmentRecord {
+  const items = normalizeExpenseItems(e.expenseItems || e.expense_items);
   return {
     id: String(e.id),
-    entertainmentNumber: e.entertainmentNumber || e.number || undefined,
-    requesterName: e.requesterName || e.employeeName || e.employee?.fullName || '-',
+    entertainmentNumber: e.entertainmentNumber || e.entertainment_number || e.number || undefined,
+    requesterName: e.requesterName || e.requester_name || e.employeeName || e.employee?.fullName || '-',
     customerId: e.customerId ? String(e.customerId) : null,
     customerName: e.customerName || e.customer?.name || '-',
-    entertainmentDate: String(e.entertainmentDate || '').split('T')[0],
+    entertainmentDate: String(e.entertainmentDate || e.entertainment_date || '').split('T')[0],
     location: e.location || '',
     attendees: e.attendees || '',
     purpose: e.purpose || '',
-    estimatedAmount: Number(e.estimatedAmount ?? 0),
-    actualAmount: Number(e.actualAmount ?? 0),
-    receiptFileUrl: e.receiptFileUrl || e.fileUrl || null,
+    estimatedAmount: Number(e.estimatedAmount ?? e.estimated_amount ?? 0),
+    actualAmount: Number(e.actualAmount ?? e.actual_amount ?? 0),
+    receiptFileUrl: e.receiptFileUrl || e.receipt_file_url || e.fileUrl || null,
     notes: e.notes || null,
-    managerStatus: String(e.managerStatus || 'PENDING').toUpperCase(),
-    financeStatus: String(e.financeStatus || 'PENDING').toUpperCase(),
+    recipientName: e.recipientName || e.recipient_name || null,
+    expenseItems: items,
+    managerStatus: String(e.managerStatus || e.manager_status || 'PENDING').toUpperCase(),
+    financeStatus: String(e.financeStatus || e.finance_status || 'PENDING').toUpperCase(),
     status: String(e.status || 'PENDING').toUpperCase(),
+    disbursementStatus: String(e.disbursementStatus || e.disbursement_status || 'UNPAID').toUpperCase(),
+    voucherNumber: e.voucherNumber || e.voucher_number || null,
+    cashierName: e.cashierName || e.cashier_name || null,
+    disbursedAt: e.disbursedAt || e.disbursed_at || null,
+    terbilang: e.terbilang || null,
   };
 }
 
@@ -1154,12 +1252,32 @@ export async function listSalesEntertainmentsApi(params: { page?: number; limit?
 }
 
 export async function createSalesEntertainmentApi(payload: SalesEntertainmentPayload): Promise<SalesEntertainmentRecord> {
-  const res = await apiClient.post('/finance/entertainments', payload);
+  const body = {
+    ...payload,
+    expense_items: (payload.expenseItems || []).map((i) => ({
+      rek_kredit: i.rekKredit,
+      keterangan: i.keterangan,
+      jumlah: Number(i.jumlah || 0),
+    })),
+    recipient_name: payload.recipientName || undefined,
+  };
+  const res = await apiClient.post('/finance/entertainments', body);
   return normalizeEntertainment(res.data?.data || res.data);
 }
 
 export async function updateSalesEntertainmentApi(id: string, payload: Partial<SalesEntertainmentPayload>): Promise<SalesEntertainmentRecord> {
-  const res = await apiClient.put(`/finance/entertainments/${id}`, payload);
+  const body: any = { ...payload };
+  if (payload.expenseItems !== undefined) {
+    body.expense_items = payload.expenseItems.map((i) => ({
+      rek_kredit: i.rekKredit,
+      keterangan: i.keterangan,
+      jumlah: Number(i.jumlah || 0),
+    }));
+  }
+  if (payload.recipientName !== undefined) {
+    body.recipient_name = payload.recipientName;
+  }
+  const res = await apiClient.put(`/finance/entertainments/${id}`, body);
   return normalizeEntertainment(res.data?.data || res.data);
 }
 
@@ -1175,6 +1293,165 @@ export async function approveEntertainmentManagerApi(id: string, action: 'APPROV
 export async function approveEntertainmentFinanceApi(id: string, action: 'APPROVE' | 'REJECT', notes?: string) {
   const res = await apiClient.patch(`/finance/entertainments/${id}/approve-finance`, { action, notes });
   return normalizeEntertainment(res.data?.data || res.data);
+}
+
+export interface DisburseEntertainmentPayload {
+  voucherNumber?: string;
+  cashierName?: string;
+  actualAmount?: number;
+  recipientName?: string;
+  notes?: string;
+}
+
+export async function disburseEntertainmentApi(
+  id: string,
+  payload: DisburseEntertainmentPayload
+): Promise<SalesEntertainmentRecord> {
+  const res = await apiClient.patch(`/finance/entertainments/${id}/disburse`, {
+    voucher_number: payload.voucherNumber || undefined,
+    cashier_name: payload.cashierName || undefined,
+    actual_amount: payload.actualAmount !== undefined ? Number(payload.actualAmount) : undefined,
+    recipient_name: payload.recipientName || undefined,
+    notes: payload.notes || undefined,
+  });
+  return normalizeEntertainment(res.data?.data || res.data);
+}
+
+// ─── Tab 0: Pusat Approval Finance Lintas-Divisi (Inbox) ─────
+
+export type FinanceApprovalCategory =
+  | 'ALL'
+  | 'QUOTATION_COST_CONTROL'
+  | 'INCOMING_ORDER_COST_CONTROL'
+  | 'ENTERTAIN_SALES'
+  | 'SALES_COMMISSION'
+  | 'OUT_OF_TOWN_VISIT';
+
+export interface FinanceApprovalInboxItem {
+  id: string;
+  category: Exclude<FinanceApprovalCategory, 'ALL'> | string;
+  categoryLabel: string;
+  documentNumber: string;
+  documentDate: string;
+  requesterName: string;
+  customerOrSubject: string;
+  amount: number;
+  status: string;
+  isPending: boolean;
+  approveEndpoint: string;
+  approveMethod: string;
+  rejectEndpoint?: string;
+  payloadHint?: Record<string, any> | null;
+  printEndpoint?: string | null;
+}
+
+export interface FinanceApprovalsInboxResponse {
+  totalPending: number;
+  counts: Record<string, number>;
+  items: FinanceApprovalInboxItem[];
+}
+
+function normalizeApprovalInboxItem(raw: any): FinanceApprovalInboxItem {
+  const category = String(raw.category || 'ENTERTAIN_SALES').toUpperCase();
+  const status = String(raw.status || 'PENDING').toUpperCase();
+  const isPending =
+    raw.isPending !== undefined
+      ? Boolean(raw.isPending)
+      : raw.is_pending !== undefined
+      ? Boolean(raw.is_pending)
+      : ['PENDING', 'DRAFT', 'WAITING_COST_CONTROL', 'WAITING_FINANCE', 'PENDING_FINANCE', 'SUBMITTED'].includes(status);
+
+  return {
+    id: String(raw.id || raw.recordId || raw.record_id || ''),
+    category,
+    categoryLabel: String(raw.categoryLabel || raw.category_label || category.replace(/_/g, ' ')),
+    documentNumber: String(raw.documentNumber || raw.document_number || raw.docNumber || raw.number || '-'),
+    documentDate: String(raw.documentDate || raw.document_date || raw.date || raw.createdAt || '').split('T')[0],
+    requesterName: String(raw.requesterName || raw.requester_name || raw.submittedBy || raw.employeeName || '-'),
+    customerOrSubject: String(
+      raw.customerOrSubject || raw.customer_or_subject || raw.customerName || raw.subject || raw.description || '-'
+    ),
+    amount: Number(raw.amount ?? raw.nominal ?? raw.totalAmount ?? raw.total_amount ?? 0),
+    status,
+    isPending,
+    approveEndpoint: String(raw.approveEndpoint || raw.approve_endpoint || ''),
+    approveMethod: String(raw.approveMethod || raw.approve_method || 'PATCH').toUpperCase(),
+    rejectEndpoint: raw.rejectEndpoint || raw.reject_endpoint || undefined,
+    payloadHint: raw.payloadHint || raw.payload_hint || null,
+    printEndpoint: raw.printEndpoint || raw.print_endpoint || null,
+  };
+}
+
+export async function getFinanceApprovalsInboxApi(params?: {
+  category?: string;
+  includeAll?: boolean;
+}): Promise<FinanceApprovalsInboxResponse> {
+  const query: Record<string, unknown> = {};
+  if (params?.category && params.category !== 'ALL') query.category = params.category;
+  if (params?.includeAll !== undefined) query.include_all = params.includeAll;
+  const res = await apiClient.get('/finance/approvals-inbox', { params: query });
+  const root = (res.data?.data || res.data || {}) as any;
+  const rawItems = Array.isArray(root.items)
+    ? root.items
+    : Array.isArray(root.data)
+    ? root.data
+    : Array.isArray(root)
+    ? root
+    : [];
+  const rawCounts = root.counts || root.categoryCounts || root.category_counts || {};
+  const counts: Record<string, number> = {};
+  if (rawCounts && typeof rawCounts === 'object') {
+    for (const [k, v] of Object.entries(rawCounts)) {
+      counts[k.toUpperCase()] = Number(v ?? 0);
+    }
+  }
+  const items = rawItems.map(normalizeApprovalInboxItem);
+  const totalPending = Number(
+    root.totalPending ??
+      root.total_pending ??
+      items.filter((i: FinanceApprovalInboxItem) => i.isPending).length
+  );
+  return { totalPending, counts, items };
+}
+
+export async function executeFinanceInboxActionApi(
+  item: FinanceApprovalInboxItem,
+  action: 'APPROVE' | 'REJECT',
+  notes?: string
+): Promise<any> {
+  let rawEndpoint =
+    action === 'REJECT' && item.rejectEndpoint ? item.rejectEndpoint : item.approveEndpoint;
+  if (!rawEndpoint) {
+    throw new Error('Endpoint approval tidak tersedia untuk item ini');
+  }
+  // Strip /api/v1 prefix if backend returns full API path
+  rawEndpoint = rawEndpoint.replace(/^\/api\/v1/, '');
+  const method = (item.approveMethod || 'PATCH').toLowerCase();
+
+  // Build payload compatible with endpoint hints & common backend patterns
+  const body: Record<string, any> = {
+    action,
+    decision: action,
+    notes: notes || undefined,
+    rejection_reason: action === 'REJECT' ? notes || undefined : undefined,
+  };
+
+  if (item.category === 'INCOMING_ORDER_COST_CONTROL') {
+    body.confirmed = action === 'APPROVE';
+  } else if (item.category === 'QUOTATION_COST_CONTROL') {
+    body.status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+  }
+
+  if (method === 'post') {
+    const res = await apiClient.post(rawEndpoint, body);
+    return res.data;
+  }
+  if (method === 'put') {
+    const res = await apiClient.put(rawEndpoint, body);
+    return res.data;
+  }
+  const res = await apiClient.patch(rawEndpoint, body);
+  return res.data;
 }
 
 // ─── Payment Terms, Billing Stages & PO Billing Progress ─────
