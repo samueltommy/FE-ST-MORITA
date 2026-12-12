@@ -50,8 +50,8 @@ export const DeliveryDivisionModule: React.FC = () => {
       },
       {
         id: 'delivery_monitoring',
-        label: 'Monitoring Pengiriman IO (Ontime / Overdue)',
-        subtitle: `Laporan resmi 11 kolom PT. St. Morita Industries — pantau ketepatan pengiriman Ontime vs Overdue per Cabang & Sales Person (${(summary?.ontimeRatePct ?? 0).toFixed(1)}% Ontime)`,
+        label: 'Tracker / Rekap Pengiriman IO',
+        subtitle: `Laporan resmi 11 kolom PT. St. Morita Industries — otomatis terisi dari IO, Delivery Plan & DO (${(summary?.ontimeRatePct ?? 0).toFixed(1)}% Ontime)`,
         icon: ClipboardCheck,
         iconColor: 'text-emerald-600',
         badge:
@@ -236,7 +236,7 @@ export const DeliveryDivisionModule: React.FC = () => {
           }`}
         >
           <ClipboardCheck className="w-4 h-4" />
-          <span>Monitoring Pengiriman IO</span>
+          <span>Tracker / Rekap Pengiriman IO</span>
         </button>
       </div>
 

@@ -74,7 +74,7 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
   delivery: [
     { id: 'delivery_plans', label: 'Delivery Plan', icon: Calendar, endpoint: '/logistics/delivery-plans' },
     { id: 'delivery_orders', label: 'Delivery Order / Surat Jalan', icon: Truck, endpoint: '/logistics/delivery-orders' },
-    { id: 'delivery_monitoring', label: 'Monitoring Pengiriman IO', icon: ClipboardCheck, endpoint: '/logistics/delivery-monitoring' },
+    { id: 'delivery_monitoring', label: 'Tracker / Rekap Pengiriman IO', icon: ClipboardCheck, endpoint: '/logistics/delivery-monitoring' },
   ],
   warehouse_ppic: [
     { id: 'goods_receipts', label: 'Penerimaan Barang / Receiving LOG', icon: Truck, endpoint: '/warehouse/goods-receipts' },

@@ -18,6 +18,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   listDeliveryOrdersApi,
+  listDeliveryPlansApi,
   createDeliveryOrderApi,
   updateDeliveryOrderApi,
   deleteDeliveryOrderApi,
@@ -204,6 +205,13 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
   });
   const passedOqc = passedOqcRes?.data || [];
 
+  const { data: readyPlansRes } = useQuery({
+    queryKey: ['logisticsDeliveryPlansReadyForDo'],
+    queryFn: () => listDeliveryPlansApi({ page: 1, limit: 200, readyForDo: true }),
+    enabled: viewMode === 'create' || viewMode === 'edit',
+  });
+  const readyPlans = readyPlansRes?.data || [];
+
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['logisticsDeliveryOrders'] });
     queryClient.invalidateQueries({ queryKey: ['logisticsDeliveryPlans'] });
@@ -214,8 +222,11 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
   };
 
   const handleErr = (e: any, fallback: string) => {
-    const { message, isHoldLockout, isInsufficientStock } = extractLogisticsError(e, fallback);
-    if (isHoldLockout) toast.error(`HOLD LOCKOUT (4.5.3): ${message}`, { duration: 6000 });
+    const { message, isHoldLockout, isInsufficientStock, isDeliveryPlanRequired } =
+      extractLogisticsError(e, fallback);
+    if (isDeliveryPlanRequired)
+      toast.error(`DELIVERY PLAN WAJIB: ${message}`, { duration: 6000 });
+    else if (isHoldLockout) toast.error(`HOLD LOCKOUT: ${message}`, { duration: 6000 });
     else if (isInsufficientStock) toast.error(`STOK TIDAK CUKUP: ${message}`, { duration: 6000 });
     else toast.error(message);
   };
@@ -334,6 +345,10 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
   };
 
   const handleSave = () => {
+    if (viewMode === 'create' && !draft.deliveryPlanId) {
+      toast.error('Wajib memilih Delivery Plan terlebih dahulu sebelum menerbitkan Surat Jalan (DO).');
+      return;
+    }
     const payload: DeliveryOrderPayload = {
       ...draft,
       deliveryPlanId: draft.deliveryPlanId || null,
@@ -714,6 +729,61 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
             <div className="overflow-x-auto">
               <table className="w-full border-collapse table-fixed min-w-[780px]">
                 <tbody>
+                  {!isReadOnly && (
+                    <tr className="bg-cyan-50/40">
+                      <th className={`${EXCEL_CELL.label} w-[18%] bg-cyan-50 text-cyan-900`}>
+                        Delivery Plan *
+                      </th>
+                      <td colSpan={3} className={`${EXCEL_CELL.value} bg-white`}>
+                        <select
+                          value={draft.deliveryPlanId || ''}
+                          onChange={(e) => {
+                            const planId = e.target.value;
+                            const chosen = readyPlans.find((p) => p.id === planId);
+                            if (chosen) {
+                              setDraft({
+                                ...draft,
+                                deliveryPlanId: chosen.id,
+                                customerId: chosen.customerId || draft.customerId,
+                                incomingOrderId: chosen.incomingOrderId || draft.incomingOrderId,
+                                plannedDeliveryDate: chosen.planDate || draft.plannedDeliveryDate,
+                                branch: chosen.branch || draft.branch,
+                                vehicleNumber: chosen.vehicleNumber || draft.vehicleNumber,
+                                driverName: chosen.driverName || draft.driverName,
+                                shippingMethod: chosen.shippingMethod || draft.shippingMethod,
+                                deliverTo: chosen.destinationAddress || draft.deliverTo,
+                                notes: chosen.notes || draft.notes,
+                                items:
+                                  chosen.items && chosen.items.length > 0
+                                    ? chosen.items.map((it) => ({
+                                        itemId: it.itemId,
+                                        stockInventoryId: '',
+                                        qtyShipped: it.plannedQty,
+                                        boxQty: it.boxQty ?? 0,
+                                        jumboQty: it.jumboQty ?? 0,
+                                        lotNumber: it.lotNumber || '',
+                                        notes: it.notes || '',
+                                      }))
+                                    : draft.items,
+                              });
+                            } else {
+                              setDraft({ ...draft, deliveryPlanId: '' });
+                            }
+                          }}
+                          className={`${EXCEL_CELL.input} font-bold text-cyan-900`}
+                        >
+                          <option value="">
+                            -- Wajib Pilih Delivery Plan Siap Terbit DO ({readyPlans.length} tersedia) --
+                          </option>
+                          {readyPlans.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.planNumber} | {p.planDate} | {p.customerName} ({p.ioNumber || 'Tanpa IO'}) — {p.area || p.zoning || '-'}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  )}
                   <tr>
                     <th className={`${EXCEL_CELL.label} w-[18%]`}>No. Surat Jalan (DO)</th>
                     <td className={`${EXCEL_CELL.value} w-[32%]`}>

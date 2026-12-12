@@ -1519,6 +1519,18 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
                         <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-bold ${prodBadge.cls}`}>
                           {prodBadge.label}
                         </span>
+                        {p.spkNumbers && p.spkNumbers.length > 0 && (
+                          <div className="mt-0.5 flex flex-wrap justify-center gap-1">
+                            {p.spkNumbers.slice(0, 2).map((spk) => (
+                              <span
+                                key={spk}
+                                className="px-1 py-0.2 rounded bg-slate-100 border border-slate-200 font-mono text-[9px] font-bold text-slate-600"
+                              >
+                                {spk}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900 border-r border-slate-200">
                         {totalBox.toFixed(2)}
@@ -1540,19 +1552,6 @@ export const DeliveryPlansTab: React.FC<Props> = ({ onConvertToDo }) => {
                             <Eye className="w-3.5 h-3.5" />
                             <span>Detail</span>
                           </button>
-                          {canWrite &&
-                            p.status !== 'CONVERTED_TO_DO' &&
-                            p.status !== 'COMPLETED' &&
-                            !isVoid && (
-                              <button
-                                type="button"
-                                onClick={() => onConvertToDo(p)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
-                              >
-                                <ArrowRight className="w-3.5 h-3.5" />
-                                <span>Terbitkan DO</span>
-                              </button>
-                            )}
                           <button
                             type="button"
                             onClick={() =>

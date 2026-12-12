@@ -18,12 +18,19 @@ export type LogisticsDocType = 'pod_photo' | 'delivery_note' | 'bc_document';
 export function extractLogisticsError(
   err: any,
   fallback: string = 'Terjadi kesalahan'
-): { message: string; code: string; isHoldLockout: boolean; isInsufficientStock: boolean } {
+): {
+  message: string;
+  code: string;
+  isHoldLockout: boolean;
+  isInsufficientStock: boolean;
+  isDeliveryPlanRequired: boolean;
+} {
   const data = err?.response?.data;
   const detail = data?.detail;
   const code = String(detail?.code || data?.code || '').toUpperCase();
   const isHoldLockout = err?.response?.status === 422 && code === 'HOLD_LOCKOUT';
   const isInsufficientStock = err?.response?.status === 422 && code === 'INSUFFICIENT_STOCK';
+  const isDeliveryPlanRequired = err?.response?.status === 422 && code === 'DELIVERY_PLAN_REQUIRED';
 
   let message = err?.message || fallback;
   if (detail && typeof detail === 'object' && typeof detail.message === 'string') {
@@ -33,7 +40,7 @@ export function extractLogisticsError(
   } else if (typeof data?.message === 'string' && data.message.trim()) {
     message = data.message;
   }
-  return { message, code, isHoldLockout, isInsufficientStock };
+  return { message, code, isHoldLockout, isInsufficientStock, isDeliveryPlanRequired };
 }
 
 export function resolveLogisticsFileUrl(fileUrl?: string | null): string | null {
@@ -207,6 +214,9 @@ function normalizePlan(p: any): DeliveryPlan {
     zoning: p.zoning ?? p.area ?? null,
     branch: p.branch ?? null,
     productionStatus: p.productionStatus ?? p.production_status ?? 'proses',
+    spkNumbers: Array.isArray(p.spkNumbers ?? p.spk_numbers)
+      ? (p.spkNumbers ?? p.spk_numbers).map((x: any) => String(x))
+      : [],
     estimatedDepartureTime: p.estimatedDepartureTime ?? p.estimated_departure_time ?? null,
     priority: String(p.priority || 'NORMAL').toUpperCase(),
     status: String(p.status || 'PLANNED').toUpperCase(),
@@ -247,10 +257,11 @@ export async function listDeliveryPlansApi(params: {
   area?: string;
   branch?: string;
   productionStatus?: string;
+  readyForDo?: boolean;
 }) {
   const query: Record<string, unknown> = {
     page: params.page || 1,
-    limit: Math.min(100, params.limit || 20),
+    limit: Math.min(200, params.limit || 20),
   };
   if (params.search) query.search = params.search;
   if (params.status && params.status !== 'ALL') query.status = params.status;
@@ -260,6 +271,7 @@ export async function listDeliveryPlansApi(params: {
   if (params.productionStatus && params.productionStatus !== 'ALL') {
     query.production_status = params.productionStatus;
   }
+  if (params.readyForDo) query.ready_for_do = true;
   const res = await apiClient.get('/logistics/delivery-plans', { params: query });
   const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
   const meta = res.data?.meta || { totalPages: 1, page: 1 };

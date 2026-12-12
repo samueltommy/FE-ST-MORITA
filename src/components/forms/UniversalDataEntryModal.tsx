@@ -79,7 +79,7 @@ export const UniversalDataEntryModal: React.FC<Props> = ({ isOpen, onClose }) =>
       items: [
         { label: 'Delivery Plan', subFeatureId: 'delivery_plans' },
         { label: 'Delivery Order / Surat Jalan', subFeatureId: 'delivery_orders' },
-        { label: 'Monitoring Pengiriman IO', subFeatureId: 'delivery_monitoring' },
+        { label: 'Tracker / Rekap Pengiriman IO', subFeatureId: 'delivery_monitoring' },
       ],
     },
     {

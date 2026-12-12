@@ -53,6 +53,7 @@ export interface DeliveryPlan {
   zoning?: string | null;
   branch?: DeliveryBranch | string | null;
   productionStatus?: ProductionStatusLabel | string;
+  spkNumbers?: string[];
   estimatedDepartureTime?: string | null;
   priority: 'NORMAL' | 'URGENT' | string;
   status: string;
@@ -133,6 +134,8 @@ export interface DeliveryMonitoringRow {
   keterangan?: string | null;
   salesPerson?: string | null;
   branch?: DeliveryBranch | string | null;
+  deliveryPlanNumber?: string | null;
+  productionStatus?: string | null;
   doStatus?: string | null;
 }
 
