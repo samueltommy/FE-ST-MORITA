@@ -56,8 +56,14 @@ export const ReworkOrdersTab: React.FC = () => {
   const { isSuperAdmin, isExecutive, userDivision } = useRBAC();
 
   const canWriteRework =
-    isSuperAdmin || isExecutive || userDivision === 'WAREHOUSE_PPIC' || userDivision === 'PRODUKSI_QC';
-  const canReinspect = isSuperAdmin || isExecutive || userDivision === 'PRODUKSI_QC';
+    isSuperAdmin ||
+    isExecutive ||
+    userDivision === 'WAREHOUSE_PPIC' ||
+    userDivision === 'PRODUKSI' ||
+    userDivision === 'QC' ||
+    userDivision === 'PRODUKSI_QC';
+  const canReinspect =
+    isSuperAdmin || isExecutive || userDivision === 'QC' || userDivision === 'PRODUKSI_QC';
 
   const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
   const [page, setPage] = useState(1);

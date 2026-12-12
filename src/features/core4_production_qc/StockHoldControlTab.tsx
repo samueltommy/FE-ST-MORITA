@@ -48,9 +48,15 @@ export const StockHoldControlTab: React.FC = () => {
   const { isSuperAdmin, isExecutive, isAdminBidang, userDivision } = useRBAC();
 
   const canWriteStock =
-    isSuperAdmin || isExecutive || userDivision === 'WAREHOUSE_PPIC' || userDivision === 'PRODUKSI_QC';
+    isSuperAdmin ||
+    isExecutive ||
+    userDivision === 'WAREHOUSE_PPIC' ||
+    userDivision === 'QC' ||
+    userDivision === 'PRODUKSI_QC';
   const canReleaseHold =
-    isSuperAdmin || isExecutive || (isAdminBidang && userDivision === 'PRODUKSI_QC');
+    isSuperAdmin ||
+    isExecutive ||
+    (isAdminBidang && (userDivision === 'QC' || userDivision === 'PRODUKSI_QC'));
 
   const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
   const [page, setPage] = useState(1);

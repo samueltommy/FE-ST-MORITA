@@ -146,7 +146,8 @@ type WorksheetMode = 'list' | 'create' | 'edit' | 'detail';
 export const ProductionOutputsTab: React.FC = () => {
   const queryClient = useQueryClient();
   const { isSuperAdmin, isExecutive, userDivision } = useRBAC();
-  const canWrite = isSuperAdmin || isExecutive || userDivision === 'PRODUKSI_QC';
+  const canWrite =
+    isSuperAdmin || isExecutive || userDivision === 'PRODUKSI' || userDivision === 'PRODUKSI_QC';
 
   const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
   const [page, setPage] = useState(1);

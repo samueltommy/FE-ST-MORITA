@@ -454,7 +454,11 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
   const queryClient = useQueryClient();
   const { isSuperAdmin, isExecutive, userDivision } = useRBAC();
   const canWrite =
-    isSuperAdmin || isExecutive || userDivision === 'PRODUKSI_QC' || userDivision === 'RND';
+    isSuperAdmin ||
+    isExecutive ||
+    userDivision === 'QC' ||
+    userDivision === 'PRODUKSI_QC' ||
+    userDivision === 'RND';
 
   const docMeta = DOC_META[qcType];
 
@@ -736,7 +740,7 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
   };
 
   const printPathFor = (id: string) =>
-    qcType === 'OQC' ? `/qc/inspections/${id}/print-coa` : `/qc/inspections/${id}/print-lkp`;
+    qcType === 'OQC' ? `/qc/inspections/${id}/print-coa` : `/qc/inspections/${id}/print-report`;
 
   const totals = useMemo(
     () =>

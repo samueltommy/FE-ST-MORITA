@@ -7,8 +7,9 @@ const MODULE_TO_DIVISION_MAP: Record<string, string> = {
   delivery: 'DELIVERY',
   warehouse_ppic: 'WAREHOUSE_PPIC',
   master_data: 'WAREHOUSE_PPIC',
-  produksi_qc: 'PRODUKSI_QC',
-  qc: 'PRODUKSI_QC',
+  production: 'PRODUKSI',
+  produksi_qc: 'PRODUKSI',
+  qc: 'QC',
   purchasing: 'PURCHASING',
   procurement: 'PURCHASING',
   finance: 'FINANCE',
@@ -107,8 +108,8 @@ export const useRBAC = () => {
     // All internal employees (L0–L3) can access HRD self-service (Profil Saya, Cuti, Sakit/Izin, Keluar Kantor, Kendaraan, Visit Luar Kota)
     // Sensitive HRD sub-tabs (User Management & All Employees DB) are gated inside HrdModule.
     if (moduleId === 'hrd') return true;
-    // Production & QA/QC allows cross-division view & specific write access (PPIC: Plans/Stocks/Rework, RND: QC/Dev, SALES: Dev)
-    if (moduleId === 'produksi_qc' || moduleId === 'qc') return true;
+    // Production & QC modules allow cross-division view & specific write access
+    if (moduleId === 'production' || moduleId === 'produksi_qc' || moduleId === 'qc') return true;
     // Delivery / Logistics & RM Stock allows cross-division view (E-Tracking 5.4.2, RDO by Sales, RM Stock by Warehouse/PPIC)
     if (moduleId === 'delivery') return true;
     if (moduleId === 'users') return canAccessAdminUsers();
@@ -135,6 +136,8 @@ export const useRBAC = () => {
       return (
         userDivision === 'DELIVERY' ||
         userDivision === 'WAREHOUSE_PPIC' ||
+        userDivision === 'PRODUKSI' ||
+        userDivision === 'QC' ||
         userDivision === 'PRODUKSI_QC' ||
         hasPermission('barcode:scan')
       );

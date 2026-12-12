@@ -63,7 +63,9 @@ export function normalizeDivisionCode(raw?: string | null): DivisionCode | strin
     return s as DivisionCode;
   }
   if (s.includes('WAREHOUSE') || s.includes('PPIC') || s.includes('GUDANG')) return 'WAREHOUSE_PPIC';
-  if (s.includes('PRODUKSI') || s.includes('PRODUCTION') || s.includes('QC') || s.includes('QUALITY')) return 'PRODUKSI_QC';
+  if (s === 'PRODUKSI_QC') return 'PRODUKSI_QC';
+  if (s === 'QC' || s.includes('QUALITY') || (s.includes('QC') && !s.includes('PRODUKSI'))) return 'QC';
+  if (s === 'PRODUKSI' || s.includes('PRODUKSI') || s.includes('PRODUCTION')) return 'PRODUKSI';
   if (s.includes('PURCHASING') || s.includes('PROCUREMENT') || s.includes('PEMBELIAN') || s.includes('EXIM')) return 'PURCHASING';
   if (s.includes('DELIVERY') || s.includes('LOGISTIK') || s.includes('LOGISTICS') || s.includes('PENGIRIMAN')) return 'DELIVERY';
   if (s.includes('FINANCE') || s.includes('COST') || s.includes('ACCOUNTING') || s.includes('AKUNTANSI')) return 'FINANCE';

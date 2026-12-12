@@ -10,6 +10,7 @@ import {
   ArrowRight,
   Building2,
   FlaskConical,
+  Factory,
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -84,18 +85,32 @@ export const MainHomeLauncher: React.FC = () => {
       allowed: canAccessModule('warehouse_ppic'),
     },
     {
-      id: 'produksi_qc',
-      title: isIndo ? '4. Divisi Produksi & QC' : '4. Production & QC Division',
+      id: 'production',
+      title: isIndo ? '4. Divisi Produksi' : '4. Production Division',
       subtitle: isIndo
-        ? 'Input Hasil Produksi, Inspeksi (IQC/PQC/OQC), Rekam QC, & Otorisasi Release Hold'
-        : 'Production Outputs, Inspections (IQC/PQC/OQC), QC Records, & Hold Release Override',
+        ? 'Production Planning (RM-PPIC-102), SPK (RM-PPIC-101), Output Good & NG, Rework & Wastes'
+        : 'Production Planning, SPK Work Orders, Good & NG Outputs, Rework & Wastes',
+      icon: Factory,
+      badge: 'PRODUKSI',
+      badgeColor: 'bg-blue-100 text-blue-800 border-blue-300 font-semibold',
+      iconBg: 'bg-blue-600 text-white shadow-sm',
+      cardHover: 'hover:border-blue-500 hover:bg-blue-50/20',
+      actionText: isIndo ? 'Buka Modul Produksi' : 'Open Production',
+      allowed: canAccessModule('production'),
+    },
+    {
+      id: 'qc',
+      title: isIndo ? '5. Divisi Quality Control (QC)' : '5. Quality Control (QC) Division',
+      subtitle: isIndo
+        ? 'Incoming QC (IQCR), In-Process QC (PQCR), Outgoing QC/COA (OQCR), Status HOLD & Re-Inspeksi'
+        : 'Incoming QC (IQCR), In-Process QC (PQCR), Outgoing QC/COA, HOLD Control & Re-Inspection',
       icon: ShieldCheck,
-      badge: activeQcHoldCount > 0 ? `${activeQcHoldCount} HOLD` : 'PRODUKSI_QC',
-      badgeColor: activeQcHoldCount > 0 ? 'bg-rose-500 text-white font-bold animate-pulse' : 'bg-rose-100 text-rose-800 border-rose-300 font-semibold',
-      iconBg: 'bg-rose-600 text-white shadow-sm',
-      cardHover: 'hover:border-rose-500 hover:bg-rose-50/20',
-      actionText: isIndo ? 'Buka Modul Produksi & QC' : 'Open Production & QC',
-      allowed: canAccessModule('produksi_qc'),
+      badge: activeQcHoldCount > 0 ? `${activeQcHoldCount} HOLD` : 'QC',
+      badgeColor: activeQcHoldCount > 0 ? 'bg-rose-500 text-white font-bold animate-pulse' : 'bg-teal-100 text-teal-800 border-teal-300 font-semibold',
+      iconBg: 'bg-teal-600 text-white shadow-sm',
+      cardHover: 'hover:border-teal-500 hover:bg-teal-50/20',
+      actionText: isIndo ? 'Buka Modul QC' : 'Open QC',
+      allowed: canAccessModule('qc'),
     },
     {
       id: 'purchasing',

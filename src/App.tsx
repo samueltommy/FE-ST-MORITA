@@ -37,9 +37,14 @@ const WarehousePpicDivisionModule = lazy(() =>
     default: m.WarehousePpicDivisionModule,
   }))
 );
-const ProductionQcModule = lazy(() =>
+const ProductionModule = lazy(() =>
   import('./features/core4_production_qc/ProductionQcModule').then((m) => ({
-    default: m.ProductionQcModule,
+    default: m.ProductionModule,
+  }))
+);
+const QcModule = lazy(() =>
+  import('./features/core4_production_qc/QcModule').then((m) => ({
+    default: m.QcModule,
   }))
 );
 const ProcurementEximModule = lazy(() =>
@@ -67,6 +72,7 @@ const VALID_MODULES: ActiveModule[] = [
   'delivery',
   'warehouse_ppic',
   'master_data',
+  'production',
   'produksi_qc',
   'qc',
   'purchasing',
@@ -83,8 +89,9 @@ const MODULE_TITLES: Record<string, string> = {
   delivery: 'Delivery & Logistik',
   warehouse_ppic: 'Warehouse & PPIC',
   master_data: 'Master Data',
-  produksi_qc: 'Produksi & QC',
-  qc: 'Produksi & QC',
+  production: 'Produksi',
+  produksi_qc: 'Produksi',
+  qc: 'Quality Control (QC)',
   purchasing: 'Purchasing & Exim',
   procurement: 'Purchasing & Exim',
   finance: 'Finance & Accounting',
@@ -314,10 +321,12 @@ export default function App() {
                 <Route path="/master_data" element={guard('master_data', <WarehousePpicDivisionModule />)} />
                 <Route path="/master_data/:subFeature" element={guard('master_data', <WarehousePpicDivisionModule />)} />
 
-                <Route path="/produksi_qc" element={guard('produksi_qc', <ProductionQcModule />)} />
-                <Route path="/produksi_qc/:subFeature" element={guard('produksi_qc', <ProductionQcModule />)} />
-                <Route path="/qc" element={guard('qc', <ProductionQcModule />)} />
-                <Route path="/qc/:subFeature" element={guard('qc', <ProductionQcModule />)} />
+                <Route path="/production" element={guard('production', <ProductionModule />)} />
+                <Route path="/production/:subFeature" element={guard('production', <ProductionModule />)} />
+                <Route path="/produksi_qc" element={guard('produksi_qc', <ProductionModule />)} />
+                <Route path="/produksi_qc/:subFeature" element={guard('produksi_qc', <ProductionModule />)} />
+                <Route path="/qc" element={guard('qc', <QcModule />)} />
+                <Route path="/qc/:subFeature" element={guard('qc', <QcModule />)} />
 
                 <Route path="/purchasing" element={guard('purchasing', <ProcurementEximModule />)} />
                 <Route path="/purchasing/:subFeature" element={guard('purchasing', <ProcurementEximModule />)} />
