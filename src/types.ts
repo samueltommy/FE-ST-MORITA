@@ -102,6 +102,7 @@ export type ActiveModule =
   | 'sales'
   | 'delivery'
   | 'warehouse_ppic'
+  | 'production'
   | 'produksi_qc'
   | 'purchasing'
   | 'finance'
@@ -119,6 +120,8 @@ export type DivisionCode =
   | 'SALES'
   | 'DELIVERY'
   | 'WAREHOUSE_PPIC'
+  | 'PRODUKSI'
+  | 'QC'
   | 'PRODUKSI_QC'
   | 'PURCHASING'
   | 'FINANCE'
@@ -129,6 +132,8 @@ export const OFFICIAL_DIVISIONS: DivisionCode[] = [
   'SALES',
   'DELIVERY',
   'WAREHOUSE_PPIC',
+  'PRODUKSI',
+  'QC',
   'PRODUKSI_QC',
   'PURCHASING',
   'FINANCE',

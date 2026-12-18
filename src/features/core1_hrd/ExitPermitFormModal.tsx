@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, XCircle, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
@@ -7,10 +7,13 @@ import {
   createExitPermitApi,
   ExitPermitRecord,
   ExitPermitType,
+  getHrdTeamMembersApi,
   getMyEmployeeProfileApi,
   printHrdReport,
+  SubmissionMode,
   updateExitPermitApi,
 } from '../../services/hrdService';
+import { SubmissionModeSelector } from './SubmissionModeSelector';
 import { useAuthStore } from '../../store/useAuthStore';
 import {
   PaperFormFooter,
@@ -46,6 +49,24 @@ export const ExitPermitFormModal: React.FC<Props> = ({
     enabled: open && !record,
   });
 
+  const [submissionMode, setSubmissionMode] = useState<SubmissionMode>('SELF');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+  const [onlyWithoutAccount, setOnlyWithoutAccount] = useState(false);
+
+  const { data: teamMembersRes, isLoading: isLoadingTeamMembers } = useQuery({
+    queryKey: ['hrdTeamMembers', onlyWithoutAccount],
+    queryFn: () => getHrdTeamMembersApi({ onlyWithoutAccount }),
+    enabled: open && !record,
+    staleTime: 30_000,
+  });
+
+  const canSubmitOnBehalf = Boolean(teamMembersRes?.canSubmitOnBehalf);
+  const teamMembers = teamMembersRes?.members || [];
+  const selectedMember = useMemo(
+    () => teamMembers.find((m) => m.id === selectedEmployeeId) || null,
+    [teamMembers, selectedEmployeeId]
+  );
+
   const todayStr = new Date().toISOString().split('T')[0];
   const [permitDate, setPermitDate] = useState(todayStr);
   const [permitType, setPermitType] = useState<ExitPermitType>('SAAT_JAM_KERJA');
@@ -68,6 +89,9 @@ export const ExitPermitFormModal: React.FC<Props> = ({
       );
       setReason(record.reason || '');
     } else {
+      setSubmissionMode('SELF');
+      setSelectedEmployeeId('');
+      setOnlyWithoutAccount(false);
       setPermitDate(todayStr);
       setPermitType('SAAT_JAM_KERJA');
       setPlannedOutTime('09:00');
@@ -98,6 +122,11 @@ export const ExitPermitFormModal: React.FC<Props> = ({
       return;
     }
 
+    if (!record && submissionMode === 'ON_BEHALF' && !selectedEmployeeId) {
+      toast.error('Silakan pilih karyawan yang akan diajukan terlebih dahulu');
+      return;
+    }
+
     if (!reason.trim()) {
       toast.error('Keperluan wajib diisi');
       return;
@@ -105,6 +134,17 @@ export const ExitPermitFormModal: React.FC<Props> = ({
     setSubmitting(true);
     try {
       const payload = {
+        ...(!record
+          ? {
+              submissionMode: canSubmitOnBehalf ? submissionMode : ('SELF' as SubmissionMode),
+              ...(canSubmitOnBehalf && submissionMode === 'ON_BEHALF'
+                ? {
+                    employeeId: selectedEmployeeId,
+                    autoApproveSupervisor: true,
+                  }
+                : {}),
+            }
+          : {}),
         permitDate,
         permitType,
         plannedOutTime: plannedOutTime || undefined,
@@ -116,7 +156,11 @@ export const ExitPermitFormModal: React.FC<Props> = ({
         toast.success('Surat Ijin (RM-HRD-013) diperbarui');
       } else {
         await createExitPermitApi(payload);
-        toast.success('Surat Ijin Meninggalkan Tempat Kerja (RM-HRD-013) dikirim');
+        toast.success(
+          submissionMode === 'ON_BEHALF' && selectedMember
+            ? `Surat Ijin atas nama ${selectedMember.fullName} berhasil dikirim ke HRD`
+            : 'Surat Ijin Meninggalkan Tempat Kerja (RM-HRD-013) dikirim'
+        );
       }
       onSuccess();
       onClose();
@@ -127,11 +171,16 @@ export const ExitPermitFormModal: React.FC<Props> = ({
     }
   };
 
+  const isOnBehalfSelected = !record && canSubmitOnBehalf && submissionMode === 'ON_BEHALF';
   const displayName =
-    record?.employeeName || myProfile?.fullName || user?.fullName || user?.username || '-';
-  const displayNik = record?.employeeNik || myProfile?.nik || (user as any)?.nik || '-';
+    record?.employeeName ||
+    (isOnBehalfSelected ? selectedMember?.fullName || '(Pilih karyawan di atas)' : myProfile?.fullName || user?.fullName || user?.username || '-');
+  const displayNik =
+    record?.employeeNik ||
+    (isOnBehalfSelected ? selectedMember?.nik || '-' : myProfile?.nik || (user as any)?.nik || '-');
   const displayDept =
-    record?.department || myProfile?.department || user?.department || '-';
+    record?.department ||
+    (isOnBehalfSelected ? selectedMember?.department || '-' : myProfile?.department || user?.department || '-');
 
   const renderSig = (status?: string, byName?: string, at?: string) => {
     if (!status || status === 'PENDING') {
@@ -175,6 +224,24 @@ export const ExitPermitFormModal: React.FC<Props> = ({
     >
       <form onSubmit={handleSubmit}>
         <PaperFormHeader title="SURAT IJIN" subtitle="MENINGGALKAN TEMPAT KERJA" />
+
+        {!record && (
+          <SubmissionModeSelector
+            canSubmitOnBehalf={canSubmitOnBehalf}
+            submissionMode={submissionMode}
+            onModeChange={(mode) => {
+              setSubmissionMode(mode);
+              if (mode === 'SELF') setSelectedEmployeeId('');
+            }}
+            members={teamMembers}
+            isLoadingMembers={isLoadingTeamMembers}
+            onlyWithoutAccount={onlyWithoutAccount}
+            onOnlyWithoutAccountChange={setOnlyWithoutAccount}
+            selectedEmployeeId={selectedEmployeeId}
+            onSelectEmployeeId={setSelectedEmployeeId}
+            showLeaveQuota={false}
+          />
+        )}
 
         <PaperIdentityGrid
           name={displayName}

@@ -9,6 +9,7 @@ import {
   Save,
   X,
   Loader2,
+  Sparkles,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -19,11 +20,14 @@ import {
   deleteSalesCommissionApi,
   approveSalesCommissionApi,
   markPaidSalesCommissionApi,
+  previewCommissionSyncApi,
+  autoCalculateCommissionApi,
   listSalesEmployeesApi,
   printFinanceHtmlReport,
   extractFinanceErrorMessage,
   SalesCommissionRecord,
   SalesCommissionPayload,
+  CommissionPreviewSyncResult,
 } from '../../services/financeService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
@@ -72,6 +76,9 @@ export const SalesCommissionsTab: React.FC = () => {
   const [editingRecord, setEditingRecord] = useState<SalesCommissionRecord | null>(null);
   const [draft, setDraft] = useState<SalesCommissionPayload>(emptyDraft);
   const [voidTarget, setVoidTarget] = useState<SalesCommissionRecord | null>(null);
+  const [usePaidInvoicesOnly, setUsePaidInvoicesOnly] = useState(false);
+  const [syncPreview, setSyncPreview] = useState<CommissionPreviewSyncResult | null>(null);
+  const [isSyncingPreview, setIsSyncingPreview] = useState(false);
 
   const editingId = editingRecord?.id ?? null;
 
@@ -94,7 +101,57 @@ export const SalesCommissionsTab: React.FC = () => {
     queryFn: listSalesEmployeesApi,
   });
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['financeCommissions'] });
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['financeCommissions'] });
+    queryClient.invalidateQueries({ queryKey: ['financeApprovalsInbox'] });
+  };
+
+  const autoCalcMutation = useMutation({
+    mutationFn: (payload: SalesCommissionPayload & { usePaidInvoicesOnly?: boolean }) =>
+      autoCalculateCommissionApi(payload),
+    onSuccess: () => {
+      toast.success('Komisi Sales (Auto-Sync Invoice & SDA) berhasil dihitung & disimpan');
+      setIsAdding(false);
+      setSyncPreview(null);
+      setDraft(emptyDraft());
+      invalidate();
+    },
+    onError: (err: any) =>
+      toast.error(extractFinanceErrorMessage(err, 'Gagal menjalankan auto-calculate komisi sales')),
+  });
+
+  const handlePreviewSync = async () => {
+    if (!draft.employeeId) {
+      toast.error('Pilih Sales Person terlebih dahulu untuk menarik data Invoice & SDA');
+      return;
+    }
+    setIsSyncingPreview(true);
+    try {
+      const preview = await previewCommissionSyncApi({
+        employeeId: draft.employeeId,
+        periodMonth: draft.periodMonth,
+        periodYear: draft.periodYear,
+        usePaidInvoicesOnly,
+      });
+      setSyncPreview(preview);
+      setDraft((prev) => ({
+        ...prev,
+        existingSalesAmount: preview.existingSalesAmount,
+        existingSalesRate: preview.existingSalesRate || prev.existingSalesRate,
+        newCustomerSalesAmount: preview.newCustomerSalesAmount,
+        newCustomerRate: preview.newCustomerRate || prev.newCustomerRate,
+        newCustomerCount: preview.newCustomerCount,
+        bonusAmount: preview.bonusAmount,
+        deductionAmount: preview.deductionAmount,
+        notes: preview.notes || prev.notes,
+      }));
+      toast.success('Data omset Sales Invoice & aktivitas SDA berhasil ditarik');
+    } catch (err: any) {
+      toast.error(extractFinanceErrorMessage(err, 'Gagal menarik preview sync Invoice & SDA'));
+    } finally {
+      setIsSyncingPreview(false);
+    }
+  };
 
   const createMutation = useMutation({
     mutationFn: (payload: SalesCommissionPayload) => createSalesCommissionApi(payload),
@@ -157,12 +214,14 @@ export const SalesCommissionsTab: React.FC = () => {
 
   const startAdd = () => {
     setEditingRecord(null);
+    setSyncPreview(null);
     setDraft(emptyDraft());
     setIsAdding(true);
   };
 
   const startEdit = (c: SalesCommissionRecord) => {
     setIsAdding(false);
+    setSyncPreview(null);
     setEditingRecord(c);
     setDraft({
       employeeId: c.employeeId,
@@ -182,6 +241,7 @@ export const SalesCommissionsTab: React.FC = () => {
   const cancelEditor = () => {
     setIsAdding(false);
     setEditingRecord(null);
+    setSyncPreview(null);
     setDraft(emptyDraft());
   };
 
@@ -424,7 +484,7 @@ export const SalesCommissionsTab: React.FC = () => {
             <button
               type="button"
               onClick={handleSave}
-              disabled={createMutation.isPending || updateMutation.isPending}
+              disabled={createMutation.isPending || updateMutation.isPending || autoCalcMutation.isPending}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer disabled:opacity-50"
             >
               {createMutation.isPending || updateMutation.isPending ? (
@@ -434,9 +494,90 @@ export const SalesCommissionsTab: React.FC = () => {
               )}
               <span>Simpan Komisi</span>
             </button>
+            {isNew && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!draft.employeeId) return toast.error('Pilih Sales Person terlebih dahulu');
+                  autoCalcMutation.mutate({ ...draft, usePaidInvoicesOnly });
+                }}
+                disabled={autoCalcMutation.isPending || createMutation.isPending}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                {autoCalcMutation.isPending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
+                <span>Auto-Calculate &amp; Simpan</span>
+              </button>
+            )}
           </>
         }
       >
+        {/* Auto-Sync Strip dari Sales Invoice & SDA */}
+        <div className="mb-3 rounded-xl border border-purple-200 bg-purple-50/60 p-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-xs font-extrabold text-purple-900 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-purple-600" />
+              <span>Auto-Sync dari Sales Invoice &amp; SDA (Sales Daily Activity)</span>
+            </div>
+            <p className="text-[11px] text-purple-700">
+              Pilih Sales Person &amp; Periode di bawah, lalu tarik angka omset otomatis dari Invoice dan laporan kunjungan SDA.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-purple-900 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={usePaidInvoicesOnly}
+                onChange={(e) => setUsePaidInvoicesOnly(e.target.checked)}
+                className="rounded border-purple-300 text-purple-600"
+              />
+              <span>Hanya Invoice Lunas (Paid)</span>
+            </label>
+            <button
+              type="button"
+              onClick={handlePreviewSync}
+              disabled={isSyncingPreview || !draft.employeeId}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {isSyncingPreview ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>Tarik Data Invoice &amp; SDA</span>
+            </button>
+          </div>
+          {syncPreview && (
+            <div className="w-full pt-2 mt-1 border-t border-purple-200/80 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="bg-white rounded-lg border border-purple-100 px-2.5 py-1.5">
+                <div className="text-[10px] font-bold uppercase text-slate-400">Jumlah Invoice</div>
+                <div className="font-mono font-bold text-slate-800">
+                  {syncPreview.invoiceCount} Inv ({syncPreview.paidInvoiceCount} Paid)
+                </div>
+              </div>
+              <div className="bg-white rounded-lg border border-purple-100 px-2.5 py-1.5">
+                <div className="text-[10px] font-bold uppercase text-slate-400">Aktivitas SDA</div>
+                <div className="font-mono font-bold text-slate-800">
+                  {syncPreview.sdaVisitCount} Visit • {syncPreview.sdaCallCount} Call
+                </div>
+              </div>
+              <div className="bg-white rounded-lg border border-purple-100 px-2.5 py-1.5">
+                <div className="text-[10px] font-bold uppercase text-slate-400">Target Sales</div>
+                <div className="font-mono font-bold text-slate-800">{formatIDR(syncPreview.targetAmount)}</div>
+              </div>
+              <div className="bg-white rounded-lg border border-purple-100 px-2.5 py-1.5">
+                <div className="text-[10px] font-bold uppercase text-slate-400">Pencapaian Target</div>
+                <div className="font-mono font-extrabold text-emerald-700">
+                  {syncPreview.achievementPct.toFixed(1)}%
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full border-collapse">
             <tbody>

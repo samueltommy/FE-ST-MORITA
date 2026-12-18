@@ -8,11 +8,15 @@ export interface EmployeeFormState {
   nik: string;
   full_name: string;
   department: string;
+  has_account: boolean;
   user_level: string;
   username: string;
   email: string;
   password: string;
   employment_status: string;
+  contract_start_date: string;
+  contract_end_date: string;
+  contract_extension_count: number | '';
   identity_card_number: string;
   ktp_photo_url: string;
   kk_photo_url: string;
@@ -23,6 +27,7 @@ export interface EmployeeFormState {
   bpjs_ketenagakerjaan: string;
   place_of_birth: string;
   date_of_birth: string;
+  blood_type: string;
   religion: string;
   phone_number: string;
   address: string;
@@ -30,6 +35,7 @@ export interface EmployeeFormState {
   emergency_contact_relationship: string;
   marital_status: 'SINGLE' | 'MARRIED';
   spouse_name: string;
+  mother_name: string;
   children: EmployeeChildItem[];
   last_education: string;
   ijazah_photo_url: string;
@@ -46,11 +52,15 @@ export function createEmptyEmployeeForm(defaultDept = 'SALES'): EmployeeFormStat
     nik: `EMP-${new Date().getFullYear()}-001`,
     full_name: '',
     department: defaultDept,
+    has_account: false,
     user_level: 'L3_STAFF',
     username: '',
     email: '',
     password: '',
     employment_status: 'PERMANENT',
+    contract_start_date: '',
+    contract_end_date: '',
+    contract_extension_count: 0,
     identity_card_number: '',
     ktp_photo_url: '',
     kk_photo_url: '',
@@ -61,6 +71,7 @@ export function createEmptyEmployeeForm(defaultDept = 'SALES'): EmployeeFormStat
     bpjs_ketenagakerjaan: '',
     place_of_birth: '',
     date_of_birth: '',
+    blood_type: '',
     religion: '',
     phone_number: '+62 ',
     address: '',
@@ -68,6 +79,7 @@ export function createEmptyEmployeeForm(defaultDept = 'SALES'): EmployeeFormStat
     emergency_contact_relationship: '',
     marital_status: 'SINGLE',
     spouse_name: '',
+    mother_name: '',
     children: [],
     last_education: '',
     ijazah_photo_url: '',
@@ -111,11 +123,21 @@ export function employeeToFormState(emp: any): EmployeeFormState {
     nik: s('nik'),
     full_name: s('full_name') || String(emp?.name ?? ''),
     department: s('department') || base.department,
+    has_account: Boolean(
+      pick(emp, 'has_account') ??
+        (s('username') || pick(emp, 'keycloak_user_id') || pick(emp, 'user_id') || pick(emp, 'create_account'))
+    ),
     user_level: s('user_level') || 'L3_STAFF',
     username: s('username'),
     email: s('email'),
     password: '',
     employment_status: s('employment_status') || 'PERMANENT',
+    contract_start_date: s('contract_start_date').slice(0, 10),
+    contract_end_date: s('contract_end_date').slice(0, 10),
+    contract_extension_count:
+      pick<number>(emp, 'contract_extension_count') !== undefined
+        ? Number(pick<number>(emp, 'contract_extension_count'))
+        : 0,
     identity_card_number: s('identity_card_number'),
     ktp_photo_url: s('ktp_photo_url'),
     kk_photo_url: s('kk_photo_url'),
@@ -126,6 +148,7 @@ export function employeeToFormState(emp: any): EmployeeFormState {
     bpjs_ketenagakerjaan: s('bpjs_ketenagakerjaan'),
     place_of_birth: s('place_of_birth'),
     date_of_birth: s('date_of_birth').slice(0, 10),
+    blood_type: s('blood_type'),
     religion: s('religion'),
     phone_number: s('phone_number'),
     address: s('address'),
@@ -133,6 +156,7 @@ export function employeeToFormState(emp: any): EmployeeFormState {
     emergency_contact_relationship: s('emergency_contact_relationship'),
     marital_status: marital === 'MARRIED' ? 'MARRIED' : 'SINGLE',
     spouse_name: s('spouse_name'),
+    mother_name: s('mother_name'),
     children: normalizeChildren(emp?.children),
     last_education: s('last_education'),
     ijazah_photo_url: s('ijazah_photo_url'),
@@ -159,21 +183,29 @@ export function formStateToPayload(
     nik: f.nik.trim(),
     full_name: f.full_name.trim(),
     department: f.department,
-    user_level: f.user_level,
-    username: f.username.trim(),
-    email: f.email.trim(),
-    password: f.password,
+    has_account: f.has_account,
+    user_level: f.has_account ? f.user_level : 'L3_STAFF',
+    username: f.has_account ? nullIfEmpty(f.username) : null,
+    email: nullIfEmpty(f.email),
+    password: f.has_account && f.password ? f.password : undefined,
     employment_status: f.employment_status,
+    contract_start_date: f.employment_status === 'CONTRACT' ? nullIfEmpty(f.contract_start_date) : null,
+    contract_end_date: f.employment_status === 'CONTRACT' ? nullIfEmpty(f.contract_end_date) : null,
+    contract_extension_count:
+      f.employment_status === 'CONTRACT'
+        ? Number(f.contract_extension_count === '' ? 0 : f.contract_extension_count)
+        : null,
     identity_card_number: f.identity_card_number.trim(),
     ktp_photo_url: nullIfEmpty(f.ktp_photo_url),
     kk_photo_url: nullIfEmpty(f.kk_photo_url),
     npwp_number: nullIfEmpty(f.npwp_number),
     npwp_photo_url: nullIfEmpty(f.npwp_photo_url),
-    join_date: f.join_date,
+    join_date: (nullIfEmpty(f.join_date) ?? null) as any,
     bpjs_kesehatan: nullIfEmpty(f.bpjs_kesehatan),
     bpjs_ketenagakerjaan: nullIfEmpty(f.bpjs_ketenagakerjaan),
     place_of_birth: nullIfEmpty(f.place_of_birth),
     date_of_birth: nullIfEmpty(f.date_of_birth),
+    blood_type: nullIfEmpty(f.blood_type),
     religion: nullIfEmpty(f.religion),
     phone_number: f.phone_number.trim(),
     address: nullIfEmpty(f.address),
@@ -181,23 +213,16 @@ export function formStateToPayload(
     emergency_contact_relationship: nullIfEmpty(f.emergency_contact_relationship),
     marital_status: f.marital_status,
     spouse_name: f.marital_status === 'MARRIED' ? nullIfEmpty(f.spouse_name) : null,
+    mother_name: f.marital_status === 'SINGLE' ? nullIfEmpty(f.mother_name) : null,
     children: f.children
       .filter((c) => c.name.trim())
       .map((c) => ({ name: c.name.trim(), age: Number(c.age) || 0 })),
     last_education: nullIfEmpty(f.last_education),
     ijazah_photo_url: nullIfEmpty(f.ijazah_photo_url),
-    trainings: f.trainings
-      .filter((t) => t.name.trim())
-      .map((t) => ({
-        name: t.name.trim(),
-        organizer: t.organizer.trim(),
-        year: Number(t.year) || new Date().getFullYear(),
-        certificate_url: t.certificate_url || undefined,
-      })),
   };
 
-  if (opts.roleId) payload.role_id = opts.roleId;
-  if (opts.permissions) payload.permissions = opts.permissions;
+  if (f.has_account && opts.roleId) payload.role_id = opts.roleId;
+  if (f.has_account && opts.permissions) payload.permissions = opts.permissions;
 
   if (opts.includeSensitive) {
     if (f.basic_salary !== '') payload.basic_salary = Number(f.basic_salary);
@@ -205,7 +230,7 @@ export function formStateToPayload(
     payload.bank_account_number = nullIfEmpty(f.bank_account_number);
   }
 
-  if (!opts.includeCredentials) {
+  if (!opts.includeCredentials || !f.has_account) {
     delete (payload as any).password;
   }
   return payload;

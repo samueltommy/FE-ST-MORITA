@@ -30,9 +30,14 @@ import {
   Trash2,
   FileCheck2,
   Mail,
+  Clock,
+  ClipboardCheck,
+  Inbox,
+  Factory,
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { useRBAC } from '../../hooks/useRBAC';
+import { HRD_FEATURE_FLAGS } from '../../features/core1_hrd/hrdFeatureFlags';
 
 interface ModuleChildItem {
   id: string;
@@ -70,10 +75,8 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
   ],
   delivery: [
     { id: 'delivery_plans', label: 'Delivery Plan', icon: Calendar, endpoint: '/logistics/delivery-plans' },
-    { id: 'delivery_requests', label: 'Request DO (RDO)', icon: FileText, endpoint: '/logistics/delivery-requests' },
     { id: 'delivery_orders', label: 'Delivery Order / Surat Jalan', icon: Truck, endpoint: '/logistics/delivery-orders' },
-    { id: 'e_tracking', label: 'E-Tracking Terpadu', icon: Barcode, endpoint: '/logistics/tracking-events' },
-    { id: 'rm_stocks', label: 'RM Stock & Transfer', icon: Boxes, endpoint: '/warehouse/rm-stocks/monitoring' },
+    { id: 'delivery_monitoring', label: 'Tracker / Rekap Pengiriman IO', icon: ClipboardCheck, endpoint: '/logistics/delivery-monitoring' },
   ],
   warehouse_ppic: [
     { id: 'goods_receipts', label: 'Penerimaan Barang / Receiving LOG', icon: Truck, endpoint: '/warehouse/goods-receipts' },
@@ -81,15 +84,19 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
     { id: 'work_orders', label: 'SPK Produksi / Work Orders', icon: FileSpreadsheet, endpoint: '/production/work-orders' },
     { id: 'items', label: 'Master Item & Stok', icon: Boxes, endpoint: '/mdm/items' },
   ],
-  produksi_qc: [
-    { id: 'plans', label: 'Planning & SPK', icon: FileSpreadsheet, endpoint: '/production/plans' },
-    { id: 'outputs', label: 'Output Produksi', icon: FileText, endpoint: '/production/outputs' },
-    { id: 'stocks', label: 'Stok & HOLD QC', icon: ShieldAlert, endpoint: '/production/stocks', badge: 'HOLD', badgeColor: 'bg-rose-500 text-white' },
-    { id: 'iqc', label: 'Incoming QC (IQC)', icon: ShieldCheck, endpoint: '/qc/inspections?qc_type=IQC' },
-    { id: 'pqc', label: 'In-Process QC (PQC)', icon: CheckCircle2, endpoint: '/qc/inspections?qc_type=PQC' },
+  production: [
+    { id: 'plans', label: 'Production Plan (RM-PPIC-102)', icon: FileSpreadsheet, endpoint: '/production/plans' },
+    { id: 'spks', label: 'Surat Perintah Kerja (SPK)', icon: FileCheck2, endpoint: '/production/spks' },
+    { id: 'outputs', label: 'Output Produksi (Good & NG)', icon: FileText, endpoint: '/production/outputs' },
     { id: 'reworks', label: 'Rework / Repair', icon: History, endpoint: '/production/reworks' },
-    { id: 'oqc', label: 'Outgoing QC / COA', icon: Award, endpoint: '/qc/inspections?qc_type=OQC' },
-    { id: 'product_developments', label: 'Pengembangan Produk', icon: FlaskConical, endpoint: '/production/product-developments' },
+    { id: 'wastes', label: 'RM & Product Wastes', icon: Trash2, endpoint: '/production/wastes' },
+  ],
+  qc: [
+    { id: 'iqc', label: 'Incoming QC (IQCR)', icon: ShieldCheck, endpoint: '/qc/inspections?qc_type=IQC' },
+    { id: 'pqc', label: 'In-Process QC (PQCR)', icon: CheckCircle2, endpoint: '/qc/inspections?qc_type=PQC' },
+    { id: 'oqc', label: 'Outgoing QC & COA (OQCR)', icon: Award, endpoint: '/qc/inspections?qc_type=OQC' },
+    { id: 'stocks', label: 'Stok & Status HOLD', icon: ShieldAlert, endpoint: '/qc/stocks', badge: 'HOLD', badgeColor: 'bg-rose-500 text-white' },
+    { id: 'reworks', label: 'Re-Inspeksi Rework QC', icon: History, endpoint: '/qc/reworks' },
     { id: 'wastes', label: 'RM & Product Wastes', icon: Trash2, endpoint: '/production/wastes' },
   ],
   purchasing: [
@@ -99,14 +106,15 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
     { id: 'suppliers', label: 'Master Supplier', icon: Building2, endpoint: '/mdm/suppliers' },
   ],
   finance: [
+    { id: 'approvals_inbox', label: 'Pusat Approval Finance', icon: Inbox, endpoint: '/finance/approvals-inbox' },
     { id: 'invoices', label: 'Sales Invoice (13 Rumus)', icon: Calculator, endpoint: '/finance/invoices' },
     { id: 'payments', label: 'Pelunasan & Rekonsiliasi AR', icon: FileSpreadsheet, endpoint: '/finance/payments' },
     { id: 'ap', label: 'Account Payable (AP / Hutang)', icon: Building2, endpoint: '/finance/supplier-invoices' },
     { id: 'customer_pos', label: 'PO Customer & Incoming Order', icon: FileCheck2, endpoint: '/finance/customer-pos' },
     { id: 'commissions', label: 'Komisi Sales', icon: Award, endpoint: '/finance/commissions' },
-    { id: 'entertainments', label: 'Entertain Sales', icon: FileText, endpoint: '/finance/entertainments' },
+    { id: 'entertainments', label: 'Entertain Sales (RM-ACC-101)', icon: FileText, endpoint: '/finance/entertainments' },
     { id: 'visit_approvals', label: 'Approval Visit Luar Kota', icon: Navigation, endpoint: '/hrd/out-of-town-visits' },
-    { id: 'complaints_rma', label: 'E-Complaint & RMA / CN / DN', icon: AlertCircle, endpoint: '/finance/complaints' },
+    { id: 'complaints_rma', label: 'RMA & Credit/Debit Note', icon: AlertCircle, endpoint: '/finance/rma' },
   ],
   rnd: [
     { id: 'rnd_trials', label: 'R&D Trial Formula', icon: FlaskConical, endpoint: '/rnd/trials' },
@@ -117,9 +125,16 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
   hrd: [
     { id: 'user_management', label: 'User Management', icon: ShieldCheck, endpoint: '/user-management' },
     { id: 'employees', label: 'Database Karyawan', icon: Users, endpoint: '/hrd/employees' },
+    { id: 'trainings', label: 'Training & Sertifikat', icon: Award, endpoint: '/hrd/trainings' },
     { id: 'cuti', label: 'Pengajuan Cuti', icon: Calendar, endpoint: '/hrd/leave-requests' },
-    { id: 'sakit_izin', label: 'Sakit / Izin Lainnya', icon: FileText, endpoint: '/hrd/leave-requests' },
-    { id: 'exit_permits', label: 'Izin Meninggalkan Tempat Kerja', icon: Navigation, endpoint: '/hrd/exit-permits' },
+    { id: 'overtime', label: 'Kerja Lembur Karyawan', icon: Clock, endpoint: '/hrd/overtime-requests' },
+    { id: 'attendance', label: 'Rekap Absensi Bulanan', icon: ClipboardCheck, endpoint: '/hrd/attendance/monthly-recap' },
+    ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
+      ? [{ id: 'sakit_izin', label: 'Sakit / Izin Lainnya', icon: FileText, endpoint: '/hrd/leave-requests' }]
+      : []),
+    ...(HRD_FEATURE_FLAGS.SHOW_EXIT_PERMITS
+      ? [{ id: 'exit_permits', label: 'Izin Meninggalkan Tempat Kerja', icon: Navigation, endpoint: '/hrd/exit-permits' }]
+      : []),
     { id: 'vehicles', label: 'Kendaraan Kantor', icon: Truck, endpoint: '/hrd/vehicle-bookings' },
     { id: 'out_of_town_visits', label: 'Visit Luar Kota', icon: Send, endpoint: '/hrd/out-of-town-visits' },
   ],
@@ -152,8 +167,10 @@ const CONTENT = {
       deliverySub: 'Surat Jalan, E-Tracking, Armada',
       warehouse_ppic: 'Warehouse & PPIC',
       warehouse_ppicSub: 'LOG, Limbah, SPK, Master Item',
-      produksi_qc: 'Produksi & QC',
-      produksi_qcSub: 'Output, Inspeksi QC, Release Hold',
+      production: 'Produksi',
+      productionSub: 'Planning, SPK, Output, Rework & Wastes',
+      qc: 'Quality Control (QC)',
+      qcSub: 'IQC, PQC, OQC/COA, HOLD & Re-Inspeksi',
       purchasing: 'Pembelian (Purchasing)',
       purchasingSub: 'PR, PO, Exim Docs, Supplier',
       finance: 'Finance',
@@ -186,8 +203,10 @@ const CONTENT = {
       deliverySub: 'Delivery Order, Tracking, Fleet',
       warehouse_ppic: 'Warehouse & PPIC',
       warehouse_ppicSub: 'LOG, Waste, SPK, Master Items',
-      produksi_qc: 'Production & QC',
-      produksi_qcSub: 'Output, Inspections, Hold Release',
+      production: 'Production',
+      productionSub: 'Planning, SPK, Output, Rework & Wastes',
+      qc: 'Quality Control (QC)',
+      qcSub: 'IQC, PQC, OQC/COA, HOLD & Re-Inspect',
       purchasing: 'Purchasing',
       purchasingSub: 'PR, PO, Exim Docs, Suppliers',
       finance: 'Finance',
@@ -273,15 +292,24 @@ export const Sidebar: React.FC = () => {
       color: 'text-sky-600',
     },
     {
-      id: 'produksi_qc',
-      code: 'PRODUKSI_QC',
-      label: t.moduleNames.produksi_qc,
-      sublabel: t.moduleNames.produksi_qcSub,
-      icon: ShieldCheck,
+      id: 'production',
+      code: 'PRODUKSI',
+      label: t.moduleNames.production,
+      sublabel: t.moduleNames.productionSub,
+      icon: Factory,
       shortcut: 'Alt+4',
+      color: 'text-blue-600',
+    },
+    {
+      id: 'qc',
+      code: 'QC',
+      label: t.moduleNames.qc,
+      sublabel: t.moduleNames.qcSub,
+      icon: ShieldCheck,
+      shortcut: 'Alt+5',
       badge: activeQcHoldCount > 0 ? `${activeQcHoldCount} HOLD` : undefined,
       badgeColor: 'bg-rose-500 text-white animate-pulse',
-      color: 'text-rose-600',
+      color: 'text-teal-600',
     },
     {
       id: 'purchasing',

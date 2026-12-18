@@ -9,6 +9,9 @@ export interface ProductionQCSummary {
   plansPlanned: number;
   spkActive: number;
   spkCompleted: number;
+  outputsGoodQty: number;
+  outputsNgQty: number;
+  outputsTotal: number;
   stockAvailableBatches: number;
   stockHoldBatches: number;
   qcTotal: number;
@@ -51,11 +54,93 @@ export interface BOMAllocationItem {
   requiredQty: number;
 }
 
+export type PlanSourceType = 'IO' | 'SAMPLE_SALES' | 'COA';
+
+export interface PlanSourceOption {
+  sourceType: PlanSourceType;
+  sourceId: string;
+  incomingOrderId?: string | null;
+  incomingOrderItemId?: string | null;
+  sampleRequestId?: string | null;
+  coaInspectionId?: string | null;
+  sourceDocNumber: string;
+  customerName?: string | null;
+  area?: string | null;
+  itemId?: string | null;
+  itemCode?: string | null;
+  itemName?: string | null;
+  orderSize?: string | null;
+  targetQty: number;
+  deliverySchedule?: string | null;
+  lotNumber?: string | null;
+  status?: string | null;
+  label: string;
+}
+
+export interface SPKSectionRow {
+  no?: number | null;
+  nama_proses?: string | null;
+  operator_mesin?: string | null;
+  mulai?: string | null;
+  selesai?: string | null;
+  customer?: string | null;
+  kode_barang?: string | null;
+  lot_number?: string | null;
+  stock_inventory_id?: string | null;
+  rm_ukuran?: string | null;
+  rm_jumlah?: number | null;
+  fg_ukuran?: string | null;
+  fg_per_rm?: number | null;
+  fg_total?: number | null;
+  sisa_ukuran?: string | null;
+  sisa_ok?: number | null;
+  sisa_ng?: number | null;
+  actual_fg_ok?: number | null;
+  actual_fg_ng?: number | null;
+  keterangan?: string | null;
+}
+
+export interface SPKProcessStage {
+  enabled: boolean;
+  process_name?: string | null;
+  operator_id?: string | null;
+  operator_name?: string | null;
+  machine_line?: string | null;
+  work_start_time?: string | null;
+  work_end_time?: string | null;
+  notes?: string | null;
+  signatures?: {
+    qc_known_by?: string;
+    production_received_by?: string;
+    leader_checked_by?: string;
+    admin_created_by?: string;
+  };
+  sections: {
+    bahan_baku: SPKSectionRow[];
+    karton_box: SPKSectionRow[];
+    plastik: SPKSectionRow[];
+    paper_core: SPKSectionRow[];
+  };
+}
+
+export interface SPKProcessStagesMap {
+  process_1: SPKProcessStage;
+  process_2: SPKProcessStage;
+  process_3: SPKProcessStage;
+}
+
 export interface ProductionPlan {
   id: string;
   planNumber?: string | null;
-  spkNumber: string;
+  planSourceType: PlanSourceType;
+  incomingOrderId?: string | null;
   incomingOrderItemId?: string | null;
+  sampleRequestId?: string | null;
+  coaInspectionId?: string | null;
+  sourceDocNumber?: string | null;
+  spkNumber: string;
+  spkDate?: string | null;
+  spkRevision?: string | null;
   itemId?: string | null;
   itemCode?: string | null;
   itemName?: string | null;
@@ -72,6 +157,26 @@ export interface ProductionPlan {
   spkIssuedBy?: string | null;
   spkIssuedAt?: string | null;
   status: string;
+  productionStatusLabel?: string | null;
+  ppicPreparedBy?: string | null;
+  productionReceivedBy?: string | null;
+  periodLabel?: string | null;
+  ioNumber?: string | null;
+  customerName?: string | null;
+  area?: string | null;
+  orderSize?: string | null;
+  deliverySchedule?: string | null;
+  lotNumber?: string | null;
+  rmRequirement?: {
+    aktual_produksi?: number | string | null;
+    ukuran_qty?: string | null;
+    jumbo?: number | string | null;
+  };
+  processName?: string | null;
+  workStartTime?: string | null;
+  workEndTime?: string | null;
+  spkSections?: Record<string, SPKSectionRow[]>;
+  spkProcessStages?: SPKProcessStagesMap;
   notes?: string | null;
   createdAt?: string | null;
 }

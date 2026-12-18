@@ -31,7 +31,7 @@ import { useAppStore, appStore } from '../../store/useAppStore';
 import { PermissionClaim, RoleTier, UserProfile, UserRole, OFFICIAL_DIVISIONS } from '../../types';
 import { ROLE_DEFINITIONS, getTierBadge, canManageUsers } from '../../utils/rbac';
 import { useAuthStore } from '../../store/useAuthStore';
-import { createEmployeeApi, getEmployeesApi, updateEmployeeApi, deleteEmployeeApi, suspendEmployeeApi, resetPasswordApi, updateEmployeeAccessApi } from '../../services/hrdService';
+import { createEmployeeApi, getEmployeesApi, updateEmployeeApi, deleteEmployeeApi, suspendEmployeeApi, resetPasswordApi, updateEmployeeAccessApi, provisionEmployeeAccountApi } from '../../services/hrdService';
 import { getUserManagementRolesApi } from '../../services/userManagementService';
 import { toast } from 'sonner';
 import type { CreateEmployeePayload } from '../../services/hrdService';
@@ -64,6 +64,7 @@ import {
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
+import { ActionModal } from '../../components/shared/ActionModal';
 
 const CONTENT = {
   id: {
@@ -344,23 +345,49 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTierFilter, setSelectedTierFilter] = useState<string>('ALL');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>('ALL');
+  const [employmentStatusFilter, setEmploymentStatusFilter] = useState<
+    'ALL' | 'PERMANENT' | 'CONTRACT' | 'DAILY' | 'PROBATION' | 'INTERNSHIP' | 'RESIGNED'
+  >('ALL');
+  const [hasAccountFilter, setHasAccountFilter] = useState<'ALL' | 'true' | 'false'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [sortOption, setSortOption] = useState<string>('name_asc');
+  const [showAllExpiringContracts, setShowAllExpiringContracts] = useState(false);
 
   const queryClient = useQueryClient();
 
   // Fetch employees from backend (paginated for table)
   const { data: employeeData, isLoading: isLoadingEmployees, refetch } = useQuery({
-    queryKey: ['hrd', 'employees', currentPage, pageSize, searchQuery],
-    queryFn: () => getEmployeesApi(currentPage, pageSize, searchQuery),
+    queryKey: [
+      'hrd',
+      'employees',
+      currentPage,
+      pageSize,
+      searchQuery,
+      selectedDeptFilter,
+      employmentStatusFilter,
+      hasAccountFilter,
+    ],
+    queryFn: () =>
+      getEmployeesApi(currentPage, pageSize, searchQuery, selectedDeptFilter, {
+        employmentStatus: employmentStatusFilter,
+        hasAccount: hasAccountFilter === 'ALL' ? 'ALL' : hasAccountFilter === 'true',
+      }),
+  });
+
+  // Fetch global stats (unfiltered) so KPI cards always show accurate totals across all pages/filters
+  const { data: globalStatsData } = useQuery({
+    queryKey: ['hrd', 'employees', 'stats'],
+    queryFn: () => getEmployeesApi(1, 200),
+    staleTime: 30_000,
   });
 
   const refreshAll = () => {
     refetch();
+    queryClient.invalidateQueries({ queryKey: ['hrd', 'employees'] });
     queryClient.invalidateQueries({ queryKey: ['userManagementUsers'] });
   };
 
-  // Inline "Atur Akses & Role" expandable sub-row state (PATCH /hrd/employees/{id}/access)
+  // Modal "Atur Akses & Role" state (PATCH /hrd/employees/{id}/access)
   const [inlineAccessUserId, setInlineAccessUserId] = useState<string | null>(null);
   const [inlineAccessSaving, setInlineAccessSaving] = useState(false);
   const [inlineAccessForm, setInlineAccessForm] = useState<{
@@ -382,7 +409,33 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     queryFn: getUserManagementRolesApi,
   });
 
+  // Modal "+ Buat Akun Login" state (POST /hrd/employees/{id}/provision-account)
+  const [inlineProvisionUserId, setInlineProvisionUserId] = useState<string | null>(null);
+  const [inlineProvisionSaving, setInlineProvisionSaving] = useState(false);
+  const [inlineProvisionForm, setInlineProvisionForm] = useState<{
+    username: string;
+    email: string;
+    password: string;
+    userLevel: string;
+    departmentAccess: string[];
+  }>({
+    username: '',
+    email: '',
+    password: '',
+    userLevel: 'L3_STAFF',
+    departmentAccess: ['HRD'],
+  });
+
+  const isNoLoginAccountError = (err: any) => {
+    const status = err?.response?.status;
+    const data = err?.response?.data;
+    const code = data?.code || data?.detail?.code || '';
+    const msg = typeof data?.detail === 'string' ? data.detail : data?.message || '';
+    return status === 400 && (code === 'NO_LOGIN_ACCOUNT' || String(msg).includes('NO_LOGIN_ACCOUNT'));
+  };
+
   const openInlineAccess = (u: any) => {
+    setInlineProvisionUserId(null);
     if (inlineAccessUserId === String(u.id)) {
       setInlineAccessUserId(null);
       return;
@@ -405,6 +458,68 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     });
   };
 
+  const openInlineProvision = (u: any) => {
+    setInlineAccessUserId(null);
+    if (inlineProvisionUserId === String(u.id)) {
+      setInlineProvisionUserId(null);
+      return;
+    }
+    const raw = apiUsers.find((x) => String(x.id) === String(u.id)) || u;
+    const fullName = String(raw.fullName || raw.full_name || u.name || '');
+    const parts = fullName.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).filter(Boolean);
+    const slug = parts.length > 1 ? `${parts[0]}.${parts[parts.length - 1]}` : parts[0] || '';
+    const dept = raw.department || u.department || 'HRD';
+    const existingEmail = raw.email && raw.email !== '-' ? raw.email : u.email && u.email !== '-' ? u.email : '';
+    setInlineProvisionUserId(String(u.id));
+    setInlineProvisionForm({
+      username: slug ? slug.replace(/\./g, '_') : '',
+      email: existingEmail || (slug ? `${slug}@stmorita.co.id` : ''),
+      password: '',
+      userLevel: raw.userLevel || u.userLevel || 'L3_STAFF',
+      departmentAccess: [dept],
+    });
+  };
+
+  const handleSaveInlineProvision = async (employeeId: string, userName: string) => {
+    if (inlineProvisionForm.username.trim().length < 3) {
+      toast.error('Username minimal 3 karakter.');
+      return;
+    }
+    if (!inlineProvisionForm.email.trim()) {
+      toast.error('Email wajib diisi.');
+      return;
+    }
+    if (inlineProvisionForm.password.length < 8) {
+      toast.error('Password sementara minimal 8 karakter.');
+      return;
+    }
+    setInlineProvisionSaving(true);
+    try {
+      const res = await provisionEmployeeAccountApi(employeeId, {
+        username: inlineProvisionForm.username.trim(),
+        email: inlineProvisionForm.email.trim(),
+        password: inlineProvisionForm.password,
+        user_level: inlineProvisionForm.userLevel,
+        department_access:
+          inlineProvisionForm.departmentAccess.length > 0
+            ? inlineProvisionForm.departmentAccess
+            : undefined,
+      });
+      if (res.keycloakSynced === false) {
+        toast.warning(`Akun login ${userName} dibuat di DB, namun sinkronisasi Keycloak sedang offline.`);
+      } else {
+        toast.success(`Akun login ${userName} berhasil dibuat & tersinkron ke Keycloak.`);
+      }
+      setInlineProvisionUserId(null);
+      refreshAll();
+    } catch (err: any) {
+      const d = err?.response?.data?.detail || err?.response?.data?.message || err?.message;
+      toast.error(typeof d === 'string' ? d : 'Gagal membuat akun login karyawan');
+    } finally {
+      setInlineProvisionSaving(false);
+    }
+  };
+
   const handleSaveInlineAccess = async (employeeId: string, userName: string) => {
     setInlineAccessSaving(true);
     try {
@@ -423,7 +538,11 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       setInlineAccessUserId(null);
       refreshAll();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || err?.message || 'Gagal memperbarui akses karyawan');
+      if (isNoLoginAccountError(err)) {
+        toast.error("Karyawan belum punya akun, klik '+ Buat Akun Login' terlebih dahulu.");
+      } else {
+        toast.error(err?.response?.data?.message || err?.message || 'Gagal memperbarui akses karyawan');
+      }
     } finally {
       setInlineAccessSaving(false);
     }
@@ -714,13 +833,27 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       selectedDeptFilter === 'ALL' || u.department.toLowerCase().includes(selectedDeptFilter.toLowerCase());
 
     let matchesStatus = true;
-    if (statusFilter === 'ACTIVE') {
+    if (employmentStatusFilter !== 'ALL') {
+      matchesStatus = u.employmentStatus === employmentStatusFilter;
+    } else if (statusFilter === 'ACTIVE') {
       matchesStatus = u.status === 'ACTIVE' && u.employmentStatus !== 'RESIGNED';
     } else if (statusFilter === 'INACTIVE') {
       matchesStatus = u.status === 'SUSPENDED' || u.employmentStatus === 'RESIGNED';
     }
 
-    return matchesSearch && matchesTier && matchesDept && matchesStatus;
+    let matchesHasAccount = true;
+    if (hasAccountFilter !== 'ALL') {
+      const raw = apiUsers.find((x) => String(x.id) === String(u.id)) || {};
+      const empHasAcc =
+        typeof raw.hasAccount === 'boolean'
+          ? raw.hasAccount
+          : typeof raw.has_account === 'boolean'
+            ? raw.has_account
+            : Boolean(raw.username || raw.keycloakUserId || raw.keycloak_user_id || raw.userId || raw.user_id);
+      matchesHasAccount = hasAccountFilter === 'true' ? empHasAcc : !empHasAcc;
+    }
+
+    return matchesSearch && matchesTier && matchesDept && matchesStatus && matchesHasAccount;
   }).sort((a, b) => {
     if (sortOption === 'name_asc') return a.name.localeCompare(b.name);
     if (sortOption === 'name_desc') return b.name.localeCompare(a.name);
@@ -737,21 +870,107 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     return 0;
   });
 
-  // Calculate Global Metrics using the new 'summary' field from the backend
-  const summary = rawData?.summary || {};
+  // Calculate Global Metrics using unfiltered stats query + backend 'summary' field
+  const statsRaw: any = globalStatsData || rawData || {};
+  const summary = statsRaw?.summary || rawData?.summary || {};
+  const statsList: any[] = Array.isArray(statsRaw?.data) ? statsRaw.data : apiUsers;
+  const byEmploymentStatusMap: Record<string, number> | null =
+    summary.by_employment_status || summary.byEmploymentStatus || null;
+
+  const getEmploymentStatusCount = (code: string): number => {
+    if (byEmploymentStatusMap && typeof byEmploymentStatusMap[code] === 'number') {
+      return byEmploymentStatusMap[code];
+    }
+    return statsList.filter(
+      (e: any) => String(e?.employmentStatus || e?.employment_status || 'PERMANENT').toUpperCase() === code
+    ).length;
+  };
+
   const totalCount =
     summary.total ??
+    statsRaw?.meta?.total ??
+    statsRaw?.meta?.totalItems ??
+    statsRaw?.meta?.total_items ??
     rawData?.meta?.total ??
     rawData?.meta?.totalItems ??
     rawData?.meta?.total_items ??
-    users.length;
-  
-  // Active accounts = Total minus resigned/suspended
-  const resignedCount = summary.by_employment_status?.['RESIGNED'] || 0;
-  const activeCount = totalCount - resignedCount;
+    statsList.length;
+
+  const permanentCount = getEmploymentStatusCount('PERMANENT');
+  const contractCount = getEmploymentStatusCount('CONTRACT');
+  const dailyCount = getEmploymentStatusCount('DAILY');
+  const probationCount = getEmploymentStatusCount('PROBATION');
+  const internshipCount = getEmploymentStatusCount('INTERNSHIP');
+  const resignedCount = getEmploymentStatusCount('RESIGNED');
+  const activeCount = Math.max(0, totalCount - resignedCount);
+
+  const withAccountCount: number =
+    typeof (summary.with_account ?? summary.withAccount ?? summary.has_account ?? summary.hasAccount) === 'number'
+      ? (summary.with_account ?? summary.withAccount ?? summary.has_account ?? summary.hasAccount)
+      : statsList.filter((e: any) =>
+          typeof e?.hasAccount === 'boolean'
+            ? e.hasAccount
+            : typeof e?.has_account === 'boolean'
+              ? e.has_account
+              : Boolean(e?.username || e?.keycloakUserId || e?.keycloak_user_id || e?.userId || e?.user_id)
+        ).length;
+  const withoutAccountCount = Math.max(0, totalCount - withAccountCount);
+
+  // Deteksi karyawan kontrak (PKWT) yang kontraknya sudah habis atau akan habis dalam <= 30 hari
+  const CONTRACT_ALERT_WINDOW_DAYS = 30;
+  const expiringContracts = React.useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    return statsList
+      .filter((e: any) => {
+        const st = String(e?.employmentStatus || e?.employment_status || '').toUpperCase();
+        return st === 'CONTRACT';
+      })
+      .map((e: any) => {
+        const endDateStr = e?.contractEndDate || e?.contract_end_date || '';
+        const backendDays =
+          typeof e?.contractDaysRemaining === 'number'
+            ? e.contractDaysRemaining
+            : typeof e?.contract_days_remaining === 'number'
+              ? e.contract_days_remaining
+              : null;
+
+        let daysLeft: number | null = backendDays;
+        if (daysLeft === null && endDateStr) {
+          const parsed = new Date(endDateStr);
+          if (!Number.isNaN(parsed.getTime())) {
+            parsed.setHours(0, 0, 0, 0);
+            daysLeft = Math.ceil((parsed.getTime() - today.getTime()) / 86_400_000);
+          }
+        }
+
+        const extCount =
+          typeof e?.contractExtensionCount === 'number'
+            ? e.contractExtensionCount
+            : typeof e?.contract_extension_count === 'number'
+              ? e.contract_extension_count
+              : 0;
+
+        return {
+          id: String(e?.id || ''),
+          nik: String(e?.employeeCode || e?.employee_code || e?.nik || '-'),
+          name: String(e?.fullName || e?.full_name || e?.name || 'Tanpa Nama'),
+          department: String(e?.department || '-'),
+          endDate: endDateStr ? String(endDateStr).slice(0, 10) : '',
+          daysLeft,
+          extensionCount: extCount,
+          raw: e,
+        };
+      })
+      .filter((item) => item.daysLeft !== null && item.daysLeft <= CONTRACT_ALERT_WINDOW_DAYS)
+      .sort((a, b) => (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999));
+  }, [statsList]);
+
+  const urgentContractCount = expiringContracts.filter((c) => (c.daysLeft ?? 999) <= 7).length;
 
   // L-Counts based on user_level
-  const byLevel = summary.by_user_level || {};
+  const byLevel = summary.by_user_level || summary.byUserLevel || {};
   const l0Count = byLevel['L0_SUPER_ADMIN'] || 0;
   const l1Count = byLevel['L1_DIREKSI'] || 0;
   const l2Count = byLevel['L2_MANAGER'] || 0;
@@ -832,233 +1051,169 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
   const getRawEmp = (u: UserProfile) =>
     apiUsers.find((x) => String(x.id) === String(u.id)) || {};
 
-  const renderInlineAccessEditor = (user: UserProfile) => (
-    <div className="bg-white rounded-xl border border-violet-200 p-3.5 space-y-3 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-        <div className="font-bold text-violet-800 flex items-center gap-1.5">
-          <Shield className="w-4 h-4" />
-          <span>Atur Akses &amp; Role — {user.name}</span>
-        </div>
-        <label className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={inlineAccessForm.isActive}
-            onChange={(e) =>
-              setInlineAccessForm({ ...inlineAccessForm, isActive: e.target.checked })
-            }
-            className="accent-emerald-600"
-          />
-          <span>Akun Login Aktif</span>
-        </label>
-      </div>
+  const getHasAccount = (u: UserProfile): boolean => {
+    const raw = getRawEmp(u);
+    if (typeof raw.hasAccount === 'boolean') return raw.hasAccount;
+    if (typeof raw.has_account === 'boolean') return raw.has_account;
+    return Boolean(raw.username || raw.keycloakUserId || raw.keycloak_user_id || raw.userId || raw.user_id);
+  };
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <label className="space-y-1">
-          <span className="font-semibold text-slate-600">Level RBAC</span>
-          <select
-            value={inlineAccessForm.userLevel}
-            onChange={(e) =>
-              setInlineAccessForm({ ...inlineAccessForm, userLevel: e.target.value })
-            }
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
-          >
-            {userLevels.map((lvl) => (
-              <option key={lvl.value} value={lvl.value}>
-                {lvl.label}
-              </option>
-            ))}
-          </select>
-        </label>
+  const getUsername = (u: UserProfile): string => {
+    const raw = getRawEmp(u);
+    return raw.username || '';
+  };
 
-        <label className="space-y-1">
-          <span className="font-semibold text-slate-600">Departemen Utama</span>
-          <select
-            value={inlineAccessForm.department}
-            onChange={(e) => {
-              const nextDept = e.target.value;
-              const oldDept = inlineAccessForm.department;
-              const nextAccess = Array.from(
-                new Set([
-                  ...inlineAccessForm.departmentAccess.filter((d) => d !== oldDept),
-                  nextDept,
-                ])
-              );
-              setInlineAccessForm({
-                ...inlineAccessForm,
-                department: nextDept,
-                departmentAccess: nextAccess,
-              });
-            }}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
-          >
-            {departments.map((d) => (
-              <option key={d.value} value={d.value}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        </label>
+  const getContractDaysRemaining = (u: UserProfile): number | null => {
+    const raw = getRawEmp(u);
+    const val = raw.contractDaysRemaining ?? raw.contract_days_remaining;
+    return typeof val === 'number' ? val : null;
+  };
 
-        <label className="space-y-1">
-          <span className="font-semibold text-slate-600">Role</span>
-          <select
-            value={inlineAccessForm.roleName}
-            onChange={(e) =>
-              setInlineAccessForm({ ...inlineAccessForm, roleName: e.target.value })
-            }
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
-          >
-            <option value="">-- Default Role --</option>
-            {availableRoles.map((r) => (
-              <option key={r.id} value={r.name}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+  const renderContractDaysPill = (days: number | null) => {
+    if (days === null) return null;
+    const cls =
+      days <= 14
+        ? 'bg-rose-100 text-rose-700 border-rose-200'
+        : days <= 30
+          ? 'bg-amber-100 text-amber-700 border-amber-200'
+          : 'bg-emerald-100 text-emerald-700 border-emerald-200';
+    const label = days < 0 ? `Habis ${Math.abs(days)}h` : days === 0 ? 'Habis Hari Ini' : `Sisa ${days}h`;
+    return (
+      <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full border text-[10px] font-bold ${cls}`}>
+        {label}
+      </span>
+    );
+  };
 
-      <div className="space-y-1.5">
-        <span className="font-semibold text-slate-600 block">
-          Akses Lintas Departemen (department_access):
+  const renderAccountStatusBadge = (u: UserProfile) => {
+    const hasAcc = getHasAccount(u);
+    const uname = getUsername(u);
+    if (hasAcc) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold">
+          {uname ? `Aktif (@${uname})` : 'Aktif'}
         </span>
-        <div className="flex flex-wrap gap-1.5">
-          {OFFICIAL_DIVISIONS.map((divCode) => {
-            const checked = inlineAccessForm.departmentAccess.includes(divCode);
-            return (
-              <label
-                key={divCode}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                  checked
-                    ? 'bg-violet-50 border-violet-300 text-violet-800'
-                    : 'bg-white border-slate-200 text-slate-600'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => {
-                    const next = checked
-                      ? inlineAccessForm.departmentAccess.filter((d) => d !== divCode)
-                      : [...inlineAccessForm.departmentAccess, divCode];
-                    setInlineAccessForm({ ...inlineAccessForm, departmentAccess: next });
-                  }}
-                  className="accent-violet-600"
-                />
-                <span>{divCode}</span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+        Tanpa Akun
+      </span>
+    );
+  };
 
-      <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-        <button
-          type="button"
-          onClick={() => setInlineAccessUserId(null)}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer"
-        >
-          Batal
-        </button>
-        <button
-          type="button"
-          disabled={inlineAccessSaving}
-          onClick={() => handleSaveInlineAccess(user.id, user.name)}
-          className="px-3.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-bold cursor-pointer disabled:opacity-50"
-        >
-          {inlineAccessSaving ? 'Menyimpan...' : 'Simpan Akses & Role'}
-        </button>
-      </div>
-    </div>
-  );
-
-  const renderEmployeeActions = (user: UserProfile) => (
-    <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-      <button
-        onClick={() => {
-          const fullData = apiUsers.find((u) => String(u.id) === String(user.id)) || user;
-          setViewUserDetail(fullData);
-        }}
-        className="p-1.5 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 transition-colors cursor-pointer"
-        title="Lihat Detail Lengkap & Dokumen"
-      >
-        <Eye className="w-4 h-4" />
-      </button>
-
-      {isAuthorized && (
-        <button
-          onClick={() => handleSuspend(user.id, user.status, user.name)}
-          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-            user.status === 'ACTIVE'
-              ? 'border-amber-200 text-amber-700 hover:bg-amber-50'
-              : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
-          }`}
-          title={user.status === 'ACTIVE' ? t.actionSuspend : t.actionActivate}
-        >
-          {user.status === 'ACTIVE' ? (
-            <UserX className="w-4 h-4" />
-          ) : (
-            <UserCheck className="w-4 h-4" />
-          )}
-        </button>
-      )}
-
-      {isAuthorized && (
-        <button
-          onClick={() => handleEdit(user)}
-          className="p-1.5 rounded-lg border border-blue-200 text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
-          title="Edit Data Pegawai"
-        >
-          <Pencil className="w-4 h-4" />
-        </button>
-      )}
-
-      {isAuthorized && (
-        <button
-          onClick={() => handleDelete(user.id, user.name)}
-          className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-          title="Hapus Pegawai"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
-      )}
-
-      {isAuthorized && (
-        <button
-          type="button"
-          onClick={() => openInlineAccess(user)}
-          className={`px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-            inlineAccessUserId === String(user.id)
-              ? 'bg-violet-600 text-white border-violet-600'
-              : 'border-violet-200 text-violet-700 hover:bg-violet-50'
-          }`}
-          title="Atur Akses & Role Inline"
-        >
-          <Shield className="w-3.5 h-3.5" />
-          <span className="hidden xl:inline">Akses</span>
-        </button>
-      )}
-
-      {isAuthorized && (
+  const renderEmployeeActions = (user: UserProfile) => {
+    const hasAcc = getHasAccount(user);
+    return (
+      <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
         <button
           onClick={() => {
-            const tempPass = prompt(`Masukkan password sementara untuk ${user.name}:`);
-            if (tempPass) {
-              updateEmployeeApi(user.id, { password: tempPass } as any)
-                .then(() =>
-                  toast.success(`Password sementara untuk ${user.name} berhasil diatur.`)
-                )
-                .catch((err) => toast.error(`Gagal mengatur password: ${err.message}`));
-            }
+            const fullData = apiUsers.find((u) => String(u.id) === String(user.id)) || user;
+            setViewUserDetail(fullData);
           }}
-          className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-          title={t.actionReset}
+          className="p-1.5 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 transition-colors cursor-pointer"
+          title="Lihat Detail Lengkap & Dokumen"
         >
-          <Key className="w-4 h-4" />
+          <Eye className="w-4 h-4" />
         </button>
-      )}
-    </div>
-  );
+
+        {isAuthorized && (
+          <button
+            onClick={() => handleSuspend(user.id, user.status, user.name)}
+            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+              user.status === 'ACTIVE'
+                ? 'border-amber-200 text-amber-700 hover:bg-amber-50'
+                : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+            }`}
+            title={user.status === 'ACTIVE' ? t.actionSuspend : t.actionActivate}
+          >
+            {user.status === 'ACTIVE' ? (
+              <UserX className="w-4 h-4" />
+            ) : (
+              <UserCheck className="w-4 h-4" />
+            )}
+          </button>
+        )}
+
+        {isAuthorized && (
+          <button
+            onClick={() => handleEdit(user)}
+            className="p-1.5 rounded-lg border border-blue-200 text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
+            title="Edit Data Pegawai"
+          >
+            <Pencil className="w-4 h-4" />
+          </button>
+        )}
+
+        {isAuthorized && (
+          <button
+            onClick={() => handleDelete(user.id, user.name)}
+            className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+            title="Hapus Pegawai"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
+
+        {isAuthorized && !hasAcc && (
+          <button
+            type="button"
+            onClick={() => openInlineProvision(user)}
+            className={`px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              inlineProvisionUserId === String(user.id)
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'border-blue-200 text-blue-700 hover:bg-blue-50'
+            }`}
+            title="Buat Akun Login ERP"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>+ Buat Akun</span>
+          </button>
+        )}
+
+        {isAuthorized && hasAcc && (
+          <button
+            type="button"
+            onClick={() => openInlineAccess(user)}
+            className={`px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              inlineAccessUserId === String(user.id)
+                ? 'bg-violet-600 text-white border-violet-600'
+                : 'border-violet-200 text-violet-700 hover:bg-violet-50'
+            }`}
+            title="Atur Akses & Role"
+          >
+            <Shield className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Akses</span>
+          </button>
+        )}
+
+        {isAuthorized && hasAcc && (
+          <button
+            onClick={() => {
+              const tempPass = prompt(`Masukkan password sementara untuk ${user.name}:`);
+              if (tempPass) {
+                resetPasswordApi(user.id, tempPass)
+                  .then(() =>
+                    toast.success(`Password sementara untuk ${user.name} berhasil diatur.`)
+                  )
+                  .catch((err) => {
+                    if (isNoLoginAccountError(err)) {
+                      toast.error("Karyawan belum punya akun, klik '+ Buat Akun Login' terlebih dahulu.");
+                    } else {
+                      toast.error(`Gagal mengatur password: ${err?.response?.data?.message || err?.message}`);
+                    }
+                  });
+              }
+            }}
+            className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            title={t.actionReset}
+          >
+            <Key className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const employeeExcelDataColumns: ExcelColumn<UserProfile>[] = [
     {
@@ -1098,7 +1253,69 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       key: 'employmentStatus',
       header: 'Status Kerja',
       align: 'center',
-      getValue: (u) => u.employmentStatus || '-',
+      getValue: (u) => {
+        if (u.employmentStatus === 'DAILY') return 'Harian';
+        return findOptionLabel(employmentStatuses, u.employmentStatus) || u.employmentStatus || '-';
+      },
+      render: (u) => {
+        const label =
+          u.employmentStatus === 'DAILY'
+            ? 'Harian'
+            : findOptionLabel(employmentStatuses, u.employmentStatus) || u.employmentStatus || '-';
+        const days = u.employmentStatus === 'CONTRACT' ? getContractDaysRemaining(u) : null;
+        return (
+          <div className="inline-flex items-center gap-1.5 flex-wrap justify-center">
+            <span className="font-semibold">{label}</span>
+            {renderContractDaysPill(days)}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'contractPeriod',
+      header: 'Periode Kontrak',
+      mono: true,
+      getValue: (u) => {
+        const raw = getRawEmp(u);
+        const start = String(raw.contractStartDate || raw.contract_start_date || '').slice(0, 10);
+        const end = String(raw.contractEndDate || raw.contract_end_date || '').slice(0, 10);
+        if (!start && !end) return '-';
+        return `${start || '?'} s/d ${end || '?'}`;
+      },
+    },
+    {
+      key: 'contractExtensionCount',
+      header: 'Perpanjangan Kontrak',
+      align: 'center',
+      getValue: (u) => {
+        if (u.employmentStatus !== 'CONTRACT') return '-';
+        const raw = getRawEmp(u);
+        const ext = raw.contractExtensionCount ?? raw.contract_extension_count;
+        if (ext === undefined || ext === null) return '-';
+        return Number(ext) === 0 ? 'Kontrak Awal (0x)' : `${ext}x`;
+      },
+    },
+    {
+      key: 'bloodType',
+      header: 'Gol. Darah',
+      align: 'center',
+      getValue: (u) => {
+        const raw = getRawEmp(u);
+        return raw.bloodType || raw.blood_type || '-';
+      },
+    },
+    {
+      key: 'maritalAndFamily',
+      header: 'Status Nikah / Ibu Kandung',
+      getValue: (u) => {
+        const raw = getRawEmp(u);
+        const marital = String(raw.maritalStatus || raw.marital_status || '').toUpperCase();
+        const spouse = raw.spouseName || raw.spouse_name || '';
+        const mother = raw.motherName || raw.mother_name || '';
+        if (marital === 'MARRIED') return spouse ? `Nikah (${spouse})` : 'Nikah';
+        if (marital === 'SINGLE') return mother ? `Single • Ibu: ${mother}` : 'Single';
+        return mother ? `Ibu: ${mother}` : '-';
+      },
     },
     {
       key: 'joinDate',
@@ -1149,18 +1366,12 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       key: 'status',
       header: 'Status Akun',
       align: 'center',
-      getValue: (u) => (u.status === 'ACTIVE' ? t.statusActive : t.statusSuspended),
-      render: (u) => (
-        <span
-          className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-bold ${
-            u.status === 'ACTIVE'
-              ? 'bg-emerald-100 text-emerald-700'
-              : 'bg-rose-100 text-rose-700'
-          }`}
-        >
-          {u.status === 'ACTIVE' ? t.statusActive : t.statusSuspended}
-        </span>
-      ),
+      getValue: (u) => {
+        const hasAcc = getHasAccount(u);
+        const uname = getUsername(u);
+        return hasAcc ? (uname ? `Aktif (@${uname})` : 'Aktif') : 'Tanpa Akun';
+      },
+      render: (u) => renderAccountStatusBadge(u),
     },
   ];
 
@@ -1176,7 +1387,14 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
   ];
 
   const inlineAccessTargetUser = inlineAccessUserId
-    ? filteredUsers.find((u) => String(u.id) === inlineAccessUserId) || null
+    ? filteredUsers.find((u) => String(u.id) === inlineAccessUserId) ||
+      users.find((u) => String(u.id) === inlineAccessUserId) ||
+      null
+    : null;
+  const inlineProvisionTargetUser = inlineProvisionUserId
+    ? filteredUsers.find((u) => String(u.id) === inlineProvisionUserId) ||
+      users.find((u) => String(u.id) === inlineProvisionUserId) ||
+      null
     : null;
 
   return (
@@ -1348,6 +1566,360 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
       {/* ─── OPTION 1 / LIST: DAFTAR AKUN PEGAWAI ─── */}
       {(activeOption === 'list' || activeOption === 'all') && (
         <div className="space-y-4">
+          {/* STATISTIK DATABASE KARYAWAN */}
+          <div className="space-y-3">
+            {/* Ringkasan Utama */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setEmploymentStatusFilter('ALL');
+                  setStatusFilter('ACTIVE');
+                  setHasAccountFilter('ALL');
+                  setCurrentPage(1);
+                }}
+                className={`text-left p-4 rounded-2xl bg-white border transition-all shadow-xs hover:border-emerald-300 ${
+                  employmentStatusFilter === 'ALL' && hasAccountFilter === 'ALL' && statusFilter === 'ACTIVE'
+                    ? 'border-emerald-400 ring-2 ring-emerald-100'
+                    : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Karyawan Aktif
+                  </span>
+                  <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <UserCheck className="w-4 h-4" />
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-slate-900">{activeCount}</span>
+                  <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                    {totalCount > 0 ? Math.round((activeCount / totalCount) * 100) : 0}% aktif
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Dari total {totalCount} karyawan terdaftar
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEmploymentStatusFilter('ALL');
+                  setStatusFilter('ALL');
+                  setHasAccountFilter('ALL');
+                  setCurrentPage(1);
+                }}
+                className={`text-left p-4 rounded-2xl bg-white border transition-all shadow-xs hover:border-blue-300 ${
+                  employmentStatusFilter === 'ALL' && hasAccountFilter === 'ALL' && statusFilter === 'ALL'
+                    ? 'border-blue-400 ring-2 ring-blue-100'
+                    : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Total Database Karyawan
+                  </span>
+                  <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <Users className="w-4 h-4" />
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-slate-900">{totalCount}</span>
+                  <span className="text-xs font-semibold text-slate-500">Orang</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  {activeCount} aktif &middot; {resignedCount} resign / non-aktif
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setHasAccountFilter((prev) => (prev === 'true' ? 'ALL' : 'true'));
+                  setCurrentPage(1);
+                }}
+                className={`text-left p-4 rounded-2xl bg-white border transition-all shadow-xs hover:border-violet-300 ${
+                  hasAccountFilter === 'true'
+                    ? 'border-violet-400 ring-2 ring-violet-100'
+                    : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Akun Login ERP
+                  </span>
+                  <span className="w-8 h-8 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
+                    <Key className="w-4 h-4" />
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-slate-900">{withAccountCount}</span>
+                  <span className="text-xs font-bold text-violet-700 bg-violet-50 px-2 py-0.5 rounded-full">
+                    Punya Akun
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  {withoutAccountCount} karyawan tanpa akun login
+                </p>
+              </button>
+            </div>
+
+            {/* Rincian Berdasarkan Status Kepegawaian (Klik untuk filter cepat) */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {(
+                [
+                  {
+                    key: 'PERMANENT' as const,
+                    label: 'Tetap (PKWTT)',
+                    count: permanentCount,
+                    dot: 'bg-emerald-500',
+                    bar: 'bg-emerald-500',
+                    activeBorder: 'border-emerald-400 ring-2 ring-emerald-100 bg-emerald-50/40',
+                    badgeText: 'text-emerald-700',
+                  },
+                  {
+                    key: 'CONTRACT' as const,
+                    label: 'Kontrak (PKWT)',
+                    count: contractCount,
+                    dot: 'bg-amber-500',
+                    bar: 'bg-amber-500',
+                    activeBorder: 'border-amber-400 ring-2 ring-amber-100 bg-amber-50/40',
+                    badgeText: 'text-amber-700',
+                  },
+                  {
+                    key: 'DAILY' as const,
+                    label: 'Harian',
+                    count: dailyCount,
+                    dot: 'bg-sky-500',
+                    bar: 'bg-sky-500',
+                    activeBorder: 'border-sky-400 ring-2 ring-sky-100 bg-sky-50/40',
+                    badgeText: 'text-sky-700',
+                  },
+                  {
+                    key: 'PROBATION' as const,
+                    label: 'Probation',
+                    count: probationCount,
+                    dot: 'bg-indigo-500',
+                    bar: 'bg-indigo-500',
+                    activeBorder: 'border-indigo-400 ring-2 ring-indigo-100 bg-indigo-50/40',
+                    badgeText: 'text-indigo-700',
+                  },
+                  {
+                    key: 'INTERNSHIP' as const,
+                    label: 'Magang',
+                    count: internshipCount,
+                    dot: 'bg-violet-500',
+                    bar: 'bg-violet-500',
+                    activeBorder: 'border-violet-400 ring-2 ring-violet-100 bg-violet-50/40',
+                    badgeText: 'text-violet-700',
+                  },
+                  {
+                    key: 'RESIGNED' as const,
+                    label: 'Resign',
+                    count: resignedCount,
+                    dot: 'bg-rose-500',
+                    bar: 'bg-rose-500',
+                    activeBorder: 'border-rose-400 ring-2 ring-rose-100 bg-rose-50/40',
+                    badgeText: 'text-rose-700',
+                  },
+                ]
+              ).map((item) => {
+                const isSelected = employmentStatusFilter === item.key;
+                const pct = totalCount > 0 ? Math.round((item.count / totalCount) * 100) : 0;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setEmploymentStatusFilter((prev) => (prev === item.key ? 'ALL' : item.key));
+                      setCurrentPage(1);
+                    }}
+                    title={`Filter status ${item.label}`}
+                    className={`text-left p-3 rounded-xl border transition-all bg-white hover:border-slate-300 ${
+                      isSelected ? item.activeBorder : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 truncate">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      <span className={`text-[10px] font-bold shrink-0 ${item.badgeText}`}>
+                        {pct}%
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex items-baseline justify-between">
+                      <span className="text-xl font-black text-slate-900">{item.count}</span>
+                      {item.key === 'CONTRACT' && expiringContracts.length > 0 ? (
+                        <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-full">
+                          {expiringContracts.length} segera habis
+                        </span>
+                      ) : isSelected ? (
+                        <span className={`text-[10px] font-bold ${item.badgeText}`}>Aktif</span>
+                      ) : null}
+                    </div>
+                    <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${item.bar}`}
+                        style={{ width: `${Math.min(100, pct)}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ALERT KONTRAK PKWT SEGERA BERAKHIR / HABIS (<= 30 HARI) */}
+          {expiringContracts.length > 0 && (
+            <div
+              className={`rounded-2xl border p-4 shadow-xs space-y-3 ${
+                urgentContractCount > 0
+                  ? 'bg-rose-50/80 border-rose-200'
+                  : 'bg-amber-50/80 border-amber-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-start gap-2.5">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      urgentContractCount > 0
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    <AlertCircle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4
+                        className={`text-sm font-black ${
+                          urgentContractCount > 0 ? 'text-rose-900' : 'text-amber-900'
+                        }`}
+                      >
+                        Peringatan Masa Kontrak PKWT
+                      </h4>
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                          urgentContractCount > 0
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-amber-600 text-white'
+                        }`}
+                      >
+                        {expiringContracts.length} Karyawan (&le; 30 Hari)
+                      </span>
+                      {urgentContractCount > 0 && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                          {urgentContractCount} Kritis / Lewat
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={`text-xs mt-0.5 ${
+                        urgentContractCount > 0 ? 'text-rose-800/90' : 'text-amber-800/90'
+                      }`}
+                    >
+                      Segera lakukan evaluasi, perpanjangan kontrak PKWT, atau pengangkatan karyawan tetap sebelum masa kontrak berakhir.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmploymentStatusFilter('CONTRACT');
+                      setCurrentPage(1);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+                  >
+                    Filter Semua Kontrak
+                  </button>
+                  {expiringContracts.length > 3 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllExpiringContracts((v) => !v)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                        urgentContractCount > 0
+                          ? 'bg-rose-600 text-white hover:bg-rose-700'
+                          : 'bg-amber-600 text-white hover:bg-amber-700'
+                      }`}
+                    >
+                      {showAllExpiringContracts
+                        ? 'Tampilkan Ringkas'
+                        : `Lihat Semua (${expiringContracts.length})`}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {(showAllExpiringContracts
+                  ? expiringContracts
+                  : expiringContracts.slice(0, 3)
+                ).map((item) => {
+                  const days = item.daysLeft ?? 0;
+                  const isExpired = days < 0;
+                  const isCritical = days >= 0 && days <= 7;
+                  const badgeClass = isExpired
+                    ? 'bg-rose-600 text-white'
+                    : isCritical
+                      ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                      : 'bg-amber-100 text-amber-800 border border-amber-300';
+                  const badgeText = isExpired
+                    ? `Lewat ${Math.abs(days)} hari`
+                    : days === 0
+                      ? 'Berakhir hari ini'
+                      : `Sisa ${days} hari`;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl bg-white border border-slate-200/90 flex items-center justify-between gap-2.5 shadow-2xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-black text-slate-900 truncate">
+                            {item.name}
+                          </span>
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${badgeClass}`}>
+                            {badgeText}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="font-mono font-semibold text-slate-600">{item.nik}</span>
+                          <span>&middot;</span>
+                          <span className="truncate">{item.department}</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 flex items-center gap-1.5">
+                          <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span>
+                            Berakhir: <strong className="text-slate-700">{item.endDate || '-'}</strong>
+                          </span>
+                          {item.extensionCount > 0 && (
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              (Perpanjang ke-{item.extensionCount})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setViewUserDetail(item.raw)}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0 transition-colors"
+                      >
+                        Detail / Perpanjang
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* SEARCH & FILTERS BAR - Responsif & Anti-Terpotong */}
           <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
@@ -1356,7 +1928,10 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   placeholder={t.searchPlc}
                   className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-900 placeholder-slate-400 focus:bg-white focus:border-blue-600 outline-none transition-all"
                 />
@@ -1364,13 +1939,46 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
 
               <select
                 value={selectedDeptFilter}
-                onChange={(e) => setSelectedDeptFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 text-slate-800 text-sm font-semibold rounded-xl px-3 py-2 focus:border-blue-600 focus:bg-white outline-none w-full sm:w-auto min-w-[170px] transition-all cursor-pointer"
+                onChange={(e) => {
+                  setSelectedDeptFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="bg-slate-50 border border-slate-200 text-slate-800 text-sm font-semibold rounded-xl px-3 py-2 focus:border-blue-600 focus:bg-white outline-none w-full sm:w-auto min-w-[155px] transition-all cursor-pointer"
               >
                 <option value="ALL">Semua Divisi</option>
                 {departments.map((d: any) => (
                   <option key={d.value} value={d.value}>{d.label}</option>
                 ))}
+              </select>
+
+              <select
+                value={employmentStatusFilter}
+                onChange={(e) => {
+                  setEmploymentStatusFilter(e.target.value as any);
+                  setCurrentPage(1);
+                }}
+                className="bg-slate-50 border border-slate-200 text-slate-800 text-sm font-semibold rounded-xl px-3 py-2 focus:border-blue-600 focus:bg-white outline-none w-full sm:w-auto min-w-[150px] transition-all cursor-pointer"
+              >
+                <option value="ALL">Semua Status Kerja</option>
+                <option value="PERMANENT">Tetap (PKWTT)</option>
+                <option value="CONTRACT">Kontrak (PKWT)</option>
+                <option value="DAILY">Harian</option>
+                <option value="PROBATION">Probation</option>
+                <option value="INTERNSHIP">Magang</option>
+                <option value="RESIGNED">Resign</option>
+              </select>
+
+              <select
+                value={hasAccountFilter}
+                onChange={(e) => {
+                  setHasAccountFilter(e.target.value as 'ALL' | 'true' | 'false');
+                  setCurrentPage(1);
+                }}
+                className="bg-slate-50 border border-slate-200 text-slate-800 text-sm font-semibold rounded-xl px-3 py-2 focus:border-blue-600 focus:bg-white outline-none w-full sm:w-auto min-w-[140px] transition-all cursor-pointer"
+              >
+                <option value="ALL">Semua Akun</option>
+                <option value="true">Punya Akun ERP</option>
+                <option value="false">Tanpa Akun</option>
               </select>
 
               <select
@@ -1415,34 +2023,27 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
           </div>
 
           {tableStyle === 'excel' ? (
-            <div className="space-y-3">
-              {isAuthorized && inlineAccessTargetUser && (
-                <div className="p-3 rounded-xl bg-violet-50 border border-violet-200">
-                  {renderInlineAccessEditor(inlineAccessTargetUser)}
-                </div>
-              )}
-              <ExcelSpreadsheetTable
-                title="Database Karyawan & Akun Pegawai — Tampilan Excel"
-                subtitle="Klik baris untuk melihat detail lengkap & dokumen • Geser horizontal untuk melihat seluruh kolom"
-                columns={employeeExcelColumns}
-                rows={filteredUsers}
-                rowKey={(u) => u.id}
-                isLoading={isLoadingEmployees}
-                emptyText={t.emptyTable}
-                onRowClick={(user) => {
-                  const fullData = apiUsers.find((u) => String(u.id) === String(user.id)) || user;
-                  setViewUserDetail(fullData);
-                }}
-                pagination={{
-                  page: currentPage,
-                  totalPages,
-                  totalItems: totalCount,
-                  unitLabel: 'pegawai',
-                  onPrev: () => setCurrentPage((p) => Math.max(1, p - 1)),
-                  onNext: () => setCurrentPage((p) => Math.min(totalPages, p + 1)),
-                }}
-              />
-            </div>
+            <ExcelSpreadsheetTable
+              title="Database Karyawan & Akun Pegawai — Tampilan Excel"
+              subtitle="Klik baris untuk melihat detail lengkap & dokumen • Geser horizontal untuk melihat seluruh kolom"
+              columns={employeeExcelColumns}
+              rows={filteredUsers}
+              rowKey={(u) => u.id}
+              isLoading={isLoadingEmployees}
+              emptyText={t.emptyTable}
+              onRowClick={(user) => {
+                const fullData = apiUsers.find((u) => String(u.id) === String(user.id)) || user;
+                setViewUserDetail(fullData);
+              }}
+              pagination={{
+                page: currentPage,
+                totalPages,
+                totalItems: totalCount,
+                unitLabel: 'pegawai',
+                onPrev: () => setCurrentPage((p) => Math.max(1, p - 1)),
+                onNext: () => setCurrentPage((p) => Math.min(totalPages, p + 1)),
+              }}
+            />
           ) : (
           /* REGISTERED EMPLOYEES TABLE */
           <div className="rounded-xl bg-white border border-slate-300 shadow-xs overflow-hidden flex flex-col">
@@ -1469,8 +2070,8 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
                       const isCurrent = currentUser.id === user.id;
 
                       return (
-                        <React.Fragment key={user.id}>
                         <tr
+                          key={user.id}
                           className={`hover:bg-slate-50/80 transition-colors cursor-pointer ${
                             isCurrent ? 'bg-blue-50/40' : ''
                           }`}
@@ -1511,32 +2112,50 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
                             <div className="font-semibold text-slate-800 text-sm">
                               {findOptionLabel(departments, user.department) || user.department}
                             </div>
-                            <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
+                            <div className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap mt-0.5">
                               <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                               <span>{user.plantLocation}</span>
+                              {user.employmentStatus && (
+                                <>
+                                  <span>&bull;</span>
+                                  <span className="font-semibold text-slate-600">
+                                    {user.employmentStatus === 'DAILY'
+                                      ? 'Harian'
+                                      : findOptionLabel(employmentStatuses, user.employmentStatus) || user.employmentStatus}
+                                  </span>
+                                </>
+                              )}
+                              {user.employmentStatus === 'CONTRACT' &&
+                                renderContractDaysPill(getContractDaysRemaining(user))}
                             </div>
                           </td>
 
-                          {/* Role & Tier Badge */}
+                          {/* Role, Tier & Account Status Badge */}
                           <td className="py-3.5 px-4 border-r border-slate-200">
-                            <div className="flex flex-col gap-0.5 items-start">
-                              {user.userLevel ? (
-                                <span
-                                  className={`text-xs font-semibold px-2 py-0.5 rounded-md border ${getBadgeClass(findOptionBadge(userLevels, user.userLevel))}`}
-                                  title={findOptionDescription(userLevels, user.userLevel)}
-                                >
-                                  {findOptionLabel(userLevels, user.userLevel)}
-                                </span>
-                              ) : (
-                                <span
-                                  className={`text-xs font-semibold px-2 py-0.5 rounded-md border ${tierMeta.badgeClass}`}
-                                >
-                                  {tierMeta.pillText} &bull; Level {user.tier}
+                            <div className="flex flex-col gap-1 items-start">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {renderAccountStatusBadge(user)}
+                                {getHasAccount(user) &&
+                                  (user.userLevel ? (
+                                    <span
+                                      className={`text-xs font-semibold px-2 py-0.5 rounded-md border ${getBadgeClass(findOptionBadge(userLevels, user.userLevel))}`}
+                                      title={findOptionDescription(userLevels, user.userLevel)}
+                                    >
+                                      {findOptionLabel(userLevels, user.userLevel)}
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className={`text-xs font-semibold px-2 py-0.5 rounded-md border ${tierMeta.badgeClass}`}
+                                    >
+                                      {tierMeta.pillText} &bull; Level {user.tier}
+                                    </span>
+                                  ))}
+                              </div>
+                              {getHasAccount(user) && (
+                                <span className="text-xs text-slate-500 font-medium">
+                                  {ROLE_DEFINITIONS[user.role]?.label || user.role}
                                 </span>
                               )}
-                              <span className="text-xs text-slate-500 font-medium">
-                                {ROLE_DEFINITIONS[user.role]?.label || user.role}
-                              </span>
                             </div>
                           </td>
 
@@ -1545,16 +2164,6 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
                             {renderEmployeeActions(user)}
                           </td>
                         </tr>
-
-                        {/* Expandable Sub-Row: Atur Akses & Role Inline (Tanpa Popup) */}
-                        {isAuthorized && inlineAccessUserId === String(user.id) && (
-                          <tr className="bg-violet-50/70 border-b border-violet-200">
-                            <td colSpan={4} className="p-3.5">
-                              {renderInlineAccessEditor(user)}
-                            </td>
-                          </tr>
-                        )}
-                        </React.Fragment>
                       );
                     })
                   )}
@@ -1603,6 +2212,309 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
     </div>
   )}
 
+      {/* MODAL: Atur Akses & Role */}
+      <ActionModal
+        open={Boolean(isAuthorized && inlineAccessTargetUser)}
+        onClose={() => setInlineAccessUserId(null)}
+        title={`Atur Akses & Role — ${inlineAccessTargetUser?.name || ''}`}
+        subtitle={
+          inlineAccessTargetUser
+            ? `${inlineAccessTargetUser.nik} • ${inlineAccessTargetUser.email}`
+            : undefined
+        }
+        icon={
+          <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center">
+            <Shield className="w-4 h-4" />
+          </div>
+        }
+        maxWidthClass="max-w-2xl"
+        footer={
+          inlineAccessTargetUser && (
+            <>
+              <button
+                type="button"
+                onClick={() => setInlineAccessUserId(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={inlineAccessSaving}
+                onClick={() =>
+                  handleSaveInlineAccess(inlineAccessTargetUser.id, inlineAccessTargetUser.name)
+                }
+                className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {inlineAccessSaving ? 'Menyimpan...' : 'Simpan Akses & Role'}
+              </button>
+            </>
+          )
+        }
+      >
+        {inlineAccessTargetUser && (
+          <div className="space-y-4 text-xs">
+            <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <span className="font-semibold text-slate-700">Status Aktivasi Akun Login</span>
+              <label className="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={inlineAccessForm.isActive}
+                  onChange={(e) =>
+                    setInlineAccessForm({ ...inlineAccessForm, isActive: e.target.checked })
+                  }
+                  className="accent-emerald-600 w-4 h-4"
+                />
+                <span>Akun Login Aktif</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Level RBAC</span>
+                <select
+                  value={inlineAccessForm.userLevel}
+                  onChange={(e) =>
+                    setInlineAccessForm({ ...inlineAccessForm, userLevel: e.target.value })
+                  }
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                >
+                  {userLevels.map((lvl) => (
+                    <option key={lvl.value} value={lvl.value}>
+                      {lvl.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Departemen Utama</span>
+                <select
+                  value={inlineAccessForm.department}
+                  onChange={(e) => {
+                    const nextDept = e.target.value;
+                    const oldDept = inlineAccessForm.department;
+                    const nextAccess = Array.from(
+                      new Set([
+                        ...inlineAccessForm.departmentAccess.filter((d) => d !== oldDept),
+                        nextDept,
+                      ])
+                    );
+                    setInlineAccessForm({
+                      ...inlineAccessForm,
+                      department: nextDept,
+                      departmentAccess: nextAccess,
+                    });
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                >
+                  {departments.map((d) => (
+                    <option key={d.value} value={d.value}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Role</span>
+                <select
+                  value={inlineAccessForm.roleName}
+                  onChange={(e) =>
+                    setInlineAccessForm({ ...inlineAccessForm, roleName: e.target.value })
+                  }
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                >
+                  <option value="">-- Default Role --</option>
+                  {availableRoles.map((r) => (
+                    <option key={r.id} value={r.name}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="font-semibold text-slate-600 block">
+                Akses Lintas Departemen (department_access):
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {OFFICIAL_DIVISIONS.map((divCode) => {
+                  const checked = inlineAccessForm.departmentAccess.includes(divCode);
+                  return (
+                    <label
+                      key={divCode}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                        checked
+                          ? 'bg-violet-50 border-violet-300 text-violet-800'
+                          : 'bg-white border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = checked
+                            ? inlineAccessForm.departmentAccess.filter((d) => d !== divCode)
+                            : [...inlineAccessForm.departmentAccess, divCode];
+                          setInlineAccessForm({ ...inlineAccessForm, departmentAccess: next });
+                        }}
+                        className="accent-violet-600"
+                      />
+                      <span>{divCode}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </ActionModal>
+
+      {/* MODAL: + Buat Akun Login ERP */}
+      <ActionModal
+        open={Boolean(isAuthorized && inlineProvisionTargetUser)}
+        onClose={() => setInlineProvisionUserId(null)}
+        title={`Buat Akun Login ERP — ${inlineProvisionTargetUser?.name || ''}`}
+        subtitle={
+          inlineProvisionTargetUser
+            ? `${inlineProvisionTargetUser.nik} • ${
+                findOptionLabel(departments, inlineProvisionTargetUser.department) ||
+                inlineProvisionTargetUser.department
+              }`
+            : undefined
+        }
+        icon={
+          <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+            <UserPlus className="w-4 h-4" />
+          </div>
+        }
+        maxWidthClass="max-w-2xl"
+        footer={
+          inlineProvisionTargetUser && (
+            <>
+              <button
+                type="button"
+                onClick={() => setInlineProvisionUserId(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={inlineProvisionSaving}
+                onClick={() =>
+                  handleSaveInlineProvision(
+                    inlineProvisionTargetUser.id,
+                    inlineProvisionTargetUser.name
+                  )
+                }
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {inlineProvisionSaving ? 'Membuat Akun...' : 'Buat Akun Login'}
+              </button>
+            </>
+          )
+        }
+      >
+        {inlineProvisionTargetUser && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Username *</span>
+                <input
+                  type="text"
+                  value={inlineProvisionForm.username}
+                  onChange={(e) =>
+                    setInlineProvisionForm({ ...inlineProvisionForm, username: e.target.value })
+                  }
+                  placeholder="nama_karyawan"
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Email *</span>
+                <input
+                  type="email"
+                  value={inlineProvisionForm.email}
+                  onChange={(e) =>
+                    setInlineProvisionForm({ ...inlineProvisionForm, email: e.target.value })
+                  }
+                  placeholder="nama@stmorita.co.id"
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Password Sementara *</span>
+                <input
+                  type="text"
+                  value={inlineProvisionForm.password}
+                  onChange={(e) =>
+                    setInlineProvisionForm({ ...inlineProvisionForm, password: e.target.value })
+                  }
+                  placeholder="Min. 8 karakter"
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-600">Level RBAC *</span>
+                <select
+                  value={inlineProvisionForm.userLevel}
+                  onChange={(e) =>
+                    setInlineProvisionForm({ ...inlineProvisionForm, userLevel: e.target.value })
+                  }
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                >
+                  {userLevels.map((lvl) => (
+                    <option key={lvl.value} value={lvl.value}>
+                      {lvl.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="font-semibold text-slate-600 block">
+                Akses Lintas Departemen (department_access):
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {OFFICIAL_DIVISIONS.map((divCode) => {
+                  const checked = inlineProvisionForm.departmentAccess.includes(divCode);
+                  return (
+                    <label
+                      key={divCode}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                        checked
+                          ? 'bg-blue-50 border-blue-300 text-blue-800'
+                          : 'bg-white border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = checked
+                            ? inlineProvisionForm.departmentAccess.filter((d) => d !== divCode)
+                            : [...inlineProvisionForm.departmentAccess, divCode];
+                          setInlineProvisionForm({ ...inlineProvisionForm, departmentAccess: next });
+                        }}
+                        className="accent-blue-600"
+                      />
+                      <span>{divCode}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </ActionModal>
+
       {/* MODAL: Detail Karyawan (17 field + dokumen + upload Cara B) */}
       {viewUserDetail && (
         <EmployeeDetailModal
@@ -1610,7 +2522,7 @@ export const UserManagementModule: React.FC<{ hideHeader?: boolean }> = ({ hideH
           canViewSensitive={canViewSensitive}
           canManage={isAuthorized}
           onClose={() => setViewUserDetail(null)}
-          onUpdated={() => refetch()}
+          onUpdated={() => refreshAll()}
         />
       )}
 

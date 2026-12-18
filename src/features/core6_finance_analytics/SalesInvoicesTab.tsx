@@ -2,8 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Plus,
   Search,
-  ChevronRight,
-  ChevronDown,
+  Eye,
   Pencil,
   Printer,
   Trash2,
@@ -37,6 +36,7 @@ import {
 } from '../../services/financeService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { ActionModal } from '../../components/shared/ActionModal';
 import {
   EXCEL_CELL,
   ExcelColumn,
@@ -124,7 +124,7 @@ export const SalesInvoicesTab: React.FC<Props> = ({ canMutate }) => {
   const [calcPreview, setCalcPreview] = useState<FinanceCalculateResult | null>(null);
   const [isCalculating, setIsCalculating] = useState(false);
 
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [detailInvoice, setDetailInvoice] = useState<SalesInvoiceRecord | null>(null);
   const [inlinePayInvoiceId, setInlinePayInvoiceId] = useState<string | null>(null);
   const [inlinePayDraft, setInlinePayDraft] = useState<ArPaymentPayload>({
     paymentDate: todayStr(),
@@ -177,12 +177,16 @@ export const SalesInvoicesTab: React.FC<Props> = ({ canMutate }) => {
   });
   const customerPos = customerPosRes?.data || [];
 
-  const { data: expandedPaymentsRes, isLoading: isLoadingPayments } = useQuery({
-    queryKey: ['financeInvoicePayments', expandedId],
-    queryFn: () => listFinancePaymentsApi({ salesInvoiceId: expandedId || undefined, limit: 50 }),
-    enabled: Boolean(expandedId),
+  const activeDetailInvoice = detailInvoice
+    ? invoices.find((inv) => inv.id === detailInvoice.id) || detailInvoice
+    : null;
+
+  const { data: detailPaymentsRes, isLoading: isLoadingPayments } = useQuery({
+    queryKey: ['financeInvoicePayments', activeDetailInvoice?.id],
+    queryFn: () => listFinancePaymentsApi({ salesInvoiceId: activeDetailInvoice?.id || undefined, limit: 50 }),
+    enabled: Boolean(activeDetailInvoice?.id),
   });
-  const expandedPayments = expandedPaymentsRes?.data || [];
+  const detailPayments = detailPaymentsRes?.data || [];
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['financeInvoices'] });
@@ -567,6 +571,17 @@ export const SalesInvoicesTab: React.FC<Props> = ({ canMutate }) => {
         const hasPayment = inv.paidAmount > 0;
         return (
           <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => {
+                setDetailInvoice(inv);
+                setInlinePayInvoiceId(null);
+              }}
+              title="Detail Rumus & Riwayat AR"
+              className="p-1.5 rounded-lg border border-slate-200 hover:bg-emerald-50 text-emerald-700 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+            </button>
             {canMutate && !isPaid && !isVoid && (
               <button
                 type="button"
@@ -1092,297 +1107,104 @@ export const SalesInvoicesTab: React.FC<Props> = ({ canMutate }) => {
                   </tr>
                 ) : (
                   invoices.map((inv) => {
-                    const isExpanded = expandedId === inv.id;
                     const isPaid = inv.status === 'PAID';
                     const isVoid = inv.status === 'CANCELLED' || inv.status === 'VOID';
                     const hasPayment = inv.paidAmount > 0;
 
                     return (
-                      <React.Fragment key={inv.id}>
-                        <tr className={`hover:bg-slate-50/80 transition-colors ${isVoid ? 'opacity-60' : ''}`}>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">
+                      <tr
+                        key={inv.id}
+                        onClick={() => {
+                          setDetailInvoice(inv);
+                          setInlinePayInvoiceId(null);
+                        }}
+                        className={`hover:bg-slate-50/80 transition-colors cursor-pointer ${isVoid ? 'opacity-60' : ''}`}
+                      >
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 text-blue-700 hover:underline">
+                            {inv.invoiceNumber}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">
+                          <div className="font-medium text-slate-800">{inv.invoiceDate}</div>
+                          <div className="text-xs text-slate-400">JT: {inv.dueDate || '-'}</div>
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200">
+                          <div className="font-semibold text-slate-800">{inv.customerName}</div>
+                          <div className="text-xs text-slate-500">
+                            PO: {inv.customerPoNumber || '-'}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200">
+                          <div className="text-slate-700 font-medium">
+                            {INVOICE_TYPE_LABELS[inv.invoiceType] || inv.invoiceType}
+                          </div>
+                          <div className="text-xs text-blue-600 font-semibold">
+                            Rumus #{inv.formulaId}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">
+                          <div className="font-mono text-slate-700">{inv.taxFactureNumber || '-'}</div>
+                          <div className="text-xs text-slate-400">{inv.taxPeriod || inv.paymentTerm || '-'}</div>
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                          {formatIDR(inv.grandTotal)}
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono text-emerald-700 whitespace-nowrap">
+                          {formatIDR(inv.paidAmount)}
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono font-bold text-amber-700 whitespace-nowrap">
+                          {formatIDR(inv.outstandingAmount)}
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 text-center">{getStatusBadge(inv.status)}</td>
+                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setExpandedId(isExpanded ? null : inv.id)}
-                              className="inline-flex items-center gap-1 hover:text-blue-700 cursor-pointer"
-                              title="Lihat rincian rumus & riwayat pelunasan"
+                              onClick={() => {
+                                setDetailInvoice(inv);
+                                setInlinePayInvoiceId(null);
+                              }}
+                              title="Detail Rumus & Riwayat AR"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-emerald-50 text-emerald-700 cursor-pointer"
                             >
-                              {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                              <span>{inv.invoiceNumber}</span>
+                              <Eye className="w-4 h-4" />
                             </button>
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">
-                            <div className="font-medium text-slate-800">{inv.invoiceDate}</div>
-                            <div className="text-xs text-slate-400">JT: {inv.dueDate || '-'}</div>
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200">
-                            <div className="font-semibold text-slate-800">{inv.customerName}</div>
-                            <div className="text-xs text-slate-500">
-                              PO: {inv.customerPoNumber || '-'}
-                            </div>
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200">
-                            <div className="text-slate-700 font-medium">
-                              {INVOICE_TYPE_LABELS[inv.invoiceType] || inv.invoiceType}
-                            </div>
-                            <div className="text-xs text-blue-600 font-semibold">
-                              Rumus #{inv.formulaId}
-                            </div>
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">
-                            <div className="font-mono text-slate-700">{inv.taxFactureNumber || '-'}</div>
-                            <div className="text-xs text-slate-400">{inv.taxPeriod || inv.paymentTerm || '-'}</div>
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
-                            {formatIDR(inv.grandTotal)}
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono text-emerald-700 whitespace-nowrap">
-                            {formatIDR(inv.paidAmount)}
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono font-bold text-amber-700 whitespace-nowrap">
-                            {formatIDR(inv.outstandingAmount)}
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 text-center">{getStatusBadge(inv.status)}</td>
-                          <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              {canMutate && !isPaid && !isVoid && (
-                                <button
-                                  type="button"
-                                  onClick={() => startEdit(inv)}
-                                  title="Edit Invoice"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                              )}
+                            {canMutate && !isPaid && !isVoid && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  printFinanceInvoice(inv.id).catch((e) =>
-                                    toast.error(e?.message || 'Gagal mencetak invoice')
-                                  )
-                                }
-                                title="Cetak Invoice"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                onClick={() => startEdit(inv)}
+                                title="Edit Invoice"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
                               >
-                                <Printer className="w-4 h-4" />
+                                <Pencil className="w-4 h-4" />
                               </button>
-                              {canMutate && !hasPayment && !isVoid && (
-                                <button
-                                  type="button"
-                                  onClick={() => setVoidTarget(inv)}
-                                  title="Void / Batal"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-
-                        {/* Expandable Sub-Row: Formula Breakdown + AR Payment History + Inline Quick Payment */}
-                        {isExpanded && (
-                          <tr className="bg-slate-50/90 border-b border-slate-200">
-                            <td colSpan={10} className="p-4 space-y-3">
-                              {/* Formula breakdown strip */}
-                              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 bg-white rounded-xl border border-slate-200 p-3 text-xs">
-                                <div>
-                                  <div className="text-slate-400">TOT Barang</div>
-                                  <div className="font-mono font-bold">{formatIDR(inv.totalOrderAmount)}</div>
-                                </div>
-                                <div>
-                                  <div className="text-slate-400">Freight</div>
-                                  <div className="font-mono font-bold">{formatIDR(inv.freightCost)}</div>
-                                </div>
-                                <div>
-                                  <div className="text-slate-400">Diskon</div>
-                                  <div className="font-mono font-bold">{formatIDR(inv.discountAmount)}</div>
-                                </div>
-                                <div>
-                                  <div className="text-slate-400">Pot. UM / Retensi</div>
-                                  <div className="font-mono font-bold">
-                                    {formatIDR(inv.downPaymentDeduction + inv.retentionDeduction)}
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className="text-slate-400">DPP</div>
-                                  <div className="font-mono font-bold text-slate-800">{formatIDR(inv.dpp)}</div>
-                                </div>
-                                <div>
-                                  <div className="text-slate-400">PPN ({inv.ppnRate}%)</div>
-                                  <div className="font-mono font-bold text-blue-700">{formatIDR(inv.ppnAmount)}</div>
-                                </div>
-                                <div>
-                                  <div className="text-slate-400">PPh ({inv.pphRate}%)</div>
-                                  <div className="font-mono font-bold text-rose-700">{formatIDR(inv.pphAmount)}</div>
-                                </div>
-                                <div>
-                                  <div className="text-slate-400">Grand Total</div>
-                                  <div className="font-mono font-extrabold text-emerald-700">{formatIDR(inv.grandTotal)}</div>
-                                </div>
-                              </div>
-
-                              {/* AR Payments sub-table */}
-                              <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-bold text-slate-700">
-                                    Riwayat Pelunasan AR ({expandedPayments.length})
-                                  </span>
-                                  {canMutate && !isPaid && !isVoid && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setInlinePayInvoiceId(inv.id);
-                                        setInlinePayDraft({
-                                          paymentDate: todayStr(),
-                                          paymentAmount: inv.outstandingAmount,
-                                          paymentMethod: 'BANK_TRANSFER',
-                                          bankAccount: '',
-                                          referenceNumber: '',
-                                          notes: '',
-                                        });
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
-                                    >
-                                      <Plus className="w-3.5 h-3.5" />
-                                      <span>Catat Pembayaran</span>
-                                    </button>
-                                  )}
-                                </div>
-
-                                {inlinePayInvoiceId === inv.id && (
-                                  <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end text-xs">
-                                    <label className="space-y-0.5">
-                                      <span className="text-[11px] font-semibold text-slate-600">Tgl Bayar</span>
-                                      <input
-                                        type="date"
-                                        value={inlinePayDraft.paymentDate}
-                                        onChange={(e) => setInlinePayDraft({ ...inlinePayDraft, paymentDate: e.target.value })}
-                                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                                      />
-                                    </label>
-                                    <label className="space-y-0.5">
-                                      <span className="text-[11px] font-semibold text-slate-600">Nominal</span>
-                                      <input
-                                        type="number"
-                                        value={inlinePayDraft.paymentAmount}
-                                        onChange={(e) =>
-                                          setInlinePayDraft({ ...inlinePayDraft, paymentAmount: Number(e.target.value) })
-                                        }
-                                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-mono"
-                                      />
-                                    </label>
-                                    <label className="space-y-0.5">
-                                      <span className="text-[11px] font-semibold text-slate-600">Metode</span>
-                                      <select
-                                        value={inlinePayDraft.paymentMethod}
-                                        onChange={(e) =>
-                                          setInlinePayDraft({
-                                            ...inlinePayDraft,
-                                            paymentMethod: e.target.value as ArPaymentPayload['paymentMethod'],
-                                          })
-                                        }
-                                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                                      >
-                                        <option value="BANK_TRANSFER">BANK TRANSFER</option>
-                                        <option value="CASH">CASH</option>
-                                        <option value="GIRO">GIRO</option>
-                                        <option value="CHEQUE">CHEQUE</option>
-                                        <option value="VIRTUAL_ACCOUNT">VIRTUAL ACCOUNT</option>
-                                      </select>
-                                    </label>
-                                    <label className="space-y-0.5">
-                                      <span className="text-[11px] font-semibold text-slate-600">Rekening</span>
-                                      <input
-                                        type="text"
-                                        placeholder="BCA / Mandiri..."
-                                        value={inlinePayDraft.bankAccount || ''}
-                                        onChange={(e) => setInlinePayDraft({ ...inlinePayDraft, bankAccount: e.target.value })}
-                                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                                      />
-                                    </label>
-                                    <label className="space-y-0.5">
-                                      <span className="text-[11px] font-semibold text-slate-600">No. Referensi</span>
-                                      <input
-                                        type="text"
-                                        placeholder="TRF-001"
-                                        value={inlinePayDraft.referenceNumber || ''}
-                                        onChange={(e) => setInlinePayDraft({ ...inlinePayDraft, referenceNumber: e.target.value })}
-                                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                                      />
-                                    </label>
-                                    <div className="flex gap-1 justify-end">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          inlinePayMutation.mutate({ invoiceId: inv.id, payload: inlinePayDraft })
-                                        }
-                                        disabled={inlinePayMutation.isPending}
-                                        className="px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                                      >
-                                        Simpan
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setInlinePayInvoiceId(null)}
-                                        className="px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-700 text-xs font-bold cursor-pointer"
-                                      >
-                                        Batal
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
-
-                                {isLoadingPayments ? (
-                                  <div className="text-xs text-slate-400 py-2">Memuat riwayat pembayaran...</div>
-                                ) : expandedPayments.length === 0 ? (
-                                  <div className="text-xs text-slate-400 py-2">Belum ada mutasi pelunasan untuk invoice ini.</div>
-                                ) : (
-                                  <table className="w-full text-xs">
-                                    <thead>
-                                      <tr className="text-[11px] text-slate-500 uppercase border-b border-slate-200">
-                                        <th className="py-1.5 text-left">No. Pembayaran</th>
-                                        <th className="py-1.5 text-left">Tanggal</th>
-                                        <th className="py-1.5 text-left">Metode &amp; Rekening</th>
-                                        <th className="py-1.5 text-left">Referensi</th>
-                                        <th className="py-1.5 text-right">Nominal</th>
-                                        <th className="py-1.5 text-center">Rekonsiliasi</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                      {expandedPayments.map((p) => (
-                                        <tr key={p.id}>
-                                          <td className="py-1.5 font-mono font-semibold">{p.paymentNumber}</td>
-                                          <td className="py-1.5">{p.paymentDate}</td>
-                                          <td className="py-1.5">
-                                            {p.paymentMethod} {p.bankAccount ? `(${p.bankAccount})` : ''}
-                                          </td>
-                                          <td className="py-1.5 font-mono">{p.referenceNumber || '-'}</td>
-                                          <td className="py-1.5 text-right font-mono font-bold text-emerald-700">
-                                            {formatIDR(p.paymentAmount)}
-                                          </td>
-                                          <td className="py-1.5 text-center">
-                                            {p.reconciliationStatus === 'RECONCILED' ? (
-                                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold">
-                                                <CheckCircle2 className="w-3 h-3" /> RECONCILED
-                                              </span>
-                                            ) : (
-                                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[11px] font-bold">
-                                                UNRECONCILED
-                                              </span>
-                                            )}
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                printFinanceInvoice(inv.id).catch((e) =>
+                                  toast.error(e?.message || 'Gagal mencetak invoice')
+                                )
+                              }
+                              title="Cetak Invoice"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            {canMutate && !hasPayment && !isVoid && (
+                              <button
+                                type="button"
+                                onClick={() => setVoidTarget(inv)}
+                                title="Void / Batal"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })
                 )}
@@ -1416,6 +1238,296 @@ export const SalesInvoicesTab: React.FC<Props> = ({ canMutate }) => {
           </div>
         </div>
       )}
+
+      {/* Detail Modal: Breakdown 13 Rumus Kalkulasi & Riwayat Pembayaran AR */}
+      <ActionModal
+        open={Boolean(activeDetailInvoice)}
+        onClose={() => {
+          setDetailInvoice(null);
+          setInlinePayInvoiceId(null);
+        }}
+        title={activeDetailInvoice ? `Detail Invoice ${activeDetailInvoice.invoiceNumber}` : 'Detail Sales Invoice'}
+        subtitle={
+          activeDetailInvoice
+            ? `${activeDetailInvoice.customerName} • ${INVOICE_TYPE_LABELS[activeDetailInvoice.invoiceType] || activeDetailInvoice.invoiceType} • Rumus #${activeDetailInvoice.formulaId} • JT: ${activeDetailInvoice.dueDate || '-'}`
+            : undefined
+        }
+        icon={<Calculator className="w-5 h-5 text-blue-600" />}
+        maxWidthClass="max-w-4xl"
+        footer={
+          activeDetailInvoice ? (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  printFinanceInvoice(activeDetailInvoice.id).catch((e) =>
+                    toast.error(e?.message || 'Gagal mencetak invoice')
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak Invoice</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailInvoice(null);
+                  setInlinePayInvoiceId(null);
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {activeDetailInvoice && (() => {
+          const inv = activeDetailInvoice;
+          const isPaid = inv.status === 'PAID';
+          const isVoid = inv.status === 'CANCELLED' || inv.status === 'VOID';
+          return (
+            <div className="space-y-4">
+              {/* Meta & Status Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600">
+                  <span>
+                    <strong>Tgl Invoice:</strong> {inv.invoiceDate || '-'}
+                  </span>
+                  <span>
+                    <strong>No. PO:</strong> <span className="font-mono">{inv.customerPoNumber || '-'}</span>
+                  </span>
+                  <span>
+                    <strong>Faktur Pajak:</strong> <span className="font-mono">{inv.taxFactureNumber || '-'}</span>
+                  </span>
+                  <span>
+                    <strong>Term:</strong> {inv.paymentTerm || '-'}
+                  </span>
+                </div>
+                <div>{getStatusBadge(inv.status)}</div>
+              </div>
+
+              {/* Breakdown 13 Rumus Kalkulasi */}
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                  Breakdown 13 Rumus Kalkulasi (Rumus #{inv.formulaId})
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="text-slate-400">TOT Barang</div>
+                    <div className="font-mono font-bold text-slate-800 mt-0.5">{formatIDR(inv.totalOrderAmount)}</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="text-slate-400">Freight</div>
+                    <div className="font-mono font-bold text-slate-800 mt-0.5">{formatIDR(inv.freightCost)}</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="text-slate-400">Diskon</div>
+                    <div className="font-mono font-bold text-slate-800 mt-0.5">{formatIDR(inv.discountAmount)}</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="text-slate-400">Pot. UM / DP</div>
+                    <div className="font-mono font-bold text-slate-800 mt-0.5">{formatIDR(inv.downPaymentDeduction)}</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="text-slate-400">Pot. Retensi</div>
+                    <div className="font-mono font-bold text-slate-800 mt-0.5">{formatIDR(inv.retentionDeduction)}</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-300 bg-slate-50 p-3">
+                    <div className="text-slate-500 font-semibold">DPP</div>
+                    <div className="font-mono font-bold text-slate-900 mt-0.5">{formatIDR(inv.dpp)}</div>
+                  </div>
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3">
+                    <div className="text-blue-600 font-semibold">PPN ({inv.ppnRate}%)</div>
+                    <div className="font-mono font-bold text-blue-700 mt-0.5">{formatIDR(inv.ppnAmount)}</div>
+                  </div>
+                  <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3">
+                    <div className="text-rose-600 font-semibold">PPh ({inv.pphRate}%)</div>
+                    <div className="font-mono font-bold text-rose-700 mt-0.5">{formatIDR(inv.pphAmount)}</div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3">
+                    <div className="text-emerald-700 font-semibold">Grand Total</div>
+                    <div className="font-mono font-extrabold text-emerald-700 mt-0.5">{formatIDR(inv.grandTotal)}</div>
+                  </div>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                    <div className="text-amber-700 font-semibold">Sisa (Outstanding)</div>
+                    <div className="font-mono font-extrabold text-amber-700 mt-0.5">{formatIDR(inv.outstandingAmount)}</div>
+                  </div>
+                </div>
+                {inv.notes && (
+                  <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                    <strong>Catatan:</strong> {inv.notes}
+                  </div>
+                )}
+              </div>
+
+              {/* Riwayat Pembayaran AR */}
+              <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                    Riwayat Pembayaran AR ({detailPayments.length}) — Terbayar: {formatIDR(inv.paidAmount)}
+                  </span>
+                  {canMutate && !isPaid && !isVoid && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInlinePayInvoiceId(inv.id);
+                        setInlinePayDraft({
+                          paymentDate: todayStr(),
+                          paymentAmount: inv.outstandingAmount,
+                          paymentMethod: 'BANK_TRANSFER',
+                          bankAccount: '',
+                          referenceNumber: '',
+                          notes: '',
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Catat Pembayaran</span>
+                    </button>
+                  )}
+                </div>
+
+                {inlinePayInvoiceId === inv.id && (
+                  <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end text-xs">
+                    <label className="space-y-0.5">
+                      <span className="text-[11px] font-semibold text-slate-600">Tgl Bayar</span>
+                      <input
+                        type="date"
+                        value={inlinePayDraft.paymentDate}
+                        onChange={(e) => setInlinePayDraft({ ...inlinePayDraft, paymentDate: e.target.value })}
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[11px] font-semibold text-slate-600">Nominal</span>
+                      <input
+                        type="number"
+                        value={inlinePayDraft.paymentAmount}
+                        onChange={(e) =>
+                          setInlinePayDraft({ ...inlinePayDraft, paymentAmount: Number(e.target.value) })
+                        }
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-mono"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[11px] font-semibold text-slate-600">Metode</span>
+                      <select
+                        value={inlinePayDraft.paymentMethod}
+                        onChange={(e) =>
+                          setInlinePayDraft({
+                            ...inlinePayDraft,
+                            paymentMethod: e.target.value as ArPaymentPayload['paymentMethod'],
+                          })
+                        }
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
+                      >
+                        <option value="BANK_TRANSFER">BANK TRANSFER</option>
+                        <option value="CASH">CASH</option>
+                        <option value="GIRO">GIRO</option>
+                        <option value="CHEQUE">CHEQUE</option>
+                        <option value="VIRTUAL_ACCOUNT">VIRTUAL ACCOUNT</option>
+                      </select>
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[11px] font-semibold text-slate-600">Rekening</span>
+                      <input
+                        type="text"
+                        placeholder="BCA / Mandiri..."
+                        value={inlinePayDraft.bankAccount || ''}
+                        onChange={(e) => setInlinePayDraft({ ...inlinePayDraft, bankAccount: e.target.value })}
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[11px] font-semibold text-slate-600">No. Referensi</span>
+                      <input
+                        type="text"
+                        placeholder="TRF-001"
+                        value={inlinePayDraft.referenceNumber || ''}
+                        onChange={(e) => setInlinePayDraft({ ...inlinePayDraft, referenceNumber: e.target.value })}
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
+                      />
+                    </label>
+                    <div className="flex gap-1 justify-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          inlinePayMutation.mutate({ invoiceId: inv.id, payload: inlinePayDraft })
+                        }
+                        disabled={inlinePayMutation.isPending}
+                        className="px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        Simpan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInlinePayInvoiceId(null)}
+                        className="px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-700 text-xs font-bold cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isLoadingPayments ? (
+                  <div className="text-xs text-slate-400 py-3 text-center">
+                    <Loader2 className="w-4 h-4 animate-spin inline mr-1.5" /> Memuat riwayat pembayaran...
+                  </div>
+                ) : detailPayments.length === 0 ? (
+                  <div className="text-xs text-slate-400 py-3 text-center">
+                    Belum ada mutasi pelunasan untuk invoice ini.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="text-[11px] text-slate-500 uppercase border-b border-slate-200">
+                          <th className="py-2 text-left">No. Pembayaran</th>
+                          <th className="py-2 text-left">Tanggal</th>
+                          <th className="py-2 text-left">Metode &amp; Rekening</th>
+                          <th className="py-2 text-left">Referensi</th>
+                          <th className="py-2 text-right">Nominal</th>
+                          <th className="py-2 text-center">Rekonsiliasi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {detailPayments.map((p) => (
+                          <tr key={p.id}>
+                            <td className="py-2 font-mono font-semibold">{p.paymentNumber}</td>
+                            <td className="py-2">{p.paymentDate}</td>
+                            <td className="py-2">
+                              {p.paymentMethod} {p.bankAccount ? `(${p.bankAccount})` : ''}
+                            </td>
+                            <td className="py-2 font-mono">{p.referenceNumber || '-'}</td>
+                            <td className="py-2 text-right font-mono font-bold text-emerald-700">
+                              {formatIDR(p.paymentAmount)}
+                            </td>
+                            <td className="py-2 text-center">
+                              {p.reconciliationStatus === 'RECONCILED' ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold">
+                                  <CheckCircle2 className="w-3 h-3" /> RECONCILED
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[11px] font-bold">
+                                  UNRECONCILED
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </ActionModal>
 
       {/* Soft Delete / Void Confirmation */}
       <ConfirmActionModal

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { useRBAC } from '../../hooks/useRBAC';
+import { HRD_FEATURE_FLAGS } from '../../features/core1_hrd/hrdFeatureFlags';
 import type { ActiveModule } from '../../types';
 
 interface Props {
@@ -68,19 +69,17 @@ export const UniversalDataEntryModal: React.FC<Props> = ({ isOpen, onClose }) =>
     },
     {
       moduleId: 'delivery',
-      title: 'Delivery & RM Stock',
+      title: 'Delivery / Logistik',
       desc: isEn
-        ? 'Delivery Plan, Request DO (RDO), Surat Jalan DO, E-Tracking, & RM Stock Transfer'
-        : 'Delivery Plan, Request DO (RDO), Surat Jalan DO, E-Tracking, & Mutasi RM Stock',
+        ? 'Delivery Plan & Delivery Order / Surat Jalan (DO)'
+        : 'Delivery Plan & Penerbitan Delivery Order / Surat Jalan (DO)',
       icon: Truck,
       color: 'bg-cyan-50 text-cyan-700 border-cyan-200',
       badge: 'DELIVERY',
       items: [
         { label: 'Delivery Plan', subFeatureId: 'delivery_plans' },
-        { label: 'Request DO (RDO)', subFeatureId: 'delivery_requests' },
         { label: 'Delivery Order / Surat Jalan', subFeatureId: 'delivery_orders' },
-        { label: 'E-Tracking Terpadu', subFeatureId: 'e_tracking' },
-        { label: 'RM Stock & Transfer', subFeatureId: 'rm_stocks' },
+        { label: 'Tracker / Rekap Pengiriman IO', subFeatureId: 'delivery_monitoring' },
       ],
     },
     {
@@ -174,16 +173,23 @@ export const UniversalDataEntryModal: React.FC<Props> = ({ isOpen, onClose }) =>
       moduleId: 'hrd',
       title: 'HRD & Personalia',
       desc: isEn
-        ? 'Employee Database, Leave Requests, Sick/Permits, Exit Permits, Vehicles, & Visits'
-        : 'Database Karyawan, Cuti, Sakit/Izin, Keluar Kantor, Kendaraan, & Visit Luar Kota',
+        ? 'Employee Database, Training, Leave Requests, Vehicles, & Out-of-Town Visits'
+        : 'Database Karyawan, Training, Cuti, Kendaraan Kantor, & Visit Luar Kota',
       icon: Users,
       color: 'bg-purple-50 text-purple-700 border-purple-200',
       badge: 'HRD',
       items: [
         ...(isHrdAdmin ? [{ label: 'Database Karyawan', subFeatureId: 'employees' }] : []),
+        { label: 'Training & Sertifikat', subFeatureId: 'trainings' },
         { label: 'Pengajuan Cuti', subFeatureId: 'cuti' },
-        { label: 'Sakit / Izin Lainnya', subFeatureId: 'sakit_izin' },
-        { label: 'Izin Meninggalkan Tempat Kerja', subFeatureId: 'exit_permits' },
+        { label: 'Kerja Lembur Karyawan', subFeatureId: 'overtime' },
+        { label: 'Rekap Absensi Bulanan', subFeatureId: 'attendance' },
+        ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
+          ? [{ label: 'Sakit / Izin Lainnya', subFeatureId: 'sakit_izin' }]
+          : []),
+        ...(HRD_FEATURE_FLAGS.SHOW_EXIT_PERMITS
+          ? [{ label: 'Izin Meninggalkan Tempat Kerja', subFeatureId: 'exit_permits' }]
+          : []),
         { label: 'Kendaraan Kantor', subFeatureId: 'vehicles' },
         { label: 'Visit Luar Kota', subFeatureId: 'out_of_town_visits' },
       ],

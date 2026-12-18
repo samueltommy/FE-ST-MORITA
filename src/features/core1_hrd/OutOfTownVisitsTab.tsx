@@ -82,7 +82,11 @@ export const OutOfTownVisitsTab: React.FC = () => {
     enabled: modalOpen,
   });
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['hrdOutOfTownVisits'] });
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['hrdOutOfTownVisits'] });
+    queryClient.invalidateQueries({ queryKey: ['hrdAttendanceMonthlyRecap'] });
+    queryClient.invalidateQueries({ queryKey: ['hrdAttendanceDailyLogs'] });
+  };
 
   const hrdMutation = useMutation({
     mutationFn: ({ id, action }: { id: string; action: 'APPROVE' | 'REJECT' }) =>

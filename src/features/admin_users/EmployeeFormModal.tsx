@@ -12,7 +12,6 @@ import {
   IdCard,
   Users,
   GraduationCap,
-  Award,
   Wallet,
   Phone,
 } from 'lucide-react';
@@ -31,6 +30,7 @@ import {
   DEFAULT_MARITAL_STATUSES,
   DEFAULT_EDUCATIONS,
   DEFAULT_RELIGIONS,
+  BLOOD_TYPE_OPTIONS,
 } from '../../hooks/useSystemChoices';
 import { CustomAccessMatrix } from '../../components/rbac/CustomAccessMatrix';
 import {
@@ -107,12 +107,34 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   const { data: allChoices } = useSystemChoices();
   const departments = asOptions(allChoices?.departments, DEFAULT_DIVISIONS);
   const userLevels = asOptions(allChoices?.userLevels, DEFAULT_USER_LEVELS);
-  const employmentStatuses = asOptions(allChoices?.employmentStatuses, DEFAULT_EMPLOYMENT_STATUSES);
+  const rawEmploymentStatuses = asOptions(allChoices?.employmentStatuses, DEFAULT_EMPLOYMENT_STATUSES);
+  const employmentStatuses = rawEmploymentStatuses.some((s) => s.value === 'DAILY')
+    ? rawEmploymentStatuses
+    : [
+        ...rawEmploymentStatuses.slice(0, 2),
+        { value: 'DAILY', label: 'Harian (Pekerja Harian Lepas)', badgeVariant: 'secondary', badge_variant: 'secondary' },
+        ...rawEmploymentStatuses.slice(2),
+      ];
   const maritalStatuses = asOptions(allChoices?.maritalStatuses, DEFAULT_MARITAL_STATUSES);
   const educations = asOptions(allChoices?.educations, DEFAULT_EDUCATIONS);
   const religions = asOptions(allChoices?.religions, DEFAULT_RELIGIONS);
 
   const isEdit = mode === 'edit';
+  const hadExistingAccount = Boolean(
+    isEdit &&
+      employee &&
+      (typeof employee.hasAccount === 'boolean'
+        ? employee.hasAccount
+        : typeof employee.has_account === 'boolean'
+          ? employee.has_account
+          : Boolean(
+              employee.username ||
+                employee.keycloakUserId ||
+                employee.keycloak_user_id ||
+                employee.userId ||
+                employee.user_id
+            ))
+  );
   const [form, setForm] = useState<EmployeeFormState>(() =>
     isEdit && employee ? employeeToFormState(employee) : createEmptyEmployeeForm(DEFAULT_DIVISIONS[0].value)
   );
@@ -135,14 +157,32 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   const set = <K extends keyof EmployeeFormState>(key: K, value: EmployeeFormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
+  const suggestCredentials = (nameVal: string) => {
+    const parts = nameVal.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return { username: '', email: '' };
+    const slug = parts.length > 1 ? `${parts[0]}.${parts[parts.length - 1]}` : parts[0];
+    return { username: slug.replace(/\./g, '_'), email: `${slug}@stmorita.co.id` };
+  };
+
   const handleNameChange = (val: string) => {
     setForm((prev) => {
       const next = { ...prev, full_name: val };
-      if (!isEdit && val.trim()) {
-        const parts = val.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/);
-        const slug = parts.length > 1 ? `${parts[0]}.${parts[parts.length - 1]}` : parts[0];
-        next.email = `${slug}@stmorita.co.id`;
-        next.username = slug.replace(/\./g, '_');
+      if (!isEdit && prev.has_account && val.trim()) {
+        const s = suggestCredentials(val);
+        next.email = s.email;
+        next.username = s.username;
+      }
+      return next;
+    });
+  };
+
+  const handleToggleHasAccount = (checked: boolean) => {
+    setForm((prev) => {
+      const next = { ...prev, has_account: checked };
+      if (checked && prev.full_name.trim()) {
+        const s = suggestCredentials(prev.full_name);
+        if (!prev.username) next.username = s.username;
+        if (!prev.email) next.email = s.email;
       }
       return next;
     });
@@ -157,18 +197,6 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     );
   const removeChild = (i: number) => set('children', form.children.filter((_, idx) => idx !== i));
 
-  // ── Training helpers ──
-  const addTraining = () =>
-    set('trainings', [...form.trainings, { name: '', organizer: '', year: new Date().getFullYear(), certificate_url: '' }]);
-  const updateTraining = (i: number, key: 'name' | 'organizer' | 'year' | 'certificate_url', value: string) =>
-    set(
-      'trainings',
-      form.trainings.map((t, idx) =>
-        idx === i ? { ...t, [key]: key === 'year' ? (value === '' ? '' : Number(value)) : value } : t
-      )
-    );
-  const removeTraining = (i: number) => set('trainings', form.trainings.filter((_, idx) => idx !== i));
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -177,30 +205,47 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     if (form.full_name.trim().length < 2) return setError('Nama lengkap wajib diisi.');
     if (form.identity_card_number.length !== 16) return setError('Nomor KTP harus tepat 16 digit.');
     if (!form.department) return setError('Divisi wajib dipilih.');
-    if (!isEdit) {
-      if (form.username.trim().length < 3) return setError('Username minimal 3 karakter.');
-      if (form.password.length < 8) return setError('Password minimal 8 karakter.');
+    if (form.has_account) {
+      if (!form.email.trim()) return setError('Email wajib diisi jika membuat akun login ERP.');
+      if (!hadExistingAccount) {
+        if (form.username.trim().length < 3) return setError('Username minimal 3 karakter.');
+        if (form.password.length < 8) return setError('Password minimal 8 karakter.');
+      }
     }
     if (form.marital_status === 'MARRIED' && !form.spouse_name.trim()) {
       return setError('Nama pasangan wajib diisi untuk status Nikah.');
     }
+    if (form.employment_status === 'CONTRACT') {
+      if (!form.contract_start_date || !form.contract_end_date) {
+        return setError('Tanggal mulai dan tanggal berakhir kontrak wajib diisi untuk karyawan Kontrak.');
+      }
+      if (form.contract_end_date < form.contract_start_date) {
+        return setError('Tanggal berakhir kontrak tidak boleh lebih awal dari tanggal mulai kontrak.');
+      }
+    }
 
+    const needsPassword = form.has_account && !hadExistingAccount;
     const payload = formStateToPayload(form, {
-      includeCredentials: !isEdit,
+      includeCredentials: needsPassword,
       includeSensitive: canViewSensitive,
-      roleId: getDerivedRole(form.user_level, form.department),
-      permissions: matrixToPermissions(matrix),
+      roleId: form.has_account ? getDerivedRole(form.user_level, form.department) : undefined,
+      permissions: form.has_account ? matrixToPermissions(matrix) : undefined,
     });
 
     setSubmitting(true);
     try {
       if (isEdit && employeeId) {
-        const { username: _u, ...updatePayload } = payload as any;
+        const updatePayload = { ...payload } as any;
+        if (hadExistingAccount && form.has_account) delete updatePayload.username;
         await updateEmployeeApi(employeeId, updatePayload);
         onSaved(`Data karyawan "${form.full_name}" berhasil diperbarui.`);
       } else {
         await createEmployeeApi(payload);
-        onSaved(`Akun karyawan "${form.full_name}" berhasil dibuat (${form.department} • ${form.user_level}).`);
+        onSaved(
+          form.has_account
+            ? `Karyawan & akun login "${form.full_name}" berhasil dibuat (${form.department} • ${form.user_level}).`
+            : `Data karyawan "${form.full_name}" berhasil disimpan di Database Karyawan (tanpa akun login ERP).`
+        );
       }
     } catch (err: any) {
       const d = err?.response?.data?.detail ?? err?.response?.data?.message ?? err?.message;
@@ -265,13 +310,6 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   )}
                 </div>
                 <div>
-                  <label className={labelCls}>Level Akses (user_level) *</label>
-                  <select className={`${inputCls} font-bold`} value={form.user_level} required
-                    onChange={(e) => { set('user_level', e.target.value); setMatrix(getDefaultAccessMatrix(e.target.value, form.department)); }}>
-                    {userLevels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
-                  </select>
-                </div>
-                <div>
                   <label className={labelCls}>Status Kepegawaian *</label>
                   <select className={`${inputCls} font-bold`} value={form.employment_status} required
                     onChange={(e) => set('employment_status', e.target.value)}>
@@ -279,27 +317,125 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className={labelCls}>Username *</label>
-                  <input className={`${inputCls} font-mono`} value={form.username} onChange={(e) => set('username', e.target.value)}
-                    disabled={isEdit} required={!isEdit} minLength={3} placeholder="rian_pratama" />
-                </div>
-                <div>
-                  <label className={labelCls}>Email *</label>
-                  <input type="email" className={`${inputCls} font-mono`} value={form.email} onChange={(e) => set('email', e.target.value)}
-                    required placeholder="nama@stmorita.co.id" />
-                </div>
-                {!isEdit && (
-                  <div>
-                    <label className={labelCls}>Password Sementara * <span className="font-normal text-slate-400">(min. 8)</span></label>
-                    <input type="text" className={`${inputCls} font-mono`} value={form.password} onChange={(e) => set('password', e.target.value)}
-                      required minLength={8} placeholder="Wajib diganti saat login pertama" />
-                  </div>
-                )}
-                <div>
                   <label className={labelCls}>Tanggal Masuk Kerja *</label>
                   <input type="date" className={inputCls} value={form.join_date} onChange={(e) => set('join_date', e.target.value)} required />
                 </div>
+                <div>
+                  <label className={labelCls}>Email {form.has_account ? '*' : '(Opsional)'}</label>
+                  <input type="email" className={`${inputCls} font-mono`} value={form.email} onChange={(e) => set('email', e.target.value)}
+                    required={form.has_account} placeholder="nama@stmorita.co.id" />
+                </div>
               </div>
+
+              {/* Checkbox Opsi Pembuatan Akun Login ERP */}
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 space-y-3">
+                <label className="flex items-start gap-3 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={form.has_account}
+                    onChange={(e) => handleToggleHasAccount(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                  />
+                  <div>
+                    <div className="text-xs sm:text-sm font-extrabold text-slate-800 dark:text-white">
+                      Buat Akun Login Portal ERP (Keycloak)
+                      {hadExistingAccount && form.has_account && (
+                        <span className="ml-2 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                          Akun Sudah Aktif
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Centang hanya untuk karyawan yang memerlukan akses login ke portal ERP. Jika tidak dicentang, data hanya disimpan di Database Karyawan tanpa membuat akun login.
+                    </p>
+                  </div>
+                </label>
+
+                {hadExistingAccount && !form.has_account && (
+                  <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600" />
+                    <span>
+                      Mencabut centang akan menonaktifkan akun login di ERP &amp; Keycloak sementara data karyawan tetap aktif di HRD
+                    </span>
+                  </div>
+                )}
+
+                {form.has_account && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-200/80 dark:border-slate-700">
+                    <div>
+                      <label className={labelCls}>Username Login *</label>
+                      <input className={`${inputCls} font-mono`} value={form.username} onChange={(e) => set('username', e.target.value)}
+                        disabled={hadExistingAccount} required={!hadExistingAccount} minLength={3} placeholder="rian_pratama" />
+                    </div>
+                    {!hadExistingAccount && (
+                      <div>
+                        <label className={labelCls}>Password Sementara * <span className="font-normal text-slate-400">(min. 8)</span></label>
+                        <input type="text" className={`${inputCls} font-mono`} value={form.password} onChange={(e) => set('password', e.target.value)}
+                          required minLength={8} placeholder="Wajib diganti saat login pertama" />
+                      </div>
+                    )}
+                    <div>
+                      <label className={labelCls}>Level Akses (user_level) *</label>
+                      <select className={`${inputCls} font-bold`} value={form.user_level} required
+                        onChange={(e) => { set('user_level', e.target.value); setMatrix(getDefaultAccessMatrix(e.target.value, form.department)); }}>
+                        {userLevels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Detail Kontrak Kerja (khusus status CONTRACT / PKWT) */}
+              {form.employment_status === 'CONTRACT' && (
+                <div className="mt-3 p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 space-y-3">
+                  <div className="text-xs font-extrabold text-blue-800 dark:text-blue-300 uppercase tracking-wider">
+                    Detail Masa Kontrak Kerja (PKWT)
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className={labelCls}>Kontrak Dari Tanggal *</label>
+                      <input
+                        type="date"
+                        className={inputCls}
+                        value={form.contract_start_date}
+                        onChange={(e) => set('contract_start_date', e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Kontrak Sampai Tanggal *</label>
+                      <input
+                        type="date"
+                        className={inputCls}
+                        value={form.contract_end_date}
+                        min={form.contract_start_date || undefined}
+                        onChange={(e) => set('contract_end_date', e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Sudah Diperpanjang (Kali)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        className={`${inputCls} font-mono`}
+                        value={form.contract_extension_count}
+                        onChange={(e) =>
+                          set(
+                            'contract_extension_count',
+                            e.target.value === '' ? '' : Math.max(0, Number(e.target.value))
+                          )
+                        }
+                        placeholder="0"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        0 = Kontrak awal (baru), 1 = Perpanjangan ke-1, dst.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
             </Section>
 
             {/* 5–9: Dokumen Legal */}
@@ -354,6 +490,15 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </select>
                 </div>
                 <div>
+                  <label className={labelCls}>Golongan Darah</label>
+                  <select className={`${inputCls} font-bold`} value={form.blood_type} onChange={(e) => set('blood_type', e.target.value)}>
+                    <option value="">-- Pilih Gol. Darah --</option>
+                    {BLOOD_TYPE_OPTIONS.map((b) => (
+                      <option key={b.value} value={b.value}>{b.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
                   <label className={labelCls}>No. HP (Pribadi) *</label>
                   <input className={`${inputCls} font-mono`} value={form.phone_number} onChange={(e) => set('phone_number', e.target.value)} required maxLength={20} placeholder="+62 8xx-xxxx-xxxx" />
                 </div>
@@ -384,17 +529,37 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   <select className={`${inputCls} font-bold`} value={form.marital_status}
                     onChange={(e) => {
                       const v = e.target.value === 'MARRIED' ? 'MARRIED' : 'SINGLE';
-                      setForm((prev) => ({ ...prev, marital_status: v, spouse_name: v === 'MARRIED' ? prev.spouse_name : '' }));
+                      setForm((prev) => ({
+                        ...prev,
+                        marital_status: v,
+                        spouse_name: v === 'MARRIED' ? prev.spouse_name : '',
+                        mother_name: v === 'SINGLE' ? prev.mother_name : '',
+                      }));
                     }}>
                     {maritalStatuses.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                   </select>
                 </div>
-                <div className="md:col-span-2">
-                  <label className={labelCls}>Nama Pasangan {form.marital_status === 'MARRIED' && '*'}</label>
-                  <input className={inputCls} value={form.spouse_name} onChange={(e) => set('spouse_name', e.target.value)}
-                    disabled={form.marital_status !== 'MARRIED'}
-                    placeholder={form.marital_status === 'MARRIED' ? 'Nama suami / istri' : 'Aktif jika status Nikah'} />
-                </div>
+                {form.marital_status === 'MARRIED' ? (
+                  <div className="md:col-span-2">
+                    <label className={labelCls}>Nama Pasangan *</label>
+                    <input
+                      className={inputCls}
+                      value={form.spouse_name}
+                      onChange={(e) => set('spouse_name', e.target.value)}
+                      placeholder="Nama suami / istri"
+                    />
+                  </div>
+                ) : (
+                  <div className="md:col-span-2">
+                    <label className={labelCls}>Nama Ibu Kandung <span className="font-normal text-slate-400">(khusus belum menikah)</span></label>
+                    <input
+                      className={inputCls}
+                      value={form.mother_name}
+                      onChange={(e) => set('mother_name', e.target.value)}
+                      placeholder="Nama lengkap ibu kandung"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -432,41 +597,6 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
               </div>
             </Section>
 
-            {/* 17: Training */}
-            <Section title="Riwayat Training & Sertifikat" icon={Award}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-500">{form.trainings.length} training tercatat</span>
-                <button type="button" onClick={addTraining}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold hover:bg-blue-100 cursor-pointer">
-                  <Plus className="w-3.5 h-3.5" /> Tambah Training
-                </button>
-              </div>
-              {form.trainings.length === 0 && <p className="text-xs text-slate-400 italic">Belum ada data training.</p>}
-              {form.trainings.map((t, i) => (
-                <div key={i} className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 space-y-3">
-                  <div className="grid grid-cols-1 md:grid-cols-[2fr_2fr_110px_auto] gap-2 items-end">
-                    <div>
-                      <label className={labelCls}>Nama Training</label>
-                      <input className={inputCls} value={t.name} onChange={(e) => updateTraining(i, 'name', e.target.value)} placeholder="Contoh: K3 Umum" />
-                    </div>
-                    <div>
-                      <label className={labelCls}>Penyelenggara</label>
-                      <input className={inputCls} value={t.organizer} onChange={(e) => updateTraining(i, 'organizer', e.target.value)} placeholder="Contoh: Kemnaker RI" />
-                    </div>
-                    <div>
-                      <label className={labelCls}>Tahun</label>
-                      <input type="number" min={1970} max={2100} className={inputCls} value={t.year} onChange={(e) => updateTraining(i, 'year', e.target.value)} />
-                    </div>
-                    <button type="button" onClick={() => removeTraining(i)} className="p-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer h-[38px]" title="Hapus training">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <DocumentUploadField label="Upload Sertifikat Training" docType="training_certificate"
-                    value={t.certificate_url} onChange={(v) => updateTraining(i, 'certificate_url', v)} />
-                </div>
-              ))}
-            </Section>
-
             {/* Payroll — hidden for L3_STAFF */}
             {canViewSensitive && (
               <Section title="Payroll & Rekening Bank (Data Sensitif)" icon={Wallet}>
@@ -488,8 +618,10 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
               </Section>
             )}
 
-            {/* Granular RBAC */}
-            <CustomAccessMatrix value={matrix} onChange={setMatrix} userLevel={form.user_level} department={form.department} />
+            {/* Granular RBAC — hanya tampil jika karyawan dibuatkan akun login ERP */}
+            {form.has_account && (
+              <CustomAccessMatrix value={matrix} onChange={setMatrix} userLevel={form.user_level} department={form.department} />
+            )}
 
             {error && (
               <div className="p-3 bg-rose-50 text-rose-700 text-xs rounded-xl flex items-start gap-2 border border-rose-200">

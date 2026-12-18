@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Pencil,
   Trash2,
+  Calendar as CalendarIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -35,6 +36,10 @@ import {
   TableViewStyle,
   exportExcelCsv,
 } from '../../components/shared/ExcelDataKit';
+import {
+  CalendarEventItem,
+  MonthlyCalendarView,
+} from '../../components/shared/MonthlyCalendarView';
 
 interface Props {
   requestGroup: LeaveRequestGroup;
@@ -48,6 +53,7 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
   const canApproveHrd = isSuperAdmin || isExecutive || userDivision === 'HRD';
 
   const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
+  const [showCalendar, setShowCalendar] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [modalOpen, setModalOpen] = useState(false);
@@ -72,6 +78,8 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['hrdLeaveRequests'] });
     queryClient.invalidateQueries({ queryKey: ['myEmployeeProfile'] });
+    queryClient.invalidateQueries({ queryKey: ['hrdAttendanceMonthlyRecap'] });
+    queryClient.invalidateQueries({ queryKey: ['hrdAttendanceDailyLogs'] });
   };
 
   const supMutation = useMutation({
@@ -150,11 +158,17 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
   };
 
   const renderRowActions = (row: HrdLeaveRequestRecord) => {
-    const supPending = !row.supervisorStatus || row.supervisorStatus === 'PENDING';
+    const supPending =
+      row.status === 'PENDING_SUPERVISOR' ||
+      ((!row.status || row.status === 'PENDING') &&
+        (!row.supervisorStatus || row.supervisorStatus === 'PENDING'));
     const hrdPending =
-      row.supervisorStatus === 'APPROVED' &&
-      (!row.hrdStatus || row.hrdStatus === 'PENDING');
-    const canReturn = row.status === 'APPROVED' && !row.returnConfirmed;
+      row.status === 'PENDING_HRD' ||
+      (row.supervisorStatus === 'APPROVED' &&
+        (!row.hrdStatus || row.hrdStatus === 'PENDING') &&
+        row.status !== 'APPROVED' &&
+        row.status !== 'REJECTED');
+    const canReturn = requestGroup !== 'CUTI' && row.status === 'APPROVED' && !row.returnConfirmed;
     const isPendingEditable = (row.status || '').startsWith('PENDING');
     const hasWorkflow =
       (canApproveSupervisor && supPending) ||
@@ -274,8 +288,32 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
     {
       key: 'employeeName',
       header: 'Nama Karyawan',
-      minWidth: 'min-w-[160px]',
+      minWidth: 'min-w-[180px]',
       getValue: (r) => r.employeeName || 'Karyawan',
+      render: (r) => {
+        const isOnBehalf = Boolean(r.isOnBehalf ?? (r as any).is_on_behalf);
+        const submittedBy = r.submittedByName ?? (r as any).submitted_by_name;
+        const empHasAcc = r.employeeHasAccount ?? (r as any).employee_has_account;
+        return (
+          <div>
+            <div className="font-bold text-slate-900">{r.employeeName || 'Karyawan'}</div>
+            {(isOnBehalf || empHasAcc === false) && (
+              <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                {isOnBehalf && (
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold">
+                    Via Atasan{submittedBy ? `: ${submittedBy}` : ''}
+                  </span>
+                )}
+                {empHasAcc === false && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-bold">
+                    Tanpa Akun
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'department',
@@ -402,7 +440,10 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
         <div className="flex flex-wrap items-center gap-2.5">
           <ExcelViewToggle
             value={tableStyle}
-            onChange={setTableStyle}
+            onChange={(v) => {
+              setShowCalendar(false);
+              setTableStyle(v);
+            }}
             onExport={() =>
               exportExcelCsv(
                 requestGroup === 'CUTI' ? 'pengajuan-cuti-hrd' : 'pengajuan-sakit-izin-hrd',
@@ -412,6 +453,19 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
             }
             exportDisabled={list.length === 0}
           />
+
+          <button
+            type="button"
+            onClick={() => setShowCalendar((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+              showCalendar
+                ? 'bg-violet-600 border-violet-600 text-white'
+                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <CalendarIcon className="w-3.5 h-3.5" />
+            <span>Kalender</span>
+          </button>
 
           <button
             onClick={() => {
@@ -429,7 +483,43 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
         </div>
       </div>
 
-      {tableStyle === 'excel' ? (
+      {showCalendar ? (
+        <MonthlyCalendarView
+          title={
+            requestGroup === 'CUTI'
+              ? 'Kalender Pengajuan Cuti Karyawan'
+              : 'Kalender Pengajuan Sakit / Izin'
+          }
+          subtitle="Klik item pada tanggal untuk melihat detail formulir pengajuan"
+          events={list.map<CalendarEventItem>((row) => ({
+            id: row.id,
+            startDate: row.startDate,
+            endDate: row.endDate || row.startDate,
+            title: row.employeeName || 'Karyawan',
+            subtitle: `${(row.leaveCategory || '').replace(/_/g, ' ')} (${row.totalDays} hr)`,
+            tone:
+              row.status === 'APPROVED' || row.status === 'RETURN_CONFIRMED'
+                ? 'emerald'
+                : row.status === 'REJECTED'
+                  ? 'rose'
+                  : row.status === 'PENDING_HRD'
+                    ? 'indigo'
+                    : 'amber',
+            onClick: () => {
+              setSelectedRecord(row);
+              setEditMode(false);
+              setModalOpen(true);
+            },
+          }))}
+          legend={[
+            { label: 'Disetujui', tone: 'emerald' },
+            { label: 'Menunggu Atasan', tone: 'amber' },
+            { label: 'Menunggu HRD', tone: 'indigo' },
+            { label: 'Ditolak', tone: 'rose' },
+          ]}
+          emptyText={`Tidak ada jadwal ${requestGroup === 'CUTI' ? 'cuti' : 'sakit / izin'} pada bulan ini.`}
+        />
+      ) : tableStyle === 'excel' ? (
         <ExcelSpreadsheetTable
           title={
             requestGroup === 'CUTI'
@@ -484,6 +574,24 @@ export const LeaveAndSickTab: React.FC<Props> = ({ requestGroup }) => {
                     <div className="text-xs text-slate-500 mt-0.5">
                       {row.employeeNik || '-'} • {row.department || '-'}
                     </div>
+                    {(Boolean(row.isOnBehalf ?? (row as any).is_on_behalf) ||
+                      (row.employeeHasAccount ?? (row as any).employee_has_account) === false) && (
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        {Boolean(row.isOnBehalf ?? (row as any).is_on_behalf) && (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold">
+                            Via Atasan
+                            {row.submittedByName || (row as any).submitted_by_name
+                              ? `: ${row.submittedByName || (row as any).submitted_by_name}`
+                              : ''}
+                          </span>
+                        )}
+                        {(row.employeeHasAccount ?? (row as any).employee_has_account) === false && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-bold">
+                            Tanpa Akun
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </td>
                   <td className="py-3.5 px-4 border-r border-slate-200">
                     <div className="font-semibold text-slate-800">

@@ -12,6 +12,7 @@ import {
   Upload,
   ExternalLink,
   Loader2,
+  Banknote,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -22,6 +23,7 @@ import {
   deleteSalesEntertainmentApi,
   approveEntertainmentManagerApi,
   approveEntertainmentFinanceApi,
+  disburseEntertainmentApi,
   listMdmCustomersApi,
   uploadFinanceDocument,
   resolveFinanceFileUrl,
@@ -29,9 +31,12 @@ import {
   extractFinanceErrorMessage,
   SalesEntertainmentRecord,
   SalesEntertainmentPayload,
+  EntertainmentExpenseItem,
+  DisburseEntertainmentPayload,
 } from '../../services/financeService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { ActionModal } from '../../components/shared/ActionModal';
 import { useRBAC } from '../../hooks/useRBAC';
 import {
   EXCEL_CELL,
@@ -56,6 +61,8 @@ const emptyDraft = (): SalesEntertainmentPayload => ({
   actualAmount: 0,
   receiptFileUrl: '',
   notes: '',
+  recipientName: '',
+  expenseItems: [{ rekKredit: 'Kas Kecil / Bank', keterangan: '', jumlah: 0 }],
 });
 
 export const SalesEntertainmentsTab: React.FC = () => {
@@ -77,6 +84,14 @@ export const SalesEntertainmentsTab: React.FC = () => {
   const [uploading, setUploading] = useState(false);
 
   const [voidTarget, setVoidTarget] = useState<SalesEntertainmentRecord | null>(null);
+  const [disburseTarget, setDisburseTarget] = useState<SalesEntertainmentRecord | null>(null);
+  const [disburseDraft, setDisburseDraft] = useState<DisburseEntertainmentPayload>({
+    voucherNumber: '',
+    cashierName: '',
+    actualAmount: 0,
+    recipientName: '',
+    notes: '',
+  });
 
   const editingId = editingRecord?.id ?? null;
 
@@ -93,7 +108,43 @@ export const SalesEntertainmentsTab: React.FC = () => {
     queryFn: listMdmCustomersApi,
   });
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['financeEntertainments'] });
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['financeEntertainments'] });
+    queryClient.invalidateQueries({ queryKey: ['financeApprovalsInbox'] });
+  };
+
+  const disburseMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: DisburseEntertainmentPayload }) =>
+      disburseEntertainmentApi(id, payload),
+    onSuccess: () => {
+      toast.success('Pencairan Kasir (RM-ACC-101) berhasil dicatat sebagai PAID');
+      setDisburseTarget(null);
+      invalidate();
+    },
+    onError: (err: any) =>
+      toast.error(extractFinanceErrorMessage(err, 'Gagal mencatat pencairan kasir')),
+  });
+
+  const openDisburseModal = (row: SalesEntertainmentRecord) => {
+    setDisburseTarget(row);
+    setDisburseDraft({
+      voucherNumber: row.voucherNumber || '',
+      cashierName: row.cashierName || '',
+      actualAmount: row.actualAmount || row.estimatedAmount || 0,
+      recipientName: row.recipientName || row.requesterName || '',
+      notes: '',
+    });
+  };
+
+  const updateExpenseItems = (nextItems: EntertainmentExpenseItem[]) => {
+    const sum = nextItems.reduce((acc, it) => acc + Number(it.jumlah || 0), 0);
+    setDraft((prev) => ({
+      ...prev,
+      expenseItems: nextItems,
+      estimatedAmount: sum > 0 ? sum : prev.estimatedAmount,
+      actualAmount: sum > 0 && (!prev.actualAmount || prev.actualAmount === prev.estimatedAmount) ? sum : prev.actualAmount,
+    }));
+  };
 
   const createMutation = useMutation({
     mutationFn: (payload: SalesEntertainmentPayload) => createSalesEntertainmentApi(payload),
@@ -175,6 +226,11 @@ export const SalesEntertainmentsTab: React.FC = () => {
       actualAmount: row.actualAmount,
       receiptFileUrl: row.receiptFileUrl || '',
       notes: row.notes || '',
+      recipientName: row.recipientName || '',
+      expenseItems:
+        row.expenseItems && row.expenseItems.length > 0
+          ? row.expenseItems
+          : [{ rekKredit: 'Kas Kecil / Bank', keterangan: row.purpose || '', jumlah: row.estimatedAmount || 0 }],
     });
   };
 
@@ -187,10 +243,15 @@ export const SalesEntertainmentsTab: React.FC = () => {
   const handleSave = () => {
     if (!draft.customerId && !draft.customerName?.trim()) return toast.error('Customer wajib diisi');
     if (!draft.location.trim()) return toast.error('Lokasi wajib diisi');
+    const validExpenseItems = (draft.expenseItems || []).filter(
+      (i) => i.rekKredit.trim() || i.keterangan.trim() || Number(i.jumlah || 0) > 0
+    );
     const payload: SalesEntertainmentPayload = {
       ...draft,
       customerId: draft.customerId || null,
       receiptFileUrl: draft.receiptFileUrl || null,
+      recipientName: draft.recipientName?.trim() || null,
+      expenseItems: validExpenseItems,
     };
     if (editingId) {
       updateMutation.mutate({ id: editingId, payload });
@@ -430,8 +491,8 @@ export const SalesEntertainmentsTab: React.FC = () => {
             {isNew ? 'BARU' : 'EDIT'}
           </span>
         }
-        formCode="FORM PENGAJUAN ENTERTAIN SALES"
-        sheetTitle={isNew ? 'Ajukan Biaya Entertain Sales' : 'Edit Pengajuan Entertain Sales'}
+        formCode="RM-ACC-101 — BUKTI KAS KELUAR / ENTERTAIN SALES"
+        sheetTitle={isNew ? 'Ajukan Entertain / Reimburse (RM-ACC-101)' : 'Edit Pengajuan Entertain Sales (RM-ACC-101)'}
         modeHint="Worksheet Pengajuan Entertain"
         actions={
           <>
@@ -555,8 +616,30 @@ export const SalesEntertainmentsTab: React.FC = () => {
                 </td>
               </tr>
               <tr>
+                <td className={EXCEL_CELL.label}>Penerima Dana</td>
+                <td className={EXCEL_CELL.value}>
+                  <input
+                    type="text"
+                    placeholder="Nama penerima pencairan kas (opsional)..."
+                    value={draft.recipientName || ''}
+                    onChange={(e) => setDraft({ ...draft, recipientName: e.target.value })}
+                    className={EXCEL_CELL.input}
+                  />
+                </td>
+                <td className={EXCEL_CELL.label}>Catatan</td>
+                <td className={EXCEL_CELL.value}>
+                  <input
+                    type="text"
+                    placeholder="Catatan tambahan (opsional)..."
+                    value={draft.notes || ''}
+                    onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                    className={EXCEL_CELL.input}
+                  />
+                </td>
+              </tr>
+              <tr>
                 <td className={EXCEL_CELL.label}>Upload Nota / Kwitansi</td>
-                <td className="px-3 py-2 bg-white border border-slate-300">
+                <td className="px-3 py-2 bg-white border border-slate-300" colSpan={3}>
                   <div className="flex items-center gap-3 flex-wrap">
                     <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold cursor-pointer">
                       {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
@@ -575,19 +658,110 @@ export const SalesEntertainmentsTab: React.FC = () => {
                     )}
                   </div>
                 </td>
-                <td className={EXCEL_CELL.label}>Catatan</td>
-                <td className={EXCEL_CELL.value}>
-                  <input
-                    type="text"
-                    placeholder="Catatan tambahan (opsional)..."
-                    value={draft.notes || ''}
-                    onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                    className={EXCEL_CELL.input}
-                  />
-                </td>
               </tr>
             </tbody>
           </table>
+
+          {/* Multi-Row Rincian Bukti Kas Keluar (RM-ACC-101) */}
+          <div className="mt-4 border border-slate-300 rounded-xl overflow-hidden">
+            <div className="bg-slate-100 px-3.5 py-2 border-b border-slate-300 flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase text-slate-700">
+                Rincian Pos Biaya — Bukti Kas Keluar (RM-ACC-101)
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  updateExpenseItems([
+                    ...(draft.expenseItems || []),
+                    { rekKredit: 'Kas Kecil / Bank', keterangan: '', jumlah: 0 },
+                  ])
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Tambah Baris Biaya
+              </button>
+            </div>
+            <table className="w-full border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase">
+                  <th className="px-3 py-2 border-r border-slate-200 w-52 text-left">Rek. Kredit</th>
+                  <th className="px-3 py-2 border-r border-slate-200 text-left">Keterangan</th>
+                  <th className="px-3 py-2 border-r border-slate-200 w-44 text-right">Jumlah (IDR)</th>
+                  <th className="px-2 py-2 w-12 text-center">Hapus</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {(draft.expenseItems || []).map((item, idx) => (
+                  <tr key={idx}>
+                    <td className="p-0 border-r border-slate-200">
+                      <input
+                        type="text"
+                        placeholder="Mis. Kas Kecil / BCA..."
+                        value={item.rekKredit}
+                        onChange={(e) => {
+                          const next = [...(draft.expenseItems || [])];
+                          next[idx] = { ...next[idx], rekKredit: e.target.value };
+                          updateExpenseItems(next);
+                        }}
+                        className={EXCEL_CELL.input}
+                      />
+                    </td>
+                    <td className="p-0 border-r border-slate-200">
+                      <input
+                        type="text"
+                        placeholder="Uraian biaya entertain / reimburse..."
+                        value={item.keterangan}
+                        onChange={(e) => {
+                          const next = [...(draft.expenseItems || [])];
+                          next[idx] = { ...next[idx], keterangan: e.target.value };
+                          updateExpenseItems(next);
+                        }}
+                        className={EXCEL_CELL.input}
+                      />
+                    </td>
+                    <td className="p-0 border-r border-slate-200">
+                      <input
+                        type="number"
+                        value={item.jumlah}
+                        onChange={(e) => {
+                          const next = [...(draft.expenseItems || [])];
+                          next[idx] = { ...next[idx], jumlah: Number(e.target.value) };
+                          updateExpenseItems(next);
+                        }}
+                        className={`${EXCEL_CELL.input} font-mono text-right`}
+                      />
+                    </td>
+                    <td className="p-1 text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = (draft.expenseItems || []).filter((_, i) => i !== idx);
+                          updateExpenseItems(next);
+                        }}
+                        className="p-1 rounded hover:bg-rose-50 text-rose-600 cursor-pointer"
+                        title="Hapus baris"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-emerald-50/70 border-t border-slate-300 font-bold">
+                  <td colSpan={2} className="px-3 py-2 text-right text-emerald-900">
+                    TOTAL RINCIAN BIAYA
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono text-emerald-800 border-l border-slate-200">
+                    {formatIDR(
+                      (draft.expenseItems || []).reduce((acc, it) => acc + Number(it.jumlah || 0), 0)
+                    )}
+                  </td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         </div>
       </ExcelWorksheetShell>
     );
@@ -726,6 +900,11 @@ export const SalesEntertainmentsTab: React.FC = () => {
                         <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono whitespace-nowrap">
                           <div className="font-bold text-slate-800">{formatIDR(row.actualAmount || row.estimatedAmount)}</div>
                           <div className="text-xs text-slate-400">Est: {formatIDR(row.estimatedAmount)}</div>
+                          {row.disbursementStatus === 'PAID' && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                              PAID {row.voucherNumber ? `• ${row.voucherNumber}` : ''}
+                            </span>
+                          )}
                         </td>
                         <td className="px-3.5 py-2.5 border-r border-slate-200 text-center space-y-1">
                           <div>{renderBadge(row.managerStatus)}</div>
@@ -775,14 +954,27 @@ export const SalesEntertainmentsTab: React.FC = () => {
                         </td>
                         <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
+                            {canApproveFinance &&
+                              row.financeStatus === 'APPROVED' &&
+                              row.disbursementStatus !== 'PAID' &&
+                              !isVoid && (
+                                <button
+                                  type="button"
+                                  onClick={() => openDisburseModal(row)}
+                                  title="Pencairan Kasir (RM-ACC-101)"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                                >
+                                  <Banknote className="w-3.5 h-3.5" /> Cairkan
+                                </button>
+                              )}
                             <button
                               type="button"
                               onClick={() =>
                                 printFinanceHtmlReport(`/finance/entertainments/${row.id}/print`).catch((e) =>
-                                  toast.error(e?.message || 'Gagal mencetak form entertain')
+                                  toast.error(e?.message || 'Gagal mencetak Bukti Kas Keluar RM-ACC-101')
                                 )
                               }
-                              title="Cetak Form Entertain"
+                              title="Cetak Bukti Kas Keluar (RM-ACC-101)"
                               className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
                             >
                               <Printer className="w-4 h-4" />
@@ -842,6 +1034,97 @@ export const SalesEntertainmentsTab: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Modal Pencairan Kasir RM-ACC-101 */}
+      <ActionModal
+        open={Boolean(disburseTarget)}
+        onClose={() => setDisburseTarget(null)}
+        title="Pencairan Kasir — Bukti Kas Keluar (RM-ACC-101)"
+        subtitle={
+          disburseTarget
+            ? `${disburseTarget.customerName} • Pemohon: ${disburseTarget.requesterName}`
+            : undefined
+        }
+        icon={<Banknote className="w-5 h-5 text-emerald-600" />}
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDisburseTarget(null)}
+              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={disburseMutation.isPending}
+              onClick={() =>
+                disburseTarget &&
+                disburseMutation.mutate({ id: disburseTarget.id, payload: disburseDraft })
+              }
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {disburseMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Catat Pencairan (PAID)</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">No. Bukti Kas (Voucher)</label>
+              <input
+                type="text"
+                placeholder="Mis. BKK-2026-001"
+                value={disburseDraft.voucherNumber || ''}
+                onChange={(e) => setDisburseDraft({ ...disburseDraft, voucherNumber: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Nominal Cair Aktual (IDR)</label>
+              <input
+                type="number"
+                value={disburseDraft.actualAmount ?? 0}
+                onChange={(e) => setDisburseDraft({ ...disburseDraft, actualAmount: Number(e.target.value) })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono text-right font-bold text-emerald-700"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Nama Kasir</label>
+              <input
+                type="text"
+                placeholder="Nama kasir yang mencairkan..."
+                value={disburseDraft.cashierName || ''}
+                onChange={(e) => setDisburseDraft({ ...disburseDraft, cashierName: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Nama Penerima</label>
+              <input
+                type="text"
+                placeholder="Nama penerima dana..."
+                value={disburseDraft.recipientName || ''}
+                onChange={(e) => setDisburseDraft({ ...disburseDraft, recipientName: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Catatan Pencairan (Opsional)</label>
+            <textarea
+              rows={2}
+              value={disburseDraft.notes || ''}
+              onChange={(e) => setDisburseDraft({ ...disburseDraft, notes: e.target.value })}
+              placeholder="Catatan kasir / referensi transfer..."
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+          </div>
+        </div>
+      </ActionModal>
 
       <ConfirmActionModal
         open={Boolean(voidTarget)}

@@ -18,6 +18,7 @@ import {
   DoorOpen,
   Plane,
   UserCog,
+  Award,
 } from 'lucide-react';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { VehicleBooking, SalesOutdoorVisit } from '../../types';
@@ -33,6 +34,10 @@ import { LeaveAndSickTab } from './LeaveAndSickTab';
 import { ExitPermitsTab } from './ExitPermitsTab';
 import { VehiclesAndBookingsTab } from './VehiclesAndBookingsTab';
 import { OutOfTownVisitsTab } from './OutOfTownVisitsTab';
+import { TrainingsTab } from './TrainingsTab';
+import { OvertimeRequestsTab } from './OvertimeRequestsTab';
+import { AttendanceRecapTab } from './AttendanceRecapTab';
+import { HRD_FEATURE_FLAGS } from './hrdFeatureFlags';
 import { MyEmployeeProfileView } from './MyEmployeeProfileView';
 import { ModulePageHeader, PageOptionItem } from '../../components/layout/ModulePageHeader';
 import { ModuleFeatureHub, ModuleFeatureHubItem } from '../../components/layout/ModuleFeatureHub';
@@ -184,9 +189,15 @@ export const HrdModule: React.FC = () => {
       id: 'employees',
       label: isHrdAdmin ? 'Database Karyawan' : 'Profil & Sisa Cuti Saya',
       subtitle: isHrdAdmin
-        ? '17 grup profil & berkas karyawan'
+        ? 'Profil lengkap & berkas karyawan'
         : 'Profil pribadi & sisa cuti aktif',
       icon: Users,
+    },
+    {
+      id: 'trainings',
+      label: 'Training & Sertifikat',
+      subtitle: 'Pendaftaran massal & riwayat sertifikat',
+      icon: Award,
     },
     {
       id: 'cuti',
@@ -195,17 +206,37 @@ export const HrdModule: React.FC = () => {
       icon: Calendar,
     },
     {
-      id: 'sakit_izin',
-      label: 'Pengajuan Sakit / Izin Lainnya',
-      subtitle: 'Surat dokter & izin lainnya',
-      icon: Stethoscope,
+      id: 'overtime',
+      label: 'Kerja Lembur Karyawan',
+      subtitle: 'Pengajuan lembur & approval bertahap',
+      icon: Clock,
     },
     {
-      id: 'exit_permits',
-      label: 'Izin Meninggalkan Tempat Kerja',
-      subtitle: 'Terlambat & saat jam kerja',
-      icon: DoorOpen,
+      id: 'attendance',
+      label: 'Rekap Absensi Bulanan',
+      subtitle: 'Upload Excel/TXT & rekap kehadiran',
+      icon: FileCheck,
     },
+    ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
+      ? [
+        {
+          id: 'sakit_izin',
+          label: 'Pengajuan Sakit / Izin Lainnya',
+          subtitle: 'Surat dokter & izin lainnya',
+          icon: Stethoscope,
+        },
+      ]
+      : []),
+    ...(HRD_FEATURE_FLAGS.SHOW_EXIT_PERMITS
+      ? [
+        {
+          id: 'exit_permits',
+          label: 'Izin Meninggalkan Tempat Kerja',
+          subtitle: 'Terlambat & saat jam kerja',
+          icon: DoorOpen,
+        },
+      ]
+      : []),
     {
       id: 'vehicles',
       label: 'Peminjaman Kendaraan Kantor',
@@ -243,13 +274,23 @@ export const HrdModule: React.FC = () => {
         id: 'employees',
         label: isHrdAdmin ? 'Database Karyawan' : 'Profil & Sisa Cuti Saya',
         subtitle: isHrdAdmin
-          ? 'Direktori data induk karyawan, 17 grup profil lengkap & berkas KTP/KK/NPWP/Ijazah'
+          ? 'Direktori data induk karyawan, profil lengkap & berkas KTP/KK/NPWP/Ijazah'
           : 'Lihat profil kepegawaian dan sisa kuota cuti tahunan Anda',
         icon: Users,
         iconColor: 'text-purple-600',
-        badge: isHrdAdmin ? '17 Field Group' : 'Profil Saya',
+        badge: isHrdAdmin ? 'Master Data' : 'Profil Saya',
         badgeColor: 'bg-purple-100 text-purple-800 border-purple-200',
         onClick: () => appStore.setActiveSubFeature('hrd', 'employees'),
+      },
+      {
+        id: 'trainings',
+        label: 'Training & Sertifikat',
+        subtitle: 'Pendaftaran pelatihan karyawan secara massal maupun perorangan beserta unggah sertifikat',
+        icon: Award,
+        iconColor: 'text-indigo-600',
+        badge: 'Massal',
+        badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+        onClick: () => appStore.setActiveSubFeature('hrd', 'trainings'),
       },
       {
         id: 'cuti',
@@ -260,25 +301,51 @@ export const HrdModule: React.FC = () => {
         onClick: () => appStore.setActiveSubFeature('hrd', 'cuti'),
       },
       {
-        id: 'sakit_izin',
-        label: 'Pengajuan Sakit / Izin Lainnya',
-        subtitle: 'Pelaporan sakit (upload surat dokter) dan izin lainnya dengan approval Atasan & HRD',
-        icon: Stethoscope,
-        iconColor: 'text-rose-600',
-        onClick: () => appStore.setActiveSubFeature('hrd', 'sakit_izin'),
+        id: 'overtime',
+        label: 'Kerja Lembur Karyawan',
+        subtitle: 'Pengajuan kerja lembur, daftar peserta & jam lembur, kompensasi (diuangkan/ganti waktu), dan approval Atasan → Manager → HRD',
+        icon: Clock,
+        iconColor: 'text-amber-600',
+        onClick: () => appStore.setActiveSubFeature('hrd', 'overtime'),
       },
       {
-        id: 'exit_permits',
-        label: 'Izin Meninggalkan Tempat Kerja',
-        subtitle: 'Pengajuan terlambat atau keluar kantor saat jam kerja, jam aktual & konfirmasi kembali',
-        icon: DoorOpen,
-        iconColor: 'text-amber-600',
-        onClick: () => appStore.setActiveSubFeature('hrd', 'exit_permits'),
+        id: 'attendance',
+        label: 'Rekap Absensi Bulanan',
+        subtitle: 'Upload file mesin absensi (.xls/.xlsx/.txt) Cikarang, Delivery & Jakarta untuk rekap kehadiran, telat, dan lembur per bulan',
+        icon: FileCheck,
+        iconColor: 'text-indigo-600',
+        badge: 'Upload Excel/TXT',
+        badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+        onClick: () => appStore.setActiveSubFeature('hrd', 'attendance'),
       },
+      ...(HRD_FEATURE_FLAGS.SHOW_SAKIT_IZIN
+        ? [
+          {
+            id: 'sakit_izin',
+            label: 'Pengajuan Sakit / Izin Lainnya',
+            subtitle: 'Pelaporan sakit (upload surat dokter) dan izin lainnya dengan approval Atasan & HRD',
+            icon: Stethoscope,
+            iconColor: 'text-rose-600',
+            onClick: () => appStore.setActiveSubFeature('hrd', 'sakit_izin'),
+          },
+        ]
+        : []),
+      ...(HRD_FEATURE_FLAGS.SHOW_EXIT_PERMITS
+        ? [
+          {
+            id: 'exit_permits',
+            label: 'Izin Meninggalkan Tempat Kerja',
+            subtitle: 'Pengajuan terlambat atau keluar kantor saat jam kerja, jam aktual & konfirmasi kembali',
+            icon: DoorOpen,
+            iconColor: 'text-amber-600',
+            onClick: () => appStore.setActiveSubFeature('hrd', 'exit_permits'),
+          },
+        ]
+        : []),
       {
         id: 'vehicles',
         label: 'Peminjaman Kendaraan Kantor',
-        subtitle: 'Master kendaraan, form penggunaan kendaraan (KM, parameter bensin) & approval 3 tahap',
+        subtitle: 'Master kendaraan, form penggunaan kendaraan (KM, parameter bensin), ACC HRD & konfirmasi mobil kembali',
         icon: Car,
         iconColor: 'text-blue-600',
         onClick: () => appStore.setActiveSubFeature('hrd', 'vehicles'),
@@ -313,9 +380,15 @@ export const HrdModule: React.FC = () => {
         : 'employees'
       : rawSub === 'employees'
         ? 'employees'
-        : rawSub === 'cuti' || rawSub === 'leave_requests' || rawSub === 'requests'
+        : rawSub === 'trainings'
+          ? 'trainings'
+          : rawSub === 'cuti' || rawSub === 'leave_requests' || rawSub === 'requests'
           ? 'cuti'
-          : rawSub === 'sakit_izin'
+          : rawSub === 'overtime' || rawSub === 'overtime_requests'
+            ? 'overtime'
+            : rawSub === 'attendance' || rawSub === 'attendance_recap'
+              ? 'attendance'
+              : rawSub === 'sakit_izin'
             ? 'sakit_izin'
             : rawSub === 'exit_permits'
               ? 'exit_permits'
@@ -348,7 +421,13 @@ export const HrdModule: React.FC = () => {
         isHrdAdmin ? <UserManagementModule hideHeader={true} /> : <MyEmployeeProfileView />
       )}
 
+      {currentTab === 'trainings' && <TrainingsTab />}
+
       {currentTab === 'cuti' && <LeaveAndSickTab requestGroup="CUTI" />}
+
+      {currentTab === 'overtime' && <OvertimeRequestsTab />}
+
+      {currentTab === 'attendance' && <AttendanceRecapTab />}
 
       {currentTab === 'sakit_izin' && <LeaveAndSickTab requestGroup="SAKIT_IZIN" />}
 

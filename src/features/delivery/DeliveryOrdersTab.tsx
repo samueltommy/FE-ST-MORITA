@@ -18,6 +18,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   listDeliveryOrdersApi,
+  listDeliveryPlansApi,
   createDeliveryOrderApi,
   updateDeliveryOrderApi,
   deleteDeliveryOrderApi,
@@ -67,10 +68,14 @@ const emptyItem = (): DeliveryOrderItem => ({
 
 const emptyDraft = (): DeliveryOrderPayload => ({
   deliveryPlanId: '',
-  deliveryRequestId: '',
   incomingOrderId: '',
   customerId: '',
   doDate: todayStr(),
+  plannedDeliveryDate: todayStr(),
+  actualDeliveryDate: '',
+  salesPerson: '',
+  branch: 'Jakarta',
+  deliveryRemarks: '',
   vehicleNumber: '',
   driverName: '',
   shippingMethod: 'OWN_VEHICLE',
@@ -119,10 +124,7 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
   // Status Update + POD state (used in Detail Worksheet)
   const [statusDraft, setStatusDraft] = useState<DeliveryOrderStatusPayload>({
     status: 'ON_THE_WAY',
-    location: '',
     recipientName: '',
-    gpsLatitude: null,
-    gpsLongitude: null,
     podFileUrl: '',
     notes: '',
   });
@@ -134,10 +136,14 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
       setSelectedDo(null);
       setDraft({
         deliveryPlanId: prefillPlan.id,
-        deliveryRequestId: prefillPlan.deliveryRequestId || '',
         incomingOrderId: prefillPlan.incomingOrderId || '',
         customerId: prefillPlan.customerId || '',
         doDate: todayStr(),
+        plannedDeliveryDate: prefillPlan.planDate || todayStr(),
+        actualDeliveryDate: '',
+        salesPerson: '',
+        branch: prefillPlan.branch || 'Jakarta',
+        deliveryRemarks: '',
         vehicleNumber: prefillPlan.vehicleNumber || '',
         driverName: prefillPlan.driverName || '',
         shippingMethod: prefillPlan.shippingMethod || 'OWN_VEHICLE',
@@ -155,6 +161,8 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
                 itemId: it.itemId,
                 stockInventoryId: '',
                 qtyShipped: it.plannedQty,
+                boxQty: it.boxQty ?? 0,
+                jumboQty: it.jumboQty ?? 0,
                 lotNumber: it.lotNumber || '',
                 notes: it.notes || '',
               }))
@@ -197,29 +205,42 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
   });
   const passedOqc = passedOqcRes?.data || [];
 
+  const { data: readyPlansRes } = useQuery({
+    queryKey: ['logisticsDeliveryPlansReadyForDo'],
+    queryFn: () => listDeliveryPlansApi({ page: 1, limit: 200, readyForDo: true }),
+    enabled: viewMode === 'create' || viewMode === 'edit',
+  });
+  const readyPlans = readyPlansRes?.data || [];
+
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['logisticsDeliveryOrders'] });
     queryClient.invalidateQueries({ queryKey: ['logisticsDeliveryPlans'] });
-    queryClient.invalidateQueries({ queryKey: ['logisticsDeliveryRequests'] });
-    queryClient.invalidateQueries({ queryKey: ['logisticsTrackingEvents'] });
+    queryClient.invalidateQueries({ queryKey: ['logisticsDeliveryMonitoring'] });
     queryClient.invalidateQueries({ queryKey: ['logisticsDashboardSummary'] });
     queryClient.invalidateQueries({ queryKey: ['availableStocksForSpk'] });
     queryClient.invalidateQueries({ queryKey: ['productionStocks'] });
   };
 
   const handleErr = (e: any, fallback: string) => {
-    const { message, isHoldLockout, isInsufficientStock } = extractLogisticsError(e, fallback);
-    if (isHoldLockout) toast.error(`HOLD LOCKOUT (4.5.3): ${message}`, { duration: 6000 });
+    const { message, isHoldLockout, isInsufficientStock, isDeliveryPlanRequired } =
+      extractLogisticsError(e, fallback);
+    if (isDeliveryPlanRequired)
+      toast.error(`DELIVERY PLAN WAJIB: ${message}`, { duration: 6000 });
+    else if (isHoldLockout) toast.error(`HOLD LOCKOUT: ${message}`, { duration: 6000 });
     else if (isInsufficientStock) toast.error(`STOK TIDAK CUKUP: ${message}`, { duration: 6000 });
     else toast.error(message);
   };
 
   const doToDraft = (d: DeliveryOrderRecord): DeliveryOrderPayload => ({
     deliveryPlanId: d.deliveryPlanId || '',
-    deliveryRequestId: d.deliveryRequestId || '',
     incomingOrderId: d.incomingOrderId || '',
     customerId: d.customerId || '',
     doDate: d.doDate,
+    plannedDeliveryDate: d.plannedDeliveryDate || d.doDate,
+    actualDeliveryDate: d.actualDeliveryDate || '',
+    salesPerson: d.salesPerson || '',
+    branch: d.branch || 'Jakarta',
+    deliveryRemarks: d.deliveryRemarks || '',
     vehicleNumber: d.vehicleNumber || '',
     driverName: d.driverName || '',
     shippingMethod: d.shippingMethod || 'OWN_VEHICLE',
@@ -237,10 +258,7 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
   const initStatusDraft = (d: DeliveryOrderRecord) => {
     setStatusDraft({
       status: d.status === 'PREPARING_LOADING' ? 'ON_THE_WAY' : 'DELIVERED_RECEIVED',
-      location: '',
       recipientName: d.recipientName || '',
-      gpsLatitude: null,
-      gpsLongitude: null,
       podFileUrl: d.podFileUrl || '',
       notes: '',
     });
@@ -327,10 +345,13 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
   };
 
   const handleSave = () => {
+    if (viewMode === 'create' && !draft.deliveryPlanId) {
+      toast.error('Wajib memilih Delivery Plan terlebih dahulu sebelum menerbitkan Surat Jalan (DO).');
+      return;
+    }
     const payload: DeliveryOrderPayload = {
       ...draft,
       deliveryPlanId: draft.deliveryPlanId || null,
-      deliveryRequestId: draft.deliveryRequestId || null,
       incomingOrderId: draft.incomingOrderId || null,
       customerId: draft.customerId || null,
       oqcInspectionId: draft.oqcInspectionId || null,
@@ -442,12 +463,6 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
         header: 'Ref. Plan',
         mono: true,
         getValue: (r) => r.record.planNumber || '-',
-      },
-      {
-        key: 'requestNumber',
-        header: 'Ref. RDO',
-        mono: true,
-        getValue: (r) => r.record.requestNumber || '-',
       },
       {
         key: 'ioNumber',
@@ -714,6 +729,61 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
             <div className="overflow-x-auto">
               <table className="w-full border-collapse table-fixed min-w-[780px]">
                 <tbody>
+                  {!isReadOnly && (
+                    <tr className="bg-cyan-50/40">
+                      <th className={`${EXCEL_CELL.label} w-[18%] bg-cyan-50 text-cyan-900`}>
+                        Delivery Plan *
+                      </th>
+                      <td colSpan={3} className={`${EXCEL_CELL.value} bg-white`}>
+                        <select
+                          value={draft.deliveryPlanId || ''}
+                          onChange={(e) => {
+                            const planId = e.target.value;
+                            const chosen = readyPlans.find((p) => p.id === planId);
+                            if (chosen) {
+                              setDraft({
+                                ...draft,
+                                deliveryPlanId: chosen.id,
+                                customerId: chosen.customerId || draft.customerId,
+                                incomingOrderId: chosen.incomingOrderId || draft.incomingOrderId,
+                                plannedDeliveryDate: chosen.planDate || draft.plannedDeliveryDate,
+                                branch: chosen.branch || draft.branch,
+                                vehicleNumber: chosen.vehicleNumber || draft.vehicleNumber,
+                                driverName: chosen.driverName || draft.driverName,
+                                shippingMethod: chosen.shippingMethod || draft.shippingMethod,
+                                deliverTo: chosen.destinationAddress || draft.deliverTo,
+                                notes: chosen.notes || draft.notes,
+                                items:
+                                  chosen.items && chosen.items.length > 0
+                                    ? chosen.items.map((it) => ({
+                                        itemId: it.itemId,
+                                        stockInventoryId: '',
+                                        qtyShipped: it.plannedQty,
+                                        boxQty: it.boxQty ?? 0,
+                                        jumboQty: it.jumboQty ?? 0,
+                                        lotNumber: it.lotNumber || '',
+                                        notes: it.notes || '',
+                                      }))
+                                    : draft.items,
+                              });
+                            } else {
+                              setDraft({ ...draft, deliveryPlanId: '' });
+                            }
+                          }}
+                          className={`${EXCEL_CELL.input} font-bold text-cyan-900`}
+                        >
+                          <option value="">
+                            -- Wajib Pilih Delivery Plan Siap Terbit DO ({readyPlans.length} tersedia) --
+                          </option>
+                          {readyPlans.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.planNumber} | {p.planDate} | {p.customerName} ({p.ioNumber || 'Tanpa IO'}) — {p.area || p.zoning || '-'}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  )}
                   <tr>
                     <th className={`${EXCEL_CELL.label} w-[18%]`}>No. Surat Jalan (DO)</th>
                     <td className={`${EXCEL_CELL.value} w-[32%]`}>
@@ -941,11 +1011,10 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
 
                   {isReadOnly && (
                     <tr>
-                      <th className={EXCEL_CELL.label}>Ref. Plan / RDO / IO</th>
+                      <th className={EXCEL_CELL.label}>Ref. Plan / IO</th>
                       <td className={EXCEL_CELL.value}>
                         <div className="px-3 py-2.5 font-mono text-xs text-slate-700">
-                          Plan: {selectedDo?.planNumber || '-'} • RDO:{' '}
-                          {selectedDo?.requestNumber || '-'} • IO: {selectedDo?.ioNumber || '-'}
+                          Plan: {selectedDo?.planNumber || '-'} • IO: {selectedDo?.ioNumber || '-'}
                         </div>
                       </td>
                       <th className={EXCEL_CELL.label}>Bukti POD &amp; Diterima</th>
@@ -1274,18 +1343,6 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Lokasi / Checkpoint
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Contoh: Gerbang KIIC / Gudang Customer"
-                    value={statusDraft.location || ''}
-                    onChange={(e) => setStatusDraft({ ...statusDraft, location: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
                     Nama Penerima
                   </label>
                   <input
@@ -1414,7 +1471,7 @@ export const DeliveryOrdersTab: React.FC<Props> = ({ prefillPlan, onClearPrefill
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>+ Terbitkan DO (5.3.3)</span>
+              <span>Terbitkan DO</span>
             </button>
           )}
         </div>

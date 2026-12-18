@@ -1,10 +1,20 @@
 import React from 'react';
-import { Receipt, CheckCircle2, Clock, AlertCircle, Building2 } from 'lucide-react';
+import { Receipt, CheckCircle2, Clock, AlertCircle, Building2, Inbox } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { getArSummaryApi, getApSummaryApi } from '../../services/financeService';
+import {
+  getArSummaryApi,
+  getApSummaryApi,
+  getFinanceApprovalsInboxApi,
+} from '../../services/financeService';
 import { formatIDR } from '../../utils/invoiceCalculator';
+import { appStore } from '../../store/useAppStore';
 
 export const ArSummaryStrip: React.FC = () => {
+  const { data: inboxSummary, isLoading: isInboxLoading } = useQuery({
+    queryKey: ['financeApprovalsInbox', 'summary'],
+    queryFn: () => getFinanceApprovalsInboxApi({ includeAll: false }),
+  });
+
   const { data: arSummary, isLoading: isArLoading } = useQuery({
     queryKey: ['financeArSummary'],
     queryFn: getArSummaryApi,
@@ -15,12 +25,28 @@ export const ArSummaryStrip: React.FC = () => {
     queryFn: getApSummaryApi,
   });
 
-  const loading = isArLoading || isApLoading;
+  const loading = isArLoading || isApLoading || isInboxLoading;
+  const totalPendingApprovals = inboxSummary?.totalPending ?? 0;
   const totalUnreconciled =
     (arSummary?.unreconciledPaymentsCount ?? 0) + (apSummary?.unreconciledPaymentsCount ?? 0);
   const hasOverdueAp = (apSummary?.overdueCount ?? 0) > 0;
 
   const cards = [
+    {
+      label: 'Antrean Approval Pending',
+      value: loading ? '...' : `${totalPendingApprovals} Dokumen`,
+      sub: totalPendingApprovals > 0 ? 'Klik untuk buka Pusat Approval →' : 'Semua approval selesai',
+      icon: Inbox,
+      tone:
+        totalPendingApprovals > 0
+          ? 'border-emerald-300 bg-emerald-50/60 hover:bg-emerald-50 cursor-pointer ring-1 ring-emerald-200/60'
+          : 'border-slate-200 bg-white hover:bg-slate-50 cursor-pointer',
+      iconBg:
+        totalPendingApprovals > 0
+          ? 'bg-emerald-600 text-white'
+          : 'bg-slate-100 text-slate-600',
+      onClick: () => appStore.setActiveSubFeature('finance', 'approvals_inbox'),
+    },
     {
       label: 'Piutang (AR) Outstanding',
       value: loading ? '...' : formatIDR(arSummary?.totalOutstanding ?? 0),
@@ -67,13 +93,22 @@ export const ArSummaryStrip: React.FC = () => {
 
   return (
     <div className="space-y-2.5">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         {cards.map((c) => {
           const Icon = c.icon;
           return (
             <div
               key={c.label}
-              className={`rounded-xl border p-3.5 shadow-2xs flex items-start justify-between gap-3 ${c.tone}`}
+              onClick={c.onClick}
+              role={c.onClick ? 'button' : undefined}
+              tabIndex={c.onClick ? 0 : undefined}
+              onKeyDown={(e) => {
+                if (c.onClick && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  c.onClick();
+                }
+              }}
+              className={`rounded-xl border p-3.5 shadow-2xs flex items-start justify-between gap-3 transition-colors ${c.tone}`}
             >
               <div className="min-w-0">
                 <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide truncate">

@@ -2,8 +2,7 @@ import React, { useState, useMemo } from 'react';
 import {
   Plus,
   Search,
-  ChevronRight,
-  ChevronDown,
+  Eye,
   Pencil,
   Trash2,
   Save,
@@ -40,6 +39,7 @@ import {
 } from '../../services/financeService';
 import { formatIDR } from '../../utils/invoiceCalculator';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
+import { ActionModal } from '../../components/shared/ActionModal';
 import {
   EXCEL_CELL,
   ExcelColumn,
@@ -109,7 +109,7 @@ export const AccountPayableTab: React.FC<Props> = ({ canMutate }) => {
   const [draft, setDraft] = useState<ApDraft>(emptyDraft);
   const [uploadingDoc, setUploadingDoc] = useState(false);
 
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [detailInvoice, setDetailInvoice] = useState<SupplierInvoiceRecord | null>(null);
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const [payDraft, setPayDraft] = useState<SupplierPaymentPayload>({
     paymentDate: todayStr(),
@@ -153,12 +153,34 @@ export const AccountPayableTab: React.FC<Props> = ({ canMutate }) => {
     queryFn: getFinancePaymentTermsApi,
   });
 
-  const { data: expandedPaymentsRes, isLoading: isLoadingPayments } = useQuery({
-    queryKey: ['financeSupplierPayments', expandedId],
-    queryFn: () => listSupplierPaymentsApi({ supplierInvoiceId: expandedId || undefined, limit: 50 }),
-    enabled: Boolean(expandedId),
+  const activeDetailInvoice = detailInvoice
+    ? invoices.find((inv) => inv.id === detailInvoice.id) || detailInvoice
+    : null;
+
+  const { data: detailPaymentsRes, isLoading: isLoadingPayments } = useQuery({
+    queryKey: ['financeSupplierPayments', activeDetailInvoice?.id],
+    queryFn: () => listSupplierPaymentsApi({ supplierInvoiceId: activeDetailInvoice?.id || undefined, limit: 50 }),
+    enabled: Boolean(activeDetailInvoice?.id),
   });
-  const expandedPayments = expandedPaymentsRes?.data || [];
+  const detailPayments = detailPaymentsRes?.data || [];
+
+  const openDetailModal = (inv: SupplierInvoiceRecord, openPayForm = false) => {
+    setDetailInvoice(inv);
+    if (openPayForm) {
+      setPayingInvoiceId(inv.id);
+      setPayDraft({
+        paymentDate: todayStr(),
+        paymentAmount: inv.outstandingAmount,
+        paymentMethod: 'BANK_TRANSFER',
+        bankAccount: '',
+        referenceNumber: '',
+        proofFileUrl: '',
+        notes: '',
+      });
+    } else {
+      setPayingInvoiceId(null);
+    }
+  };
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['financeSupplierInvoices'] });
@@ -501,7 +523,25 @@ export const AccountPayableTab: React.FC<Props> = ({ canMutate }) => {
         const isPaid = inv.status === 'PAID';
         const isVoid = inv.status === 'CANCELLED' || inv.status === 'VOID';
         return (
-          <div className="inline-flex items-center gap-1">
+          <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => openDetailModal(inv, false)}
+              title="Detail & Riwayat Pembayaran AP"
+              className="p-1.5 rounded-lg border border-slate-200 hover:bg-emerald-50 text-emerald-700 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+            </button>
+            {canMutate && !isPaid && !isVoid && (
+              <button
+                type="button"
+                onClick={() => openDetailModal(inv, true)}
+                title="Bayar Hutang"
+                className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
+              >
+                + Bayar
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -941,289 +981,104 @@ export const AccountPayableTab: React.FC<Props> = ({ canMutate }) => {
                   </tr>
                 ) : (
                   invoices.map((inv) => {
-                    const isExpanded = expandedId === inv.id;
                     const isPaid = inv.status === 'PAID';
                     const isVoid = inv.status === 'CANCELLED' || inv.status === 'VOID';
                     const fileHref = resolveFinanceFileUrl(inv.fileUrl);
 
                     return (
-                      <React.Fragment key={inv.id}>
-                        <tr className={`hover:bg-slate-50/80 transition-colors ${inv.isOverdue ? 'bg-rose-50/30' : ''}`}>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">
+                      <tr
+                        key={inv.id}
+                        onClick={() => openDetailModal(inv, false)}
+                        className={`hover:bg-slate-50/80 transition-colors cursor-pointer ${inv.isOverdue ? 'bg-rose-50/30' : ''}`}
+                      >
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 text-blue-700 hover:underline">
+                            {inv.invoiceNumber}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 font-semibold text-slate-800">{inv.supplierName}</td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">{inv.invoiceDate}</td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className={inv.isOverdue ? 'text-rose-700 font-bold' : ''}>{inv.dueDate}</span>
+                            {inv.isOverdue && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black">
+                                <AlertTriangle className="w-2.5 h-2.5" /> OVERDUE
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono font-bold whitespace-nowrap">{formatIDR(inv.grandTotal)}</td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono text-emerald-700 whitespace-nowrap">{formatIDR(inv.paidAmount)}</td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono font-bold text-rose-700 whitespace-nowrap">{formatIDR(inv.outstandingAmount)}</td>
+                        <td className="px-3.5 py-2.5 border-r border-slate-200 text-center">{getStatusBadge(inv.status)}</td>
+                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setExpandedId(isExpanded ? null : inv.id)}
-                              className="inline-flex items-center gap-1 hover:text-blue-700 cursor-pointer"
+                              onClick={() => openDetailModal(inv, false)}
+                              title="Detail & Riwayat Pembayaran AP"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-emerald-50 text-emerald-700 cursor-pointer"
                             >
-                              {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                              <span>{inv.invoiceNumber}</span>
+                              <Eye className="w-4 h-4" />
                             </button>
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 font-semibold text-slate-800">{inv.supplierName}</td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">{inv.invoiceDate}</td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
-                              <span className={inv.isOverdue ? 'text-rose-700 font-bold' : ''}>{inv.dueDate}</span>
-                              {inv.isOverdue && (
-                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black">
-                                  <AlertTriangle className="w-2.5 h-2.5" /> OVERDUE
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono font-bold whitespace-nowrap">{formatIDR(inv.grandTotal)}</td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono text-emerald-700 whitespace-nowrap">{formatIDR(inv.paidAmount)}</td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono font-bold text-rose-700 whitespace-nowrap">{formatIDR(inv.outstandingAmount)}</td>
-                          <td className="px-3.5 py-2.5 border-r border-slate-200 text-center">{getStatusBadge(inv.status)}</td>
-                          <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
+                            {canMutate && !isPaid && !isVoid && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  printFinanceHtmlReport(`/finance/supplier-invoices/${inv.id}/print`).catch((e) =>
-                                    toast.error(e?.message || 'Gagal mencetak voucher AP')
-                                  )
-                                }
-                                title="Cetak Voucher AP"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                onClick={() => openDetailModal(inv, true)}
+                                title="Bayar Hutang"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
                               >
-                                <Printer className="w-4 h-4" />
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Bayar</span>
                               </button>
-                              {fileHref && (
-                                <a
-                                  href={fileHref}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  title="Lihat Lampiran Invoice"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600"
-                                >
-                                  <ExternalLink className="w-4 h-4" />
-                                </a>
-                              )}
-                              {canMutate && !isPaid && !isVoid && (
-                                <button
-                                  type="button"
-                                  onClick={() => startEdit(inv)}
-                                  title="Edit"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                              )}
-                              {canMutate && inv.paidAmount === 0 && !isVoid && (
-                                <button
-                                  type="button"
-                                  onClick={() => setVoidInvoice(inv)}
-                                  title="Void / Batal"
-                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-
-                        {isExpanded && (
-                          <tr className="bg-slate-50/90 border-b border-slate-200">
-                            <td colSpan={9} className="p-4 space-y-3">
-                              <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-600">
-                                <div>
-                                  <strong>Subtotal:</strong> {formatIDR(inv.subtotal)} • <strong>Freight:</strong> {formatIDR(inv.freight)} •{' '}
-                                  <strong>Diskon:</strong> {formatIDR(inv.discount)} • <strong>PPN:</strong> {inv.taxRate}% • <strong>PPh:</strong> {inv.pphRate}%
-                                  {inv.fakturPajakNumber ? ` • FP: ${inv.fakturPajakNumber}` : ''}
-                                </div>
-                              </div>
-
-                              <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-bold text-slate-700">
-                                    Mutasi Pembayaran Hutang ({expandedPayments.length})
-                                  </span>
-                                  {canMutate && !isPaid && !isVoid && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setPayingInvoiceId(inv.id);
-                                        setPayDraft({
-                                          paymentDate: todayStr(),
-                                          paymentAmount: inv.outstandingAmount,
-                                          paymentMethod: 'BANK_TRANSFER',
-                                          bankAccount: '',
-                                          referenceNumber: '',
-                                          proofFileUrl: '',
-                                          notes: '',
-                                        });
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
-                                    >
-                                      <Plus className="w-3.5 h-3.5" />
-                                      <span>+ Bayar Hutang</span>
-                                    </button>
-                                  )}
-                                </div>
-
-                                {payingInvoiceId === inv.id && (
-                                  <div className="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 grid grid-cols-2 sm:grid-cols-7 gap-2 items-end text-xs">
-                                    <label className="space-y-0.5">
-                                      <span className="text-[11px] font-semibold">Tgl Bayar</span>
-                                      <input
-                                        type="date"
-                                        value={payDraft.paymentDate}
-                                        onChange={(e) => setPayDraft({ ...payDraft, paymentDate: e.target.value })}
-                                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                                      />
-                                    </label>
-                                    <label className="space-y-0.5">
-                                      <span className="text-[11px] font-semibold">Nominal</span>
-                                      <input
-                                        type="number"
-                                        value={payDraft.paymentAmount}
-                                        onChange={(e) => setPayDraft({ ...payDraft, paymentAmount: Number(e.target.value) })}
-                                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-mono"
-                                      />
-                                    </label>
-                                    <label className="space-y-0.5">
-                                      <span className="text-[11px] font-semibold">Metode</span>
-                                      <select
-                                        value={payDraft.paymentMethod}
-                                        onChange={(e) =>
-                                          setPayDraft({ ...payDraft, paymentMethod: e.target.value as SupplierPaymentPayload['paymentMethod'] })
-                                        }
-                                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                                      >
-                                        <option value="BANK_TRANSFER">BANK_TRANSFER</option>
-                                        <option value="CASH">CASH</option>
-                                        <option value="GIRO">GIRO</option>
-                                        <option value="CHEQUE">CHEQUE</option>
-                                        <option value="VIRTUAL_ACCOUNT">VIRTUAL_ACCOUNT</option>
-                                      </select>
-                                    </label>
-                                    <label className="space-y-0.5">
-                                      <span className="text-[11px] font-semibold">Rekening</span>
-                                      <input
-                                        type="text"
-                                        placeholder="BCA / Mandiri"
-                                        value={payDraft.bankAccount || ''}
-                                        onChange={(e) => setPayDraft({ ...payDraft, bankAccount: e.target.value })}
-                                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                                      />
-                                    </label>
-                                    <label className="space-y-0.5">
-                                      <span className="text-[11px] font-semibold">Referensi</span>
-                                      <input
-                                        type="text"
-                                        placeholder="REF-AP"
-                                        value={payDraft.referenceNumber || ''}
-                                        onChange={(e) => setPayDraft({ ...payDraft, referenceNumber: e.target.value })}
-                                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                                      />
-                                    </label>
-                                    <label className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-semibold cursor-pointer">
-                                      {uploadingProof ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                                      <span>{payDraft.proofFileUrl ? 'Ganti' : 'Bukti'}</span>
-                                      <input
-                                        type="file"
-                                        className="hidden"
-                                        accept="image/*,.pdf"
-                                        onChange={(e) => e.target.files?.[0] && handleUploadApProof(e.target.files[0])}
-                                      />
-                                    </label>
-                                    <div className="flex gap-1 justify-end">
-                                      <button
-                                        type="button"
-                                        onClick={() => createPayMutation.mutate({ invoiceId: inv.id, payload: payDraft })}
-                                        disabled={createPayMutation.isPending || uploadingProof}
-                                        className="px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                                      >
-                                        Simpan
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setPayingInvoiceId(null)}
-                                        className="px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-700 text-xs font-bold cursor-pointer"
-                                      >
-                                        Batal
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
-
-                                {isLoadingPayments ? (
-                                  <div className="text-xs text-slate-400 py-2">Memuat mutasi pembayaran...</div>
-                                ) : expandedPayments.length === 0 ? (
-                                  <div className="text-xs text-slate-400 py-2">Belum ada pembayaran hutang untuk invoice ini.</div>
-                                ) : (
-                                  <table className="w-full text-xs">
-                                    <thead>
-                                      <tr className="text-[11px] text-slate-500 uppercase border-b border-slate-200">
-                                        <th className="py-1.5 text-left">No. Bayar</th>
-                                        <th className="py-1.5 text-left">Tanggal</th>
-                                        <th className="py-1.5 text-left">Metode &amp; Rekening</th>
-                                        <th className="py-1.5 text-left">Referensi &amp; Bukti</th>
-                                        <th className="py-1.5 text-right">Nominal</th>
-                                        <th className="py-1.5 text-center">Rekonsiliasi</th>
-                                        <th className="py-1.5 text-right">Aksi</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                      {expandedPayments.map((p) => {
-                                        const isRec = p.reconciliationStatus === 'RECONCILED';
-                                        const proofHref = resolveFinanceFileUrl(p.proofFileUrl);
-                                        return (
-                                          <tr key={p.id}>
-                                            <td className="py-1.5 font-mono font-semibold">{p.paymentNumber}</td>
-                                            <td className="py-1.5">{p.paymentDate}</td>
-                                            <td className="py-1.5">{p.paymentMethod} {p.bankAccount ? `(${p.bankAccount})` : ''}</td>
-                                            <td className="py-1.5">
-                                              <span className="font-mono">{p.referenceNumber || '-'}</span>
-                                              {proofHref && (
-                                                <a href={proofHref} target="_blank" rel="noreferrer" className="ml-2 text-blue-600 hover:underline">
-                                                  Bukti
-                                                </a>
-                                              )}
-                                            </td>
-                                            <td className="py-1.5 text-right font-mono font-bold text-emerald-700">
-                                              {formatIDR(p.paymentAmount)}
-                                            </td>
-                                            <td className="py-1.5 text-center">
-                                              {isRec ? (
-                                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold">RECONCILED</span>
-                                              ) : (
-                                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[11px] font-bold">UNRECONCILED</span>
-                                              )}
-                                            </td>
-                                            <td className="py-1.5 text-right space-x-1">
-                                              {canMutate && !isRec && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => reconcilePayMutation.mutate(p.id)}
-                                                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
-                                                >
-                                                  <CheckCircle2 className="w-3 h-3" /> Rekonsiliasi
-                                                </button>
-                                              )}
-                                              {canMutate && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => setVoidPayment(p)}
-                                                  className="px-2 py-0.5 rounded bg-rose-50 text-rose-600 text-[11px] font-bold cursor-pointer"
-                                                >
-                                                  Void
-                                                </button>
-                                              )}
-                                            </td>
-                                          </tr>
-                                        );
-                                      })}
-                                    </tbody>
-                                  </table>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                printFinanceHtmlReport(`/finance/supplier-invoices/${inv.id}/print`).catch((e) =>
+                                  toast.error(e?.message || 'Gagal mencetak voucher AP')
+                                )
+                              }
+                              title="Cetak Voucher AP"
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            {fileHref && (
+                              <a
+                                href={fileHref}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Lihat Lampiran Invoice"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600"
+                              >
+                                <ExternalLink className="w-4 h-4" />
+                              </a>
+                            )}
+                            {canMutate && !isPaid && !isVoid && (
+                              <button
+                                type="button"
+                                onClick={() => startEdit(inv)}
+                                title="Edit"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canMutate && inv.paidAmount === 0 && !isVoid && (
+                              <button
+                                type="button"
+                                onClick={() => setVoidInvoice(inv)}
+                                title="Void / Batal"
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })
                 )}
@@ -1256,6 +1111,300 @@ export const AccountPayableTab: React.FC<Props> = ({ canMutate }) => {
           </div>
         </div>
       )}
+
+      {/* Detail & Riwayat Pembayaran AP Modal */}
+      <ActionModal
+        open={Boolean(activeDetailInvoice)}
+        onClose={() => {
+          setDetailInvoice(null);
+          setPayingInvoiceId(null);
+        }}
+        title={activeDetailInvoice ? `Tagihan Vendor — ${activeDetailInvoice.invoiceNumber}` : 'Detail Tagihan Vendor (AP)'}
+        subtitle={
+          activeDetailInvoice
+            ? `${activeDetailInvoice.supplierName} • Tgl: ${activeDetailInvoice.invoiceDate} • JT: ${activeDetailInvoice.dueDate || '-'}`
+            : undefined
+        }
+        maxWidthClass="max-w-4xl"
+        footer={
+          activeDetailInvoice ? (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  printFinanceHtmlReport(`/finance/supplier-invoices/${activeDetailInvoice.id}/print`).catch((e) =>
+                    toast.error(e?.message || 'Gagal mencetak voucher AP')
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak Voucher AP</span>
+              </button>
+              {resolveFinanceFileUrl(activeDetailInvoice.fileUrl) && (
+                <a
+                  href={resolveFinanceFileUrl(activeDetailInvoice.fileUrl)!}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Lampiran Invoice</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailInvoice(null);
+                  setPayingInvoiceId(null);
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {activeDetailInvoice && (() => {
+          const inv = activeDetailInvoice;
+          const isPaid = inv.status === 'PAID';
+          const isVoid = inv.status === 'CANCELLED' || inv.status === 'VOID';
+          return (
+            <div className="space-y-4">
+              {/* Breakdown Ringkas Tagihan AP */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-slate-500">Grand Total AP</div>
+                  <div className="font-mono font-extrabold text-slate-900 mt-0.5">{formatIDR(inv.grandTotal)}</div>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                  <div className="text-emerald-700">Terbayar</div>
+                  <div className="font-mono font-extrabold text-emerald-700 mt-0.5">{formatIDR(inv.paidAmount)}</div>
+                </div>
+                <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3">
+                  <div className="text-rose-700">Sisa Hutang</div>
+                  <div className="font-mono font-extrabold text-rose-700 mt-0.5">{formatIDR(inv.outstandingAmount)}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3 flex flex-col justify-between">
+                  <div className="text-slate-500">Status</div>
+                  <div className="mt-1 flex items-center gap-1.5">
+                    {getStatusBadge(inv.status)}
+                    {inv.isOverdue && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black">
+                        <AlertTriangle className="w-2.5 h-2.5" /> OVERDUE
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                <span><strong>Subtotal:</strong> {formatIDR(inv.subtotal)}</span>
+                <span><strong>Freight:</strong> {formatIDR(inv.freight)}</span>
+                <span><strong>Diskon:</strong> {formatIDR(inv.discount)}</span>
+                <span><strong>PPN:</strong> {inv.taxRate}%</span>
+                <span><strong>PPh:</strong> {inv.pphRate}%</span>
+                {inv.fakturPajakNumber && <span><strong>FP:</strong> <span className="font-mono">{inv.fakturPajakNumber}</span></span>}
+                {inv.notes && <span><strong>Catatan:</strong> {inv.notes}</span>}
+              </div>
+
+              {/* Riwayat Pembayaran AP + Form Bayar Hutang */}
+              <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                    Riwayat Pembayaran AP ({detailPayments.length})
+                  </span>
+                  {canMutate && !isPaid && !isVoid && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayingInvoiceId(inv.id);
+                        setPayDraft({
+                          paymentDate: todayStr(),
+                          paymentAmount: inv.outstandingAmount,
+                          paymentMethod: 'BANK_TRANSFER',
+                          bankAccount: '',
+                          referenceNumber: '',
+                          proofFileUrl: '',
+                          notes: '',
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>+ Bayar Hutang</span>
+                    </button>
+                  )}
+                </div>
+
+                {payingInvoiceId === inv.id && (
+                  <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 grid grid-cols-2 sm:grid-cols-7 gap-2 items-end text-xs">
+                    <label className="space-y-0.5">
+                      <span className="text-[11px] font-semibold">Tgl Bayar</span>
+                      <input
+                        type="date"
+                        value={payDraft.paymentDate}
+                        onChange={(e) => setPayDraft({ ...payDraft, paymentDate: e.target.value })}
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[11px] font-semibold">Nominal</span>
+                      <input
+                        type="number"
+                        value={payDraft.paymentAmount}
+                        onChange={(e) => setPayDraft({ ...payDraft, paymentAmount: Number(e.target.value) })}
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-mono"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[11px] font-semibold">Metode</span>
+                      <select
+                        value={payDraft.paymentMethod}
+                        onChange={(e) =>
+                          setPayDraft({ ...payDraft, paymentMethod: e.target.value as SupplierPaymentPayload['paymentMethod'] })
+                        }
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
+                      >
+                        <option value="BANK_TRANSFER">BANK_TRANSFER</option>
+                        <option value="CASH">CASH</option>
+                        <option value="GIRO">GIRO</option>
+                        <option value="CHEQUE">CHEQUE</option>
+                        <option value="VIRTUAL_ACCOUNT">VIRTUAL_ACCOUNT</option>
+                      </select>
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[11px] font-semibold">Rekening</span>
+                      <input
+                        type="text"
+                        placeholder="BCA / Mandiri"
+                        value={payDraft.bankAccount || ''}
+                        onChange={(e) => setPayDraft({ ...payDraft, bankAccount: e.target.value })}
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[11px] font-semibold">Referensi</span>
+                      <input
+                        type="text"
+                        placeholder="REF-AP"
+                        value={payDraft.referenceNumber || ''}
+                        onChange={(e) => setPayDraft({ ...payDraft, referenceNumber: e.target.value })}
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs"
+                      />
+                    </label>
+                    <label className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-semibold cursor-pointer">
+                      {uploadingProof ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      <span>{payDraft.proofFileUrl ? 'Ganti' : 'Bukti'}</span>
+                      <input
+                        type="file"
+                        className="hidden"
+                        accept="image/*,.pdf"
+                        onChange={(e) => e.target.files?.[0] && handleUploadApProof(e.target.files[0])}
+                      />
+                    </label>
+                    <div className="flex gap-1 justify-end">
+                      <button
+                        type="button"
+                        onClick={() => createPayMutation.mutate({ invoiceId: inv.id, payload: payDraft })}
+                        disabled={createPayMutation.isPending || uploadingProof}
+                        className="px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        Simpan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPayingInvoiceId(null)}
+                        className="px-2 py-1.5 rounded border border-slate-300 bg-white text-slate-700 text-xs font-bold cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isLoadingPayments ? (
+                  <div className="text-xs text-slate-400 py-3 text-center">
+                    <Loader2 className="w-4 h-4 animate-spin inline mr-1.5" /> Memuat mutasi pembayaran...
+                  </div>
+                ) : detailPayments.length === 0 ? (
+                  <div className="text-xs text-slate-400 py-3 text-center">
+                    Belum ada pembayaran hutang untuk invoice ini.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="text-[11px] text-slate-500 uppercase border-b border-slate-200">
+                          <th className="py-2 text-left">No. Bayar</th>
+                          <th className="py-2 text-left">Tanggal</th>
+                          <th className="py-2 text-left">Metode &amp; Rekening</th>
+                          <th className="py-2 text-left">Referensi &amp; Bukti</th>
+                          <th className="py-2 text-right">Nominal</th>
+                          <th className="py-2 text-center">Rekonsiliasi</th>
+                          <th className="py-2 text-right">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {detailPayments.map((p) => {
+                          const isRec = p.reconciliationStatus === 'RECONCILED';
+                          const proofHref = resolveFinanceFileUrl(p.proofFileUrl);
+                          return (
+                            <tr key={p.id}>
+                              <td className="py-2 font-mono font-semibold">{p.paymentNumber}</td>
+                              <td className="py-2">{p.paymentDate}</td>
+                              <td className="py-2">{p.paymentMethod} {p.bankAccount ? `(${p.bankAccount})` : ''}</td>
+                              <td className="py-2">
+                                <span className="font-mono">{p.referenceNumber || '-'}</span>
+                                {proofHref && (
+                                  <a href={proofHref} target="_blank" rel="noreferrer" className="ml-2 text-blue-600 hover:underline">
+                                    Bukti
+                                  </a>
+                                )}
+                              </td>
+                              <td className="py-2 text-right font-mono font-bold text-emerald-700">
+                                {formatIDR(p.paymentAmount)}
+                              </td>
+                              <td className="py-2 text-center">
+                                {isRec ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold">RECONCILED</span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[11px] font-bold">UNRECONCILED</span>
+                                )}
+                              </td>
+                              <td className="py-2 text-right space-x-1 whitespace-nowrap">
+                                {canMutate && !isRec && (
+                                  <button
+                                    type="button"
+                                    onClick={() => reconcilePayMutation.mutate(p.id)}
+                                    className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" /> Rekonsiliasi
+                                  </button>
+                                )}
+                                {canMutate && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setVoidPayment(p)}
+                                    className="px-2 py-0.5 rounded bg-rose-50 text-rose-600 text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Void
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </ActionModal>
 
       <ConfirmActionModal
         open={Boolean(voidInvoice)}
