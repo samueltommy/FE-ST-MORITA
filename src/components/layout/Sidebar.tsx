@@ -101,10 +101,11 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
     { id: 'wastes', label: 'RM & Product Wastes', icon: Trash2, endpoint: '/production/wastes' },
   ],
   purchasing: [
-    { id: 'purchase_requests', label: 'Purchase Request / PR', icon: FileText, endpoint: '/procurement/purchase-requests' },
-    { id: 'purchase_orders', label: 'Purchase Order / PO', icon: Truck, endpoint: '/procurement/purchase-orders' },
-    { id: 'exim_docs', label: 'Dokumen Exim', icon: ShieldCheck, endpoint: '/procurement/exim-docs' },
-    { id: 'suppliers', label: 'Master Supplier', icon: Building2, endpoint: '/mdm/suppliers' },
+    { id: 'purchase_orders', label: '3.1 Purchase Order (PO Supplier)', icon: Truck, endpoint: '/purchasing/purchase-orders' },
+    { id: 'purchase_requests', label: '3.7 Approval PR (PPIC → PO)', icon: FileText, endpoint: '/warehouse/purchase-requests' },
+    { id: 'exim_docs', label: '3.1 Dokumen EXIM & Bea Cukai', icon: ShieldCheck, endpoint: '/purchasing/exim-documents' },
+    { id: 'suppliers', label: '2.2 Master Supplier (RM-PRC-202)', icon: Building2, endpoint: '/purchasing/suppliers' },
+    { id: 'supplier_selections', label: '2.2 Seleksi Supplier (RM-PRC-206)', icon: ClipboardCheck, endpoint: '/purchasing/supplier-selections' },
   ],
   finance: [
     { id: 'approvals_inbox', label: 'Pusat Approval Finance', icon: Inbox, endpoint: '/finance/approvals-inbox' },
