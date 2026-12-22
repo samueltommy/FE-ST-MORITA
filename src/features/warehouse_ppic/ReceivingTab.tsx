@@ -52,11 +52,13 @@ interface DraftReceivingLine extends ReceivingItemPayload {
   poOrderedQty?: number;
   poRemainingQty?: number;
   itemLabel?: string;
+  moritaPartNo?: string;
 }
 
 const emptyLine = (): DraftReceivingLine => ({
   itemId: '',
   supplierPoItemId: null,
+  moritaPartNo: '',
   supplierPartNo: '',
   sizeOverall: '',
   sizeUsable: '',
@@ -194,7 +196,7 @@ export const ReceivingTab: React.FC = () => {
       }
       const validItems = draft.items
         .filter((it) => it.itemId && Number(it.qtyReceived) > 0)
-        .map(({ poOrderedQty: _o, poRemainingQty: _r, itemLabel: _l, ...rest }) => ({
+        .map(({ poOrderedQty: _o, poRemainingQty: _r, itemLabel: _l, moritaPartNo: _m, ...rest }) => ({
           ...rest,
           qtyReceived: Number(rest.qtyReceived),
           lotNumber: rest.lotNumber?.trim() || null,
@@ -267,6 +269,7 @@ export const ReceivingTab: React.FC = () => {
               return {
                 itemId: it.itemId,
                 supplierPoItemId: it.id,
+                moritaPartNo: it.partNo || it.itemCode || master?.partNo || master?.itemCode || '',
                 supplierPartNo: it.supplierPartNo || master?.supplierPartNo || '',
                 sizeOverall: it.description || master?.dimensionText || '',
                 sizeUsable: '',
@@ -316,6 +319,7 @@ export const ReceivingTab: React.FC = () => {
         items: r.items.map((it) => ({
           itemId: it.itemId,
           supplierPoItemId: it.supplierPoItemId,
+          moritaPartNo: it.partNo || it.itemCode || '',
           supplierPartNo: it.supplierPartNo || '',
           sizeOverall: it.sizeOverall || '',
           sizeUsable: it.sizeUsable || '',
@@ -623,198 +627,197 @@ export const ReceivingTab: React.FC = () => {
       >
         <form onSubmit={(e) => { e.preventDefault(); if (!viewOnly) saveMut.mutate(); }} className="space-y-3">
           <PaperFormHeader
-            title="BUKTI BARANG MASUK (RECEIVING / GOODS RECEIPT)"
-            subtitle={`RM-PRC-104 / FIN-110 • ${activeReceipt?.receiptNumber || draft.receiptNumber || 'AUTO BBM'} ${activeReceipt ? `• IQC: ${activeReceipt.qcStatus}` : ''}`}
+            title="BUKTI BARANG MASUK / LIST OF ESTIMATE ARRIVAL DATE OF GOODS"
+            subtitle={`RM-PRC-104 / FIN-110 Rev3 • ${activeReceipt?.receiptNumber || draft.receiptNumber || 'AUTO BBM'} ${activeReceipt ? `• IQC: ${activeReceipt.qcStatus}` : ''}`}
           />
 
           {!editingId && !viewOnly && (
             <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
               <span>
-                Pilih <strong>PO Supplier Terbuka</strong> untuk <em>Partial Receiving</em> otomatis — setiap barang yang disimpan otomatis berstatus stok <strong>HOLD</strong> &amp; memicu antrean <strong>IQC</strong>.
+                Pilih <strong>PO No. (PO Supplier Terbuka)</strong> untuk <em>Partial Receiving</em> otomatis — setiap barang yang disimpan otomatis berstatus stok <strong>HOLD</strong> &amp; memicu antrean <strong>IQC</strong>.
               </span>
             </div>
           )}
 
-          {/* Header Grid matching RM-PRC-104 / FIN-110 Rev3 */}
+          {/* Header Grid matching RM-PRC-104 / FIN-110 Rev3 (Left: LOG/BBM, Supplier Code, Container No, Seal No | Right: PO No, Packing List/DO, Est. Arrival, Tgl Masuk) */}
           <div className="border border-black text-xs">
-            {!editingId && !viewOnly && (
-              <div className="grid grid-cols-12 border-b border-black bg-sky-50/70">
-                <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold">TARIK PO TERBUKA (OPS)</div>
-                <div className="col-span-9 p-1">
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">LOG No / NO BBM</div>
+              <div className="col-span-4 border-r border-black p-1 flex gap-1">
+                <input type="text" disabled={viewOnly} value={draft.logNumber || ''} onChange={(e) => setDraft({ ...draft, logNumber: e.target.value })} placeholder="LOG No (Auto)" className="w-1/2 px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                <input type="text" disabled={viewOnly || Boolean(editingId)} value={draft.receiptNumber || ''} onChange={(e) => setDraft({ ...draft, receiptNumber: e.target.value })} placeholder="NO BBM (Auto)" className="w-1/2 px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+              </div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">PO No.</div>
+              <div className="col-span-4 p-1">
+                {!editingId && !viewOnly ? (
                   <select
                     value={draft.supplierPoId || ''}
                     onChange={(e) => handleSelectOpenPo(e.target.value)}
-                    className="w-full px-2 py-1 border border-sky-400 bg-white font-bold"
+                    className="w-full px-1.5 py-1 border border-sky-400 bg-sky-50/40 font-semibold"
                   >
-                    <option value="">-- Input Manual / Pilih PO Supplier Terbuka ({openPos.length} PO) --</option>
+                    <option value="">-- Manual / Pilih PO Terbuka ({openPos.length} PO) --</option>
                     {openPos.map((po) => (
                       <option key={po.id} value={po.id}>
-                        {po.poNumber} — {po.supplierName} [{po.status}] (Progress: {po.receivingProgressPercent}%)
+                        {po.poNumber} — {po.supplierName} ({po.receivingProgressPercent}%)
                       </option>
                     ))}
                   </select>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">NO BBM</div>
-              <div className="col-span-4 border-r border-black p-1">
-                <input type="text" disabled={viewOnly || Boolean(editingId)} value={draft.receiptNumber || ''} onChange={(e) => setDraft({ ...draft, receiptNumber: e.target.value })} placeholder="Auto BBM/YYYYMM/..." className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-              </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">LOG NO.</div>
-              <div className="col-span-4 p-1">
-                <input type="text" disabled={viewOnly} value={draft.logNumber || ''} onChange={(e) => setDraft({ ...draft, logNumber: e.target.value })} placeholder="Auto LOG/YYYYMM/..." className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                ) : (
+                  <div className="px-1.5 py-1 font-mono font-bold text-slate-800 bg-slate-100 border border-slate-300">
+                    {activeReceipt?.poNumber || '-'}
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">SUPPLIER *</div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">Supplier Code *</div>
               <div className="col-span-4 border-r border-black p-1">
                 <select disabled={viewOnly || Boolean(editingId)} value={draft.supplierId || ''} onChange={(e) => setDraft({ ...draft, supplierId: e.target.value })} className="w-full px-1.5 py-1 border border-slate-300 bg-white font-semibold disabled:bg-slate-100">
                   <option value="">-- Pilih Supplier --</option>
                   {suppliers.map((s) => <option key={s.id} value={s.id}>[{s.supplierCode}] {s.name}</option>)}
                 </select>
               </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">TGL MASUK *</div>
-              <div className="col-span-4 p-1">
-                <input type="date" required disabled={viewOnly} value={draft.receivedDate} onChange={(e) => setDraft({ ...draft, receivedDate: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">NO. SURAT JALAN *</div>
-              <div className="col-span-4 border-r border-black p-1">
-                <input type="text" required disabled={viewOnly} value={draft.deliveryNoteNumber} onChange={(e) => setDraft({ ...draft, deliveryNoteNumber: e.target.value })} placeholder="SJ / DO Vendor" className="w-full px-1.5 py-1 font-mono font-bold border border-slate-300 disabled:bg-slate-100" />
-              </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">PACKING LIST</div>
-              <div className="col-span-4 p-1">
-                <input type="text" disabled={viewOnly} value={draft.packingListNumber || ''} onChange={(e) => setDraft({ ...draft, packingListNumber: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">CONTAINER / SEAL</div>
-              <div className="col-span-4 border-r border-black p-1 flex gap-1">
-                <input type="text" disabled={viewOnly} placeholder="Container No" value={draft.containerNo || ''} onChange={(e) => setDraft({ ...draft, containerNo: e.target.value })} className="w-1/2 px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                <input type="text" disabled={viewOnly} placeholder="Seal No" value={draft.sealNo || ''} onChange={(e) => setDraft({ ...draft, sealNo: e.target.value })} className="w-1/2 px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-              </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">EXIM / SPPB</div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">Packing List / DO *</div>
               <div className="col-span-4 p-1 flex gap-1">
-                <select disabled={viewOnly} value={draft.eximDocType || 'DOMESTIC'} onChange={(e) => setDraft({ ...draft, eximDocType: e.target.value })} className="w-1/3 px-1 py-1 border border-slate-300 bg-white disabled:bg-slate-100">
-                  <option value="DOMESTIC">DOMESTIC</option>
-                  <option value="BC_23">BC 2.3</option>
-                  <option value="BC_27">BC 2.7</option>
-                  <option value="BC_40">BC 4.0</option>
-                </select>
-                <input type="text" disabled={viewOnly} placeholder="No. SPPB" value={draft.eximSppbNumber || ''} onChange={(e) => setDraft({ ...draft, eximSppbNumber: e.target.value })} className="w-2/3 px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                <input type="text" disabled={viewOnly} value={draft.packingListNumber || ''} onChange={(e) => setDraft({ ...draft, packingListNumber: e.target.value })} placeholder="Packing List No." className="w-1/2 px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                <input type="text" required disabled={viewOnly} value={draft.deliveryNoteNumber} onChange={(e) => setDraft({ ...draft, deliveryNoteNumber: e.target.value })} placeholder="No. SJ / DO *" className="w-1/2 px-1.5 py-1 font-mono font-bold border border-slate-300 disabled:bg-slate-100" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-black">
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">Container No</div>
+              <div className="col-span-4 border-r border-black p-1">
+                <input type="text" disabled={viewOnly} placeholder="Container No" value={draft.containerNo || ''} onChange={(e) => setDraft({ ...draft, containerNo: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+              </div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">Est. Date of Arrival</div>
+              <div className="col-span-4 p-1">
+                <input type="date" disabled={viewOnly} value={draft.estimatedArrivalDate || ''} onChange={(e) => setDraft({ ...draft, estimatedArrivalDate: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
               </div>
             </div>
 
             <div className="grid grid-cols-12">
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">DISETUJUI / CATATAN</div>
-              <div className="col-span-10 p-1 flex gap-1.5">
-                <input type="text" disabled={viewOnly} placeholder="Disetujui Oleh (Nama)" value={draft.approvedByName || ''} onChange={(e) => setDraft({ ...draft, approvedByName: e.target.value })} className="w-1/3 px-1.5 py-1 border border-slate-300 disabled:bg-slate-100" />
-                <input type="text" disabled={viewOnly} placeholder="Catatan kedatangan fisik..." value={draft.notes || ''} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} className="w-2/3 px-1.5 py-1 border border-slate-300 disabled:bg-slate-100" />
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">Seal No</div>
+              <div className="col-span-4 border-r border-black p-1">
+                <input type="text" disabled={viewOnly} placeholder="Seal No" value={draft.sealNo || ''} onChange={(e) => setDraft({ ...draft, sealNo: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+              </div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">Tgl Masuk * / Exim</div>
+              <div className="col-span-4 p-1 flex gap-1">
+                <input type="date" required disabled={viewOnly} value={draft.receivedDate} onChange={(e) => setDraft({ ...draft, receivedDate: e.target.value })} className="w-1/2 px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                <select disabled={viewOnly} value={draft.eximDocType || 'DOMESTIC'} onChange={(e) => setDraft({ ...draft, eximDocType: e.target.value })} className="w-1/4 px-1 py-1 border border-slate-300 bg-white disabled:bg-slate-100">
+                  <option value="DOMESTIC">DOM</option>
+                  <option value="BC_23">BC2.3</option>
+                  <option value="BC_27">BC2.7</option>
+                  <option value="BC_40">BC4.0</option>
+                </select>
+                <input type="text" disabled={viewOnly} placeholder="SPPB" value={draft.eximSppbNumber || ''} onChange={(e) => setDraft({ ...draft, eximSppbNumber: e.target.value })} className="w-1/4 px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
               </div>
             </div>
           </div>
 
-          {/* Receiving Items Grid matching FIN-110 Rev3 */}
+          {/* Main Receiving Items Grid — 1:1 matching RM-PRC-104 / FIN-110 Rev3 Excel */}
           <div className="overflow-x-auto border border-black">
-            <table className="w-full border-collapse text-[11px] min-w-[940px]">
+            <table className="w-full border-collapse text-[11px] min-w-[860px]">
               <thead>
-                <tr className="bg-slate-100 border-b border-black font-extrabold text-center uppercase">
-                  <th className="p-1.5 border-r border-black w-8">No</th>
-                  <th className="p-1.5 border-r border-black min-w-[175px]">Item / Material</th>
-                  <th className="p-1.5 border-r border-black w-28">Prod# Supplier</th>
-                  <th className="p-1.5 border-r border-black w-28">Size Overall</th>
-                  <th className="p-1.5 border-r border-black w-24">Size Usable</th>
-                  <th className="p-1.5 border-r border-black w-24">Qty Terima *</th>
-                  <th className="p-1.5 border-r border-black w-28">NO LOT (Auto)</th>
-                  <th className="p-1.5 border-r border-black w-20">Zona</th>
-                  <th className="p-1.5 border-r border-black w-24">No. Rak</th>
-                  <th className="p-1.5 border-r border-black w-28">Expired Date</th>
-                  {!viewOnly && !editingId && <th className="p-1 w-8">×</th>}
+                <tr className="bg-slate-100 border-b border-black font-extrabold text-center">
+                  <th rowSpan={2} className="p-1.5 border-r border-black w-9">No</th>
+                  <th rowSpan={2} className="p-1.5 border-r border-black min-w-[200px]">Product Name</th>
+                  <th rowSpan={2} className="p-1.5 border-r border-black w-36">Product Number<br />(St. Morita)</th>
+                  <th rowSpan={2} className="p-1.5 border-r border-black w-36">Product Number<br />(Supplier)</th>
+                  <th colSpan={2} className="p-1 border-r border-black border-b border-black">Size</th>
+                  <th rowSpan={2} className="p-1.5 border-r border-black w-24">Quantity</th>
+                  <th rowSpan={2} className="p-1.5 border-r border-black w-32">Lot No.</th>
+                  {!viewOnly && !editingId && <th rowSpan={2} className="p-1 w-8">×</th>}
+                </tr>
+                <tr className="bg-slate-100 border-b border-black font-bold text-center">
+                  <th className="p-1 border-r border-black w-28">Overall</th>
+                  <th className="p-1 border-r border-black w-28">Usable</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-300">
-                {draft.items.map((line, idx) => (
-                  <tr key={idx}>
-                    <td className="p-1 border-r border-black text-center font-mono">{idx + 1}</td>
-                    <td className="p-1 border-r border-black">
-                      <select
-                        disabled={viewOnly || Boolean(editingId)}
-                        value={line.itemId}
-                        onChange={(e) => {
-                          const iid = e.target.value;
-                          const it = allItems.find((x) => x.id === iid);
-                          setDraft((p) => ({
-                            ...p,
-                            items: p.items.map((x, i) =>
-                              i === idx
-                                ? {
-                                    ...x,
-                                    itemId: iid,
-                                    supplierPartNo: it?.supplierPartNo || x.supplierPartNo || '',
-                                    sizeOverall: it?.dimensionText || x.sizeOverall || '',
-                                    widthMm: it?.widthMm ?? x.widthMm,
-                                    lengthM: it?.lengthM ?? x.lengthM,
-                                    unit: it?.unit || x.unit || 'Roll',
-                                    rackNumber: it?.defaultRack || x.rackNumber || '',
-                                  }
-                                : x
-                            ),
-                          }));
-                        }}
-                        className="w-full px-1 py-1 border border-slate-300 bg-white disabled:bg-slate-100 font-semibold"
-                      >
-                        <option value="">-- Pilih Item --</option>
-                        {allItems.map((it) => <option key={it.id} value={it.id}>[{it.itemCode}] {it.name}</option>)}
-                      </select>
-                      {line.poRemainingQty !== undefined && (
-                        <div className="text-[10px] font-mono text-sky-700 mt-0.5">
-                          Sisa PO: {line.poRemainingQty} / {line.poOrderedQty} {line.unit}
-                        </div>
-                      )}
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="text" disabled={viewOnly || Boolean(editingId)} value={line.supplierPartNo || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, supplierPartNo: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="text" disabled={viewOnly || Boolean(editingId)} value={line.sizeOverall || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, sizeOverall: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="text" disabled={viewOnly || Boolean(editingId)} value={line.sizeUsable || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, sizeUsable: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="number" min={0.01} step="any" disabled={viewOnly || Boolean(editingId)} value={line.qtyReceived} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, qtyReceived: Number(e.target.value) || 0 } : x)) }))} className="w-full px-1 py-1 font-mono text-right font-bold border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="text" disabled={viewOnly || Boolean(editingId)} placeholder="Auto" value={line.lotNumber || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, lotNumber: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <select disabled={viewOnly || Boolean(editingId)} value={line.warehouseZone} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, warehouseZone: e.target.value as WarehouseZone } : x)) }))} className="w-full px-1 py-1 border border-slate-300 bg-white disabled:bg-slate-100 font-bold">
-                        {WAREHOUSE_ZONES.map((z) => <option key={z} value={z}>{z}</option>)}
-                      </select>
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="text" disabled={viewOnly || Boolean(editingId)} placeholder="RM-Q1" value={line.rackNumber || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, rackNumber: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="date" disabled={viewOnly || Boolean(editingId)} value={line.expiredDate || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, expiredDate: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    {!viewOnly && !editingId && (
-                      <td className="p-1 text-center">
-                        {draft.items.length > 1 && (
-                          <button type="button" onClick={() => setDraft((p) => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))} className="text-rose-600 font-bold cursor-pointer">×</button>
+              <tbody className="divide-y divide-black/40">
+                {draft.items.map((line, idx) => {
+                  const selectedMaster = allItems.find((x) => x.id === line.itemId);
+                  const displayMoritaNo = line.moritaPartNo || selectedMaster?.partNo || selectedMaster?.itemCode || '-';
+                  return (
+                    <tr key={idx}>
+                      <td className="p-1 border-r border-black text-center font-mono">{idx + 1}</td>
+                      <td className="p-1 border-r border-black">
+                        <select
+                          disabled={viewOnly || Boolean(editingId)}
+                          value={line.itemId}
+                          onChange={(e) => {
+                            const iid = e.target.value;
+                            const it = allItems.find((x) => x.id === iid);
+                            setDraft((p) => ({
+                              ...p,
+                              items: p.items.map((x, i) =>
+                                i === idx
+                                  ? {
+                                      ...x,
+                                      itemId: iid,
+                                      moritaPartNo: it?.partNo || it?.itemCode || '',
+                                      supplierPartNo: it?.supplierPartNo || x.supplierPartNo || '',
+                                      sizeOverall: it?.dimensionText || x.sizeOverall || '',
+                                      widthMm: it?.widthMm ?? x.widthMm,
+                                      lengthM: it?.lengthM ?? x.lengthM,
+                                      unit: it?.unit || x.unit || 'Roll',
+                                      rackNumber: it?.defaultRack || x.rackNumber || '',
+                                    }
+                                  : x
+                              ),
+                            }));
+                          }}
+                          className="w-full px-1 py-1 border border-slate-300 bg-white disabled:bg-slate-100 font-semibold"
+                        >
+                          <option value="">-- Pilih Product Name --</option>
+                          {allItems.map((it) => <option key={it.id} value={it.id}>{it.name} ({it.itemCode})</option>)}
+                        </select>
+                        {line.poRemainingQty !== undefined && (
+                          <div className="text-[10px] font-mono text-sky-700 mt-0.5">
+                            Sisa PO: {line.poRemainingQty} / {line.poOrderedQty} {line.unit}
+                          </div>
                         )}
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      <td className="p-1 border-r border-black font-mono text-center bg-slate-50/70 font-semibold text-slate-800">
+                        {displayMoritaNo}
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="text" disabled={viewOnly || Boolean(editingId)} value={line.supplierPartNo || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, supplierPartNo: e.target.value } : x)) }))} placeholder="Prod# Supplier" className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="text" disabled={viewOnly || Boolean(editingId)} value={line.sizeOverall || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, sizeOverall: e.target.value } : x)) }))} placeholder="Overall" className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="text" disabled={viewOnly || Boolean(editingId)} value={line.sizeUsable || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, sizeUsable: e.target.value } : x)) }))} placeholder="Usable" className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="number" min={0.01} step="any" disabled={viewOnly || Boolean(editingId)} value={line.qtyReceived} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, qtyReceived: Number(e.target.value) || 0 } : x)) }))} className="w-full px-1 py-1 font-mono text-right font-bold border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="text" disabled={viewOnly || Boolean(editingId)} placeholder="Auto" value={line.lotNumber || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, lotNumber: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      {!viewOnly && !editingId && (
+                        <td className="p-1 text-center">
+                          {draft.items.length > 1 && (
+                            <button type="button" onClick={() => setDraft((p) => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))} className="text-rose-600 font-bold cursor-pointer">×</button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
+              <tfoot>
+                <tr className="bg-slate-100 border-t border-black font-extrabold">
+                  <td colSpan={4} className="p-1.5 border-r border-black" />
+                  <td colSpan={2} className="p-1.5 border-r border-black text-center tracking-wider">TOTAL</td>
+                  <td className="p-1.5 border-r border-black text-right font-mono">
+                    {draft.items.reduce((acc, it) => acc + (Number(it.qtyReceived) || 0), 0).toLocaleString('id-ID')}
+                  </td>
+                  <td colSpan={!viewOnly && !editingId ? 2 : 1} className="p-1.5" />
+                </tr>
+              </tfoot>
             </table>
           </div>
 
@@ -828,23 +831,97 @@ export const ReceivingTab: React.FC = () => {
             </button>
           )}
 
-          {/* Signature Block */}
-          <div className="grid grid-cols-3 border border-black divide-x divide-black text-center text-xs">
-            <div className="p-2">
-              <div className="font-bold uppercase text-[11px]">Dibuat Oleh (Warehouse)</div>
-              <div className="h-10 flex items-center justify-center font-semibold">{activeReceipt?.madeByName || activeReceipt?.receivedByName || authUser?.name || 'Warehouse'}</div>
+          {/* Supplementary Warehouse Put-away Info (Zona, No. Rak, Expired Date) — separated so main FIN-110 Rev3 table stays 1:1 with Excel */}
+          <div className="border border-slate-300 rounded bg-slate-50/70 p-2">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 mb-1.5">
+              Penempatan Gudang &amp; Expired Date (Integrasi Stok 2.6 — Status Awal: HOLD menunggu IQC)
             </div>
-            <div className="p-2">
-              <div className="font-bold uppercase text-[11px]">Disetujui Oleh</div>
-              <div className="h-10 flex items-center justify-center font-semibold">{activeReceipt?.approvedByName || draft.approvedByName || '-'}</div>
-            </div>
-            <div className="p-2">
-              <div className="font-bold uppercase text-[11px]">Status Inspeksi IQC</div>
-              <div className="h-10 flex items-center justify-center font-bold text-amber-700">{activeReceipt?.qcStatus || 'AUTO PENDING_INSPECTION'}</div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-[11px] bg-white border border-slate-300">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-300 text-slate-700 font-bold text-center">
+                    <th className="p-1 border-r border-slate-300 w-10">No</th>
+                    <th className="p-1 border-r border-slate-300 text-left">Item</th>
+                    <th className="p-1 border-r border-slate-300 w-28">Zona Gudang</th>
+                    <th className="p-1 border-r border-slate-300 w-28">No. Rak</th>
+                    <th className="p-1 w-36">Expired Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {draft.items.map((line, idx) => {
+                    const selectedMaster = allItems.find((x) => x.id === line.itemId);
+                    return (
+                      <tr key={idx}>
+                        <td className="p-1 border-r border-slate-200 text-center font-mono">{idx + 1}</td>
+                        <td className="p-1 border-r border-slate-200 font-medium text-slate-700 truncate max-w-[260px]">
+                          {selectedMaster ? `[${selectedMaster.itemCode}] ${selectedMaster.name}` : line.itemLabel || <span className="italic text-slate-400">Belum dipilih</span>}
+                        </td>
+                        <td className="p-1 border-r border-slate-200">
+                          <select disabled={viewOnly || Boolean(editingId)} value={line.warehouseZone} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, warehouseZone: e.target.value as WarehouseZone } : x)) }))} className="w-full px-1 py-0.5 border border-slate-300 bg-white disabled:bg-slate-100 font-bold">
+                            {WAREHOUSE_ZONES.map((z) => <option key={z} value={z}>{z}</option>)}
+                          </select>
+                        </td>
+                        <td className="p-1 border-r border-slate-200">
+                          <input type="text" disabled={viewOnly || Boolean(editingId)} placeholder="RM-Q1" value={line.rackNumber || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, rackNumber: e.target.value } : x)) }))} className="w-full px-1 py-0.5 font-mono border border-slate-300 disabled:bg-slate-100" />
+                        </td>
+                        <td className="p-1">
+                          <input type="date" disabled={viewOnly || Boolean(editingId)} value={line.expiredDate || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, expiredDate: e.target.value } : x)) }))} className="w-full px-1 py-0.5 font-mono border border-slate-300 disabled:bg-slate-100" />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </div>
 
-          <PaperFormFooter formCode="RM-PRC-104 / FIN-110" />
+          {/* Footer Block matching FIN-110 Rev3: Left = Remark, Right = Date + Made by / Approved by */}
+          <div className="grid grid-cols-12 gap-3 text-xs">
+            <div className="col-span-12 md:col-span-6 border border-black flex flex-col">
+              <div className="px-2 py-1 font-bold border-b border-black bg-slate-50">Remark :</div>
+              <textarea
+                rows={4}
+                disabled={viewOnly}
+                placeholder="Catatan kedatangan fisik barang, kondisi kontainer/segel, selisih, dll..."
+                value={draft.notes || ''}
+                onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                className="w-full flex-1 p-2 text-xs resize-none focus:outline-none disabled:bg-slate-50"
+              />
+            </div>
+
+            <div className="col-span-12 md:col-span-6 border border-black flex flex-col">
+              <div className="px-2 py-1 border-b border-black bg-slate-50 font-bold flex items-center justify-between">
+                <span>Date : <span className="font-mono font-normal">{draft.receivedDate || '-'}</span></span>
+                <span className="text-[10px] font-bold text-amber-700">IQC: {activeReceipt?.qcStatus || 'PENDING_INSPECTION'}</span>
+              </div>
+              <div className="grid grid-cols-2 divide-x divide-black flex-1 text-center">
+                <div className="p-2 flex flex-col justify-between">
+                  <div className="font-bold text-[11px] border-b border-black/30 pb-1">Made by,</div>
+                  <div className="py-3 font-semibold text-slate-900">
+                    {activeReceipt?.madeByName || activeReceipt?.receivedByName || authUser?.name || 'Warehouse'}
+                  </div>
+                </div>
+                <div className="p-2 flex flex-col justify-between">
+                  <div className="font-bold text-[11px] border-b border-black/30 pb-1">Approved by,</div>
+                  <div className="py-2">
+                    {viewOnly ? (
+                      <span className="font-semibold text-slate-900">{activeReceipt?.approvedByName || '-'}</span>
+                    ) : (
+                      <input
+                        type="text"
+                        placeholder="Nama penyetuju..."
+                        value={draft.approvedByName || ''}
+                        onChange={(e) => setDraft({ ...draft, approvedByName: e.target.value })}
+                        className="w-full px-1.5 py-1 text-center border border-slate-300 text-xs"
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <PaperFormFooter formCode="RM-PRC-104 / FIN-110 Rev3" />
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => { setFormOpen(false); setEditingId(null); setActiveReceipt(null); }} className="px-4 py-1.5 rounded-lg border border-slate-400 text-xs font-bold text-slate-700 cursor-pointer">

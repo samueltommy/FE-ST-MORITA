@@ -151,7 +151,11 @@ export const PurchaseRequestsTab: React.FC = () => {
     notes: '',
     itemPrices: [] as Array<{
       itemId: string;
+      moritaCode: string;
+      supplierPartNo: string;
       itemName: string;
+      description: string;
+      unit: string;
       qty: number;
       unitPrice: number;
       etdDate: string;
@@ -364,7 +368,11 @@ export const PurchaseRequestsTab: React.FC = () => {
       notes: '',
       itemPrices: r.items.map((it) => ({
         itemId: it.itemId,
-        itemName: `${it.itemCode || ''} ${it.itemName || ''}`.trim(),
+        moritaCode: it.partNo || it.itemCode || '-',
+        supplierPartNo: it.supplierPartNo || '-',
+        itemName: it.itemName || it.itemCode || '-',
+        description: it.description || it.itemName || '-',
+        unit: it.unit || 'Roll',
         qty: it.qty,
         unitPrice: it.unitPrice || 0,
         etdDate: it.etdDate || '',
@@ -606,19 +614,19 @@ export const PurchaseRequestsTab: React.FC = () => {
         <div className="space-y-3">
           <PaperFormHeader
             title="PURCHASE REQUISITION"
-            subtitle={`MODUL 3.7 — ${activeRecord?.prNumber || draft.prNumber || 'AUTO REQ NO.'} • STATUS: ${activeRecord?.status || 'BARU'}`}
+            subtitle={`(FOR INTERNAL USE ONLY) • ${activeRecord?.prNumber || draft.prNumber || 'AUTO REQ NO.'} • STATUS: ${activeRecord?.status || 'BARU'}`}
           />
 
-          {/* Header Grid matching PR-0830926-04 rev2.pdf */}
+          {/* Header Grid — 1:1 matching PR-0830926-04 rev2.pdf (RM-FIN-102) */}
           <div className="border border-black text-xs">
             <div className="grid grid-cols-12 border-b border-black">
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">REQ NO.</div>
-              <div className="col-span-4 border-r border-black p-1">
-                <input type="text" disabled={viewOnly} value={draft.prNumber || ''} onChange={(e) => setDraft({ ...draft, prNumber: e.target.value })} placeholder="Auto PR/YYYYMM/..." className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">ISSUED P.O. No.</div>
+              <div className="col-span-4 border-r border-black px-2 py-1.5 font-mono font-bold text-emerald-700 bg-slate-50/40">
+                {activeRecord && activeRecord.poNumber !== activeRecord.prNumber ? activeRecord.poNumber : '..............................'}
               </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">DATE *</div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">REQ No.</div>
               <div className="col-span-4 p-1">
-                <input type="date" disabled={viewOnly} value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                <input type="text" disabled={viewOnly} value={draft.prNumber || ''} onChange={(e) => setDraft({ ...draft, prNumber: e.target.value })} placeholder="Auto PR/YYYYMM/..." className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
               </div>
             </div>
 
@@ -627,9 +635,9 @@ export const PurchaseRequestsTab: React.FC = () => {
               <div className="col-span-4 border-r border-black p-1">
                 <input type="text" disabled={viewOnly} value={draft.department} onChange={(e) => setDraft({ ...draft, department: e.target.value })} className="w-full px-1.5 py-1 font-bold border border-slate-300 disabled:bg-slate-100" />
               </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">DATE REQUIRED</div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">DATE *</div>
               <div className="col-span-4 p-1">
-                <input type="date" disabled={viewOnly} value={draft.requiredDate || ''} onChange={(e) => setDraft({ ...draft, requiredDate: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                <input type="date" disabled={viewOnly} value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
               </div>
             </div>
 
@@ -638,12 +646,9 @@ export const PurchaseRequestsTab: React.FC = () => {
               <div className="col-span-4 border-r border-black p-1">
                 <input type="text" disabled={viewOnly} value={draft.accountingCode || ''} onChange={(e) => setDraft({ ...draft, accountingCode: e.target.value })} placeholder="Opsional" className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
               </div>
-              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">SUPPLIER (OPS)</div>
+              <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">DATE REQUIRED</div>
               <div className="col-span-4 p-1">
-                <select disabled={viewOnly} value={draft.supplierId || ''} onChange={(e) => setDraft({ ...draft, supplierId: e.target.value })} className="w-full px-1.5 py-1 border border-slate-300 bg-white disabled:bg-slate-100">
-                  <option value="">-- Ditentukan Purchasing --</option>
-                  {suppliers.map((s) => <option key={s.id} value={s.id}>[{s.supplierCode}] {s.name}</option>)}
-                </select>
+                <input type="date" disabled={viewOnly} value={draft.requiredDate || ''} onChange={(e) => setDraft({ ...draft, requiredDate: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
               </div>
             </div>
 
@@ -667,118 +672,143 @@ export const PurchaseRequestsTab: React.FC = () => {
 
             <div className="grid grid-cols-12">
               <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">OTHER INSTRUCTION</div>
-              <div className="col-span-10 p-1">
+              <div className="col-span-6 border-r border-black p-1">
                 <input type="text" disabled={viewOnly} value={draft.otherInstruction || ''} onChange={(e) => setDraft({ ...draft, otherInstruction: e.target.value })} placeholder="Instruksi khusus pengiriman / sertifikat COA / urgent..." className="w-full px-1.5 py-1 border border-slate-300 disabled:bg-slate-100" />
+              </div>
+              <div className="col-span-1 border-r border-black px-1.5 py-1.5 font-bold bg-slate-50 text-[11px]">SUPPLIER</div>
+              <div className="col-span-3 p-1">
+                <select disabled={viewOnly} value={draft.supplierId || ''} onChange={(e) => setDraft({ ...draft, supplierId: e.target.value })} className="w-full px-1 py-1 border border-slate-300 bg-white disabled:bg-slate-100 text-[11px]">
+                  <option value="">-- Ditentukan Purchasing --</option>
+                  {suppliers.map((s) => <option key={s.id} value={s.id}>[{s.supplierCode}] {s.name}</option>)}
+                </select>
               </div>
             </div>
           </div>
 
-          {/* Items Table with Grouped Header matching RM-FIN-102 */}
+          {/* Items Table — 1:1 exact columns & 2-level header from PR-0830926-04 rev2.pdf (RM-FIN-102) */}
           <div className="overflow-x-auto border border-black">
-            <table className="w-full border-collapse text-[11px] min-w-[960px]">
+            <table className="w-full border-collapse text-[11px] min-w-[1060px]">
               <thead>
                 <tr className="bg-slate-100 border-b border-black font-extrabold text-center uppercase">
-                  <th rowSpan={2} className="p-1.5 border-r border-black w-8">No</th>
-                  <th rowSpan={2} className="p-1.5 border-r border-black min-w-[180px]">Item / Part# Morita</th>
-                  <th rowSpan={2} className="p-1.5 border-r border-black w-28">Part# Supplier</th>
-                  <th rowSpan={2} className="p-1.5 border-r border-black w-32">Size / Desc</th>
-                  <th colSpan={4} className="p-1 border-r border-black bg-sky-50">Reference of Stock Data</th>
-                  <th colSpan={5} className="p-1 border-r border-black bg-emerald-50">Purchasing Plan</th>
-                  {!viewOnly && <th rowSpan={2} className="p-1 w-8">×</th>}
+                  <th rowSpan={2} className="p-1.5 border-r border-black w-8">NO</th>
+                  <th rowSpan={2} className="p-1.5 border-r border-black w-28">PART NUMBER<br />SUPPLIER</th>
+                  <th className="p-1 border-r border-black border-b border-black w-28">PART NUMBER</th>
+                  <th rowSpan={2} className="p-1.5 border-r border-black min-w-[175px]">PART NAME</th>
+                  <th rowSpan={2} className="p-1.5 border-r border-black w-32">DESCRIPTION</th>
+                  <th colSpan={4} className="p-1 border-r border-black border-b border-black bg-sky-50">REFERENCE OF STOCK DATA</th>
+                  <th colSpan={5} className="p-1 border-r border-black border-b border-black bg-emerald-50">PURCHASING PLAN</th>
+                  {!viewOnly && <th rowSpan={2} className="p-1 w-7">×</th>}
                 </tr>
-                <tr className="bg-slate-50 border-b border-black font-bold text-center">
-                  <th className="p-1 border-r border-black w-16">Fcst Mkt</th>
-                  <th className="p-1 border-r border-black w-16">Avg Cons</th>
-                  <th className="p-1 border-r border-black w-16">End Stk</th>
+                <tr className="bg-slate-50 border-b border-black font-bold text-center text-[10px]">
+                  <th className="p-1 border-r border-black">ST. MORITA</th>
+                  <th className="p-1 border-r border-black w-16">FORECAST<br />MARKETING</th>
+                  <th className="p-1 border-r border-black w-16">AVERAGE<br />CONSUME</th>
+                  <th className="p-1 border-r border-black w-16">END STOCK</th>
                   <th className="p-1 border-r border-black w-16">OTW</th>
                   <th className="p-1 border-r border-black w-20">QTY *</th>
-                  <th className="p-1 border-r border-black w-28">ETD</th>
-                  <th className="p-1 border-r border-black w-28">ETA</th>
-                  <th className="p-1 border-r border-black w-24">Inc. WH</th>
-                  <th className="p-1 border-r border-black w-20">Sup Code</th>
+                  <th className="p-1 border-r border-black w-24">ETD</th>
+                  <th className="p-1 border-r border-black w-24">ETA</th>
+                  <th className="p-1 border-r border-black w-24">INCOMING<br />(Warehouse)</th>
+                  <th className="p-1 border-r border-black w-20">Supplier</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-300">
-                {draft.items.map((line, idx) => (
-                  <tr key={idx}>
-                    <td className="p-1 border-r border-black text-center font-mono">{idx + 1}</td>
-                    <td className="p-1 border-r border-black">
-                      <select
-                        disabled={viewOnly}
-                        value={line.itemId}
-                        onChange={(e) => {
-                          const iid = e.target.value;
-                          const it = allItems.find((x) => x.id === iid);
-                          setDraft((prev) => ({
-                            ...prev,
-                            items: prev.items.map((x, i) =>
-                              i === idx
-                                ? {
-                                    ...x,
-                                    itemId: iid,
-                                    supplierPartNo: it?.supplierPartNo || x.supplierPartNo || '',
-                                    description: it?.dimensionText || (it?.widthMm ? `${it.widthMm}mm x ${it.lengthM ?? '-'}m` : x.description || ''),
-                                    unit: it?.unit || x.unit || 'Roll',
-                                    endStock: it ? it.availableStockQty : x.endStock,
-                                    unitPrice: it?.purchasePrice ?? it?.unitPrice ?? x.unitPrice,
-                                  }
-                                : x
-                            ),
-                          }));
-                        }}
-                        className="w-full px-1 py-1 border border-slate-300 bg-white disabled:bg-slate-100 font-semibold"
-                      >
-                        <option value="">-- Pilih Item --</option>
-                        {allItems.map((it) => (
-                          <option key={it.id} value={it.id}>
-                            [{it.itemCode}] {it.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="text" disabled={viewOnly} value={line.supplierPartNo || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, supplierPartNo: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="text" disabled={viewOnly} value={line.description || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)) }))} className="w-full px-1 py-1 border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="number" disabled={viewOnly} value={line.forecastMarketing ?? ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, forecastMarketing: e.target.value === '' ? null : Number(e.target.value) } : x)) }))} className="w-full px-1 py-1 font-mono text-right border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="number" disabled={viewOnly} value={line.averageConsume ?? ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, averageConsume: e.target.value === '' ? null : Number(e.target.value) } : x)) }))} className="w-full px-1 py-1 font-mono text-right border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="number" disabled={viewOnly} placeholder="Auto" value={line.endStock ?? ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, endStock: e.target.value === '' ? null : Number(e.target.value) } : x)) }))} className="w-full px-1 py-1 font-mono text-right border border-slate-300 bg-slate-50" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="number" disabled={viewOnly} placeholder="Auto" value={line.otwQty ?? ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, otwQty: e.target.value === '' ? null : Number(e.target.value) } : x)) }))} className="w-full px-1 py-1 font-mono text-right border border-slate-300 bg-slate-50" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="number" min={0.01} step="any" disabled={viewOnly} value={line.qty} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, qty: Number(e.target.value) || 0 } : x)) }))} className="w-full px-1 py-1 font-mono text-right font-bold border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="date" disabled={viewOnly} value={line.etdDate || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, etdDate: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="date" disabled={viewOnly} value={line.etaDate || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, etaDate: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="text" disabled={viewOnly} placeholder="Nov w1" value={line.incomingWarehouseNote || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, incomingWarehouseNote: e.target.value } : x)) }))} className="w-full px-1 py-1 border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    <td className="p-1 border-r border-black">
-                      <input type="text" disabled={viewOnly} placeholder="S00035" value={line.suggestedSupplierCode || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, suggestedSupplierCode: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
-                    </td>
-                    {!viewOnly && (
-                      <td className="p-1 text-center">
-                        {draft.items.length > 1 && (
-                          <button type="button" onClick={() => setDraft((p) => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))} className="text-rose-600 font-bold cursor-pointer">×</button>
-                        )}
+              <tbody className="divide-y divide-black/40">
+                {draft.items.map((line, idx) => {
+                  const selectedMaster = allItems.find((x) => x.id === line.itemId);
+                  const moritaNo = selectedMaster?.partNo || selectedMaster?.itemCode || '-';
+                  return (
+                    <tr key={idx}>
+                      <td className="p-1 border-r border-black text-center font-mono">{idx + 1}</td>
+                      <td className="p-1 border-r border-black">
+                        <input type="text" disabled={viewOnly} value={line.supplierPartNo || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, supplierPartNo: e.target.value } : x)) }))} placeholder="Part# Sup" className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      <td className="p-1 border-r border-black font-mono text-center bg-slate-50/70 font-semibold text-slate-800">
+                        {moritaNo}
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <select
+                          disabled={viewOnly}
+                          value={line.itemId}
+                          onChange={(e) => {
+                            const iid = e.target.value;
+                            const it = allItems.find((x) => x.id === iid);
+                            setDraft((prev) => ({
+                              ...prev,
+                              items: prev.items.map((x, i) =>
+                                i === idx
+                                  ? {
+                                      ...x,
+                                      itemId: iid,
+                                      supplierPartNo: it?.supplierPartNo || x.supplierPartNo || '',
+                                      description: it?.dimensionText || (it?.widthMm ? `${it.widthMm} mm X ${it.lengthM ?? '-'} m` : x.description || ''),
+                                      unit: it?.unit || x.unit || 'Roll',
+                                      endStock: it ? it.availableStockQty : x.endStock,
+                                      unitPrice: it?.purchasePrice ?? it?.unitPrice ?? x.unitPrice,
+                                    }
+                                  : x
+                              ),
+                            }));
+                          }}
+                          className="w-full px-1 py-1 border border-slate-300 bg-white disabled:bg-slate-100 font-semibold"
+                        >
+                          <option value="">-- Pilih Part Name --</option>
+                          {allItems.map((it) => (
+                            <option key={it.id} value={it.id}>
+                              {it.name} ({it.itemCode})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="text" disabled={viewOnly} value={line.description || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)) }))} placeholder="1260 mm X 4000 m" className="w-full px-1 py-1 border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="number" step="any" disabled={viewOnly} value={line.forecastMarketing ?? ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, forecastMarketing: e.target.value === '' ? null : Number(e.target.value) } : x)) }))} className="w-full px-1 py-1 font-mono text-right border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="number" step="any" disabled={viewOnly} value={line.averageConsume ?? ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, averageConsume: e.target.value === '' ? null : Number(e.target.value) } : x)) }))} className="w-full px-1 py-1 font-mono text-right border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="number" step="any" disabled={viewOnly} placeholder="Auto" value={line.endStock ?? ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, endStock: e.target.value === '' ? null : Number(e.target.value) } : x)) }))} className="w-full px-1 py-1 font-mono text-right border border-slate-300 bg-slate-50" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="number" step="any" disabled={viewOnly} placeholder="Auto" value={line.otwQty ?? ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, otwQty: e.target.value === '' ? null : Number(e.target.value) } : x)) }))} className="w-full px-1 py-1 font-mono text-right border border-slate-300 bg-slate-50" />
+                      </td>
+                      <td className="p-1 border-r border-black bg-amber-50/40">
+                        <input type="number" min={0.01} step="any" disabled={viewOnly} value={line.qty} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, qty: Number(e.target.value) || 0 } : x)) }))} className="w-full px-1 py-1 font-mono text-right font-bold border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="date" disabled={viewOnly} value={line.etdDate || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, etdDate: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="date" disabled={viewOnly} value={line.etaDate || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, etaDate: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="text" disabled={viewOnly} placeholder="Nov w1" value={line.incomingWarehouseNote || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, incomingWarehouseNote: e.target.value } : x)) }))} className="w-full px-1 py-1 border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      <td className="p-1 border-r border-black">
+                        <input type="text" disabled={viewOnly} placeholder="S00035" value={line.suggestedSupplierCode || ''} onChange={(e) => setDraft((p) => ({ ...p, items: p.items.map((x, i) => (i === idx ? { ...x, suggestedSupplierCode: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300 disabled:bg-slate-100" />
+                      </td>
+                      {!viewOnly && (
+                        <td className="p-1 text-center">
+                          {draft.items.length > 1 && (
+                            <button type="button" onClick={() => setDraft((p) => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))} className="text-rose-600 font-bold cursor-pointer">×</button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
+              <tfoot>
+                <tr className="bg-slate-100 border-t border-black font-extrabold">
+                  <td colSpan={9} className="p-1.5 border-r border-black text-right uppercase tracking-wider">TOTAL QTY</td>
+                  <td className="p-1.5 border-r border-black text-right font-mono">
+                    {draft.items.reduce((acc, it) => acc + (Number(it.qty) || 0), 0).toLocaleString('id-ID')}
+                  </td>
+                  <td colSpan={!viewOnly ? 5 : 4} className="p-1.5" />
+                </tr>
+              </tfoot>
             </table>
           </div>
 
@@ -792,25 +822,60 @@ export const PurchaseRequestsTab: React.FC = () => {
             </button>
           )}
 
-          {/* Signature Block */}
-          <div className="grid grid-cols-3 border border-black divide-x divide-black text-center text-xs">
-            <div className="p-2">
-              <div className="font-bold uppercase text-[11px]">Requested By (PPIC)</div>
-              <div className="h-10 flex items-center justify-center font-semibold">{activeRecord?.requestedByName || authUser?.name || 'PPIC'}</div>
-            </div>
-            <div className="p-2">
-              <div className="font-bold uppercase text-[11px]">Approved By (Purchasing)</div>
-              <div className="h-10 flex items-center justify-center font-semibold text-emerald-700">{activeRecord?.approvedByPurchasing || 'Menunggu Approval'}</div>
-            </div>
-            <div className="p-2">
-              <div className="font-bold uppercase text-[11px]">PO Number / Status</div>
-              <div className="h-10 flex items-center justify-center font-mono font-bold text-blue-700">
-                {activeRecord ? `${activeRecord.poNumber} (${activeRecord.status})` : 'AUTO'}
+          {/* Note section matching PR-0830926-04 rev2.pdf */}
+          <div className="border border-black text-xs flex">
+            <div className="w-24 border-r border-black px-2 py-1.5 font-bold bg-slate-50 shrink-0">Note :</div>
+            <textarea
+              rows={2}
+              disabled={viewOnly}
+              value={draft.notes || ''}
+              onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+              placeholder="Contoh: Kebutuhan Oct - Nov, catatan stok khusus customer, dll..."
+              className="w-full p-1.5 text-xs resize-none focus:outline-none disabled:bg-slate-50"
+            />
+          </div>
+
+          {/* 5-Box Signature Block — 1:1 matching PR-0830926-04 rev2.pdf */}
+          <div>
+            <div className="text-[11px] font-bold mb-1">Signature</div>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-center text-[11px]">
+              <div className="border border-black flex flex-col">
+                <div className="py-1 font-bold border-b border-black bg-slate-50">PPIC DEPT.</div>
+                <div className="h-12 flex items-center justify-center px-1 font-semibold text-slate-900">
+                  {activeRecord?.requestedByName || authUser?.name || 'PPIC'}
+                </div>
+                <div className="px-1.5 py-1 border-t border-black text-left text-[10px] font-mono">
+                  DATE : {activeRecord?.date || draft.date || '-'}
+                </div>
+              </div>
+              <div className="border border-black flex flex-col">
+                <div className="py-1 font-bold border-b border-black bg-slate-50">PURCHASING DEPT.</div>
+                <div className="h-12 flex items-center justify-center px-1 font-semibold text-emerald-700">
+                  {activeRecord?.approvedByPurchasing || '-'}
+                </div>
+                <div className="px-1.5 py-1 border-t border-black text-left text-[10px] font-mono">
+                  DATE : {activeRecord?.approvedPurchasingAt ? String(activeRecord.approvedPurchasingAt).split('T')[0] : '-'}
+                </div>
+              </div>
+              <div className="border border-black flex flex-col">
+                <div className="py-1 font-bold border-b border-black bg-slate-50">PRICE CONTROL DEPT.</div>
+                <div className="h-12 flex items-center justify-center px-1 text-slate-400">-</div>
+                <div className="px-1.5 py-1 border-t border-black text-left text-[10px] font-mono">DATE :</div>
+              </div>
+              <div className="border border-black flex flex-col">
+                <div className="py-1 font-bold border-b border-black bg-slate-50">FINANCE MANAGER</div>
+                <div className="h-12 flex items-center justify-center px-1 text-slate-400">-</div>
+                <div className="px-1.5 py-1 border-t border-black text-left text-[10px] font-mono">DATE :</div>
+              </div>
+              <div className="border border-black flex flex-col">
+                <div className="py-1 font-bold border-b border-black bg-slate-50">DIRECTOR</div>
+                <div className="h-12 flex items-center justify-center px-1 text-slate-400">-</div>
+                <div className="px-1.5 py-1 border-t border-black text-left text-[10px] font-mono">DATE :</div>
               </div>
             </div>
           </div>
 
-          <PaperFormFooter formCode="RM-FIN-102" />
+          <PaperFormFooter formCode="RM-FIN-102 (Rev1 - 040512)" />
 
           <div className="flex flex-wrap justify-end gap-2 pt-2">
             <button type="button" onClick={() => { setFormOpen(false); setEditingId(null); setActiveRecord(null); }} className="px-4 py-1.5 rounded-lg border border-slate-400 text-xs font-bold text-slate-700 cursor-pointer">
@@ -843,102 +908,213 @@ export const PurchaseRequestsTab: React.FC = () => {
         </div>
       </PaperFormModal>
 
-      {/* Modal 2: Purchasing Approve PR -> Terbitkan PO Supplier (RM-PRC-307) */}
+      {/* Modal 2: Purchasing Approve PR -> Terbitkan PO Supplier (RM-PRC-307 — 1:1 PO Supplier Portal & PO Supplier.xlsx) */}
       <PaperFormModal
         open={Boolean(approveTarget)}
         onClose={() => setApproveTarget(null)}
         toolbarTitle={`${approveAction === 'APPROVE' ? 'APPROVE PR → TERBITKAN PO SUPPLIER' : 'TOLAK PURCHASE REQUEST'} — ${approveTarget?.prNumber || ''}`}
-        maxWidthClass="max-w-[880px]"
+        maxWidthClass="max-w-[1040px]"
       >
         <form onSubmit={(e) => { e.preventDefault(); approveMut.mutate(); }} className="space-y-3">
           <PaperFormHeader
-            title={approveAction === 'APPROVE' ? 'APPROVAL PR & PENERBITAN PO SUPPLIER' : 'PENOLAKAN PURCHASE REQUEST'}
-            subtitle={`REQ NO: ${approveTarget?.prNumber || '-'} • PEMOHON: ${approveTarget?.requestedByName || '-'}`}
+            title={approveAction === 'APPROVE' ? 'PURCHASE ORDER (P/O) KE SUPPLIER' : 'PENOLAKAN PURCHASE REQUEST'}
+            subtitle={`NO. PR: ${approveTarget?.prNumber || '-'} • PEMOHON: ${approveTarget?.requestedByName || '-'} • TGL PR: ${approveTarget?.date || '-'}`}
           />
 
-          {approveAction === 'APPROVE' ? (
-            <>
-              <div className="border border-black text-xs">
-                <div className="grid grid-cols-12 border-b border-black">
-                  <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50">SUPPLIER RESMI *</div>
-                  <div className="col-span-5 border-r border-black p-1">
-                    <select required value={approveForm.supplierId} onChange={(e) => setApproveForm({ ...approveForm, supplierId: e.target.value })} className="w-full px-1.5 py-1 border border-slate-300 bg-white font-bold">
-                      <option value="">-- Pilih Supplier --</option>
-                      {suppliers.map((s) => <option key={s.id} value={s.id}>[{s.supplierCode}] {s.name}</option>)}
-                    </select>
+          {approveAction === 'APPROVE' ? (() => {
+            const poSubtotal = approveForm.itemPrices.reduce((acc, ip) => acc + (Number(ip.qty) || 0) * (Number(ip.unitPrice) || 0), 0);
+            const poDiscAmt = poSubtotal * ((Number(approveForm.discountPercent) || 0) / 100);
+            const poAfterDisc = poSubtotal - poDiscAmt;
+            const poTaxAmt = poAfterDisc * ((Number(approveForm.taxRate) || 0) / 100);
+            const poGrandTotal = poAfterDisc + poTaxAmt;
+            return (
+              <>
+                {/* Header Grid — 1:1 matching PO Supplier Portal Eksisting.png & PO Supplier.xlsx */}
+                <div className="border border-black text-xs">
+                  <div className="grid grid-cols-12 border-b border-black">
+                    <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">NO. PO</div>
+                    <div className="col-span-4 border-r border-black p-1">
+                      <input type="text" placeholder="Auto PO/YYYYMM/..." value={approveForm.poNumber} onChange={(e) => setApproveForm({ ...approveForm, poNumber: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300" />
+                    </div>
+                    <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">PAYMENT TERM</div>
+                    <div className="col-span-4 p-1">
+                      <input type="text" placeholder="30 Days after Invoice / NET 30" value={approveForm.paymentTerm} onChange={(e) => setApproveForm({ ...approveForm, paymentTerm: e.target.value })} className="w-full px-1.5 py-1 border border-slate-300" />
+                    </div>
                   </div>
-                  <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">NO. PO RESMI</div>
-                  <div className="col-span-2 p-1">
-                    <input type="text" placeholder="Auto PO/..." value={approveForm.poNumber} onChange={(e) => setApproveForm({ ...approveForm, poNumber: e.target.value })} className="w-full px-1.5 py-1 font-mono border border-slate-300" />
+                  <div className="grid grid-cols-12 border-b border-black">
+                    <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">TO / SUPPLIER *</div>
+                    <div className="col-span-4 border-r border-black p-1">
+                      <select required value={approveForm.supplierId} onChange={(e) => setApproveForm({ ...approveForm, supplierId: e.target.value })} className="w-full px-1.5 py-1 border border-slate-300 bg-white font-bold">
+                        <option value="">-- Pilih Kode &amp; Nama Supplier --</option>
+                        {suppliers.map((s) => <option key={s.id} value={s.id}>[{s.supplierCode}] {s.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">DELIVERY TERM</div>
+                    <div className="col-span-4 p-1">
+                      <input type="text" placeholder="Franco Cikarang / CIF / FOB" value={approveForm.deliveryTerm} onChange={(e) => setApproveForm({ ...approveForm, deliveryTerm: e.target.value })} className="w-full px-1.5 py-1 border border-slate-300" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-12 border-b border-black">
+                    <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">CATEGORY / EXIM</div>
+                    <div className="col-span-4 border-r border-black p-1 flex gap-1">
+                      <select value={approveForm.poCategory} onChange={(e) => setApproveForm({ ...approveForm, poCategory: e.target.value })} className="w-1/2 px-1 py-1 border border-slate-300 bg-white">
+                        <option value="RAW_MATERIAL">PO Barang (RM)</option>
+                        <option value="SUPPORTING">PO Supporting</option>
+                        <option value="SPARE_PART">PO Sparepart</option>
+                        <option value="NON_INVENTORY">PO Non-Inv</option>
+                        <option value="IMPORT">PO Import</option>
+                      </select>
+                      <select value={approveForm.eximDocType} onChange={(e) => setApproveForm({ ...approveForm, eximDocType: e.target.value })} className="w-1/2 px-1 py-1 border border-slate-300 bg-white">
+                        <option value="DOMESTIC">DOMESTIC</option>
+                        <option value="BC_23">BC 2.3</option>
+                        <option value="BC_27">BC 2.7</option>
+                        <option value="BC_40">BC 4.0</option>
+                      </select>
+                    </div>
+                    <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">DELIVERY TIME</div>
+                    <div className="col-span-4 p-1">
+                      <input type="text" placeholder="ASAP / 14 hari kerja" value={approveForm.deliveryTime} onChange={(e) => setApproveForm({ ...approveForm, deliveryTime: e.target.value })} className="w-full px-1.5 py-1 border border-slate-300" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-12">
+                    <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">DIKIRIM KE</div>
+                    <div className="col-span-10 p-1">
+                      <input type="text" value={approveForm.shipToAddress} onChange={(e) => setApproveForm({ ...approveForm, shipToAddress: e.target.value })} className="w-full px-1.5 py-1 border border-slate-300" />
+                    </div>
                   </div>
                 </div>
-                <div className="grid grid-cols-12 border-b border-black">
-                  <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50">PAYMENT / DELIVERY TERM</div>
-                  <div className="col-span-5 border-r border-black p-1 flex gap-1">
-                    <input type="text" placeholder="Payment Term" value={approveForm.paymentTerm} onChange={(e) => setApproveForm({ ...approveForm, paymentTerm: e.target.value })} className="w-1/2 px-1.5 py-1 border border-slate-300" />
-                    <input type="text" placeholder="Delivery Term" value={approveForm.deliveryTerm} onChange={(e) => setApproveForm({ ...approveForm, deliveryTerm: e.target.value })} className="w-1/2 px-1.5 py-1 border border-slate-300" />
-                  </div>
-                  <div className="col-span-2 border-r border-black px-2 py-1.5 font-bold bg-slate-50">DISC % / TAX %</div>
-                  <div className="col-span-2 p-1 flex gap-1">
-                    <input type="number" min={0} max={100} value={approveForm.discountPercent} onChange={(e) => setApproveForm({ ...approveForm, discountPercent: Number(e.target.value) || 0 })} className="w-1/2 px-1 py-1 font-mono text-right border border-slate-300" />
-                    <input type="number" min={0} max={100} value={approveForm.taxRate} onChange={(e) => setApproveForm({ ...approveForm, taxRate: Number(e.target.value) || 0 })} className="w-1/2 px-1 py-1 font-mono text-right border border-slate-300" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-12">
-                  <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50">EXIM &amp; ALAMAT KIRIM</div>
-                  <div className="col-span-9 p-1 flex gap-1.5">
-                    <select value={approveForm.eximDocType} onChange={(e) => setApproveForm({ ...approveForm, eximDocType: e.target.value })} className="w-32 px-1.5 py-1 border border-slate-300 bg-white">
-                      <option value="DOMESTIC">DOMESTIC</option>
-                      <option value="BC_23">BC 2.3</option>
-                      <option value="BC_27">BC 2.7</option>
-                      <option value="BC_40">BC 4.0</option>
-                    </select>
-                    <input type="text" value={approveForm.shipToAddress} onChange={(e) => setApproveForm({ ...approveForm, shipToAddress: e.target.value })} className="flex-1 px-1.5 py-1 border border-slate-300" />
-                  </div>
-                </div>
-              </div>
 
-              <div className="overflow-x-auto border border-black">
-                <table className="w-full border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-100 border-b border-black font-bold">
-                      <th className="p-2 border-r border-black text-left">Item</th>
-                      <th className="p-2 border-r border-black text-right w-20">Qty</th>
-                      <th className="p-2 border-r border-black text-right w-36">Harga Satuan (PO)</th>
-                      <th className="p-2 border-r border-black w-32">ETD</th>
-                      <th className="p-2 w-32">ETA</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {approveForm.itemPrices.map((ip, idx) => (
-                      <tr key={ip.itemId}>
-                        <td className="px-2 py-1.5 border-r border-black font-semibold">{ip.itemName}</td>
-                        <td className="px-2 py-1.5 border-r border-black text-right font-mono">{ip.qty}</td>
-                        <td className="p-1 border-r border-black">
-                          <input type="number" min={0} value={ip.unitPrice} onChange={(e) => setApproveForm((p) => ({ ...p, itemPrices: p.itemPrices.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) || 0 } : x)) }))} className="w-full px-1.5 py-1 font-mono text-right font-bold border border-slate-300" />
-                        </td>
-                        <td className="p-1 border-r border-black">
-                          <input type="date" value={ip.etdDate} onChange={(e) => setApproveForm((p) => ({ ...p, itemPrices: p.itemPrices.map((x, i) => (i === idx ? { ...x, etdDate: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300" />
-                        </td>
-                        <td className="p-1">
-                          <input type="date" value={ip.etaDate} onChange={(e) => setApproveForm((p) => ({ ...p, itemPrices: p.itemPrices.map((x, i) => (i === idx ? { ...x, etaDate: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300" />
-                        </td>
+                {/* Items Table — 1:1 matching PO Supplier.xlsx (PRODUCT CODE: ORIGINAL | ST. MORITA, DESCRIPTION, QTY, UNIT, UNIT PRICE, AMOUNT) */}
+                <div className="overflow-x-auto border border-black">
+                  <table className="w-full border-collapse text-[11px] min-w-[900px]">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-black font-extrabold text-center uppercase">
+                        <th rowSpan={2} className="p-1.5 border-r border-black w-8">NO.</th>
+                        <th colSpan={2} className="p-1 border-r border-black border-b border-black">PRODUCT CODE</th>
+                        <th rowSpan={2} className="p-1.5 border-r border-black min-w-[180px]">DESCRIPTION</th>
+                        <th rowSpan={2} className="p-1.5 border-r border-black w-16">QTY</th>
+                        <th rowSpan={2} className="p-1.5 border-r border-black w-14">UNIT</th>
+                        <th rowSpan={2} className="p-1.5 border-r border-black w-28">UNIT PRICE</th>
+                        <th rowSpan={2} className="p-1.5 border-r border-black w-28">AMOUNT</th>
+                        <th rowSpan={2} className="p-1.5 border-r border-black w-28">ETD</th>
+                        <th rowSpan={2} className="p-1.5 w-28">ETA</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                      <tr className="bg-slate-50 border-b border-black font-bold text-center text-[10px]">
+                        <th className="p-1 border-r border-black w-24">ORIGINAL</th>
+                        <th className="p-1 border-r border-black w-24">ST. MORITA</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-black/40">
+                      {approveForm.itemPrices.map((ip, idx) => {
+                        const lineAmount = (Number(ip.qty) || 0) * (Number(ip.unitPrice) || 0);
+                        return (
+                          <tr key={ip.itemId}>
+                            <td className="p-1 border-r border-black text-center font-mono">{idx + 1}</td>
+                            <td className="p-1 border-r border-black font-mono text-center text-slate-600">{ip.supplierPartNo}</td>
+                            <td className="p-1 border-r border-black font-mono text-center font-semibold text-slate-800">{ip.moritaCode}</td>
+                            <td className="px-1.5 py-1 border-r border-black">
+                              <div className="font-semibold text-slate-900">{ip.itemName}</div>
+                              {ip.description && ip.description !== ip.itemName && (
+                                <div className="text-[10px] text-slate-500">{ip.description}</div>
+                              )}
+                            </td>
+                            <td className="px-1.5 py-1 border-r border-black text-right font-mono font-bold">{ip.qty}</td>
+                            <td className="px-1 py-1 border-r border-black text-center">{ip.unit}</td>
+                            <td className="p-1 border-r border-black">
+                              <input type="number" min={0} value={ip.unitPrice} onChange={(e) => setApproveForm((p) => ({ ...p, itemPrices: p.itemPrices.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) || 0 } : x)) }))} className="w-full px-1 py-1 font-mono text-right font-bold border border-slate-300" />
+                            </td>
+                            <td className="px-1.5 py-1 border-r border-black text-right font-mono font-bold text-slate-900 bg-slate-50/70">
+                              {formatIDR(lineAmount)}
+                            </td>
+                            <td className="p-1 border-r border-black">
+                              <input type="date" value={ip.etdDate} onChange={(e) => setApproveForm((p) => ({ ...p, itemPrices: p.itemPrices.map((x, i) => (i === idx ? { ...x, etdDate: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300" />
+                            </td>
+                            <td className="p-1">
+                              <input type="date" value={ip.etaDate} onChange={(e) => setApproveForm((p) => ({ ...p, itemPrices: p.itemPrices.map((x, i) => (i === idx ? { ...x, etaDate: e.target.value } : x)) }))} className="w-full px-1 py-1 font-mono border border-slate-300" />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Bottom Row — Keterangan + Live Financial Summary (Sub Total / Discount / PPN / TOTAL) matching PO Supplier Portal Eksisting.png */}
+                <div className="grid grid-cols-12 gap-3 text-xs">
+                  <div className="col-span-12 md:col-span-7 border border-black flex flex-col">
+                    <div className="px-2 py-1 font-bold border-b border-black bg-slate-50">KETERANGAN / CATATAN PO</div>
+                    <textarea rows={4} value={approveForm.notes} onChange={(e) => setApproveForm({ ...approveForm, notes: e.target.value })} placeholder="Please write PO NO on the Invoice, Packing List and all correspondences..." className="w-full flex-1 p-2 text-xs resize-none focus:outline-none" />
+                  </div>
+                  <div className="col-span-12 md:col-span-5 border border-black divide-y divide-black">
+                    <div className="grid grid-cols-12 items-center">
+                      <div className="col-span-5 px-2 py-1.5 font-bold bg-slate-50 border-r border-black">Sub Total</div>
+                      <div className="col-span-7 px-2 py-1.5 text-right font-mono font-bold">{formatIDR(poSubtotal)}</div>
+                    </div>
+                    <div className="grid grid-cols-12 items-center">
+                      <div className="col-span-5 px-2 py-1 font-bold bg-slate-50 border-r border-black flex items-center justify-between gap-1">
+                        <span>Discount</span>
+                        <span className="inline-flex items-center gap-0.5">
+                          <input type="number" min={0} max={100} value={approveForm.discountPercent} onChange={(e) => setApproveForm({ ...approveForm, discountPercent: Number(e.target.value) || 0 })} className="w-12 px-1 py-0.5 font-mono text-right border border-slate-300 bg-white" />%
+                        </span>
+                      </div>
+                      <div className="col-span-7 px-2 py-1 text-right font-mono text-rose-700">- {formatIDR(poDiscAmt)}</div>
+                    </div>
+                    <div className="grid grid-cols-12 items-center">
+                      <div className="col-span-5 px-2 py-1 font-bold bg-slate-50 border-r border-black flex items-center justify-between gap-1">
+                        <span>PPN</span>
+                        <span className="inline-flex items-center gap-0.5">
+                          <input type="number" min={0} max={100} value={approveForm.taxRate} onChange={(e) => setApproveForm({ ...approveForm, taxRate: Number(e.target.value) || 0 })} className="w-12 px-1 py-0.5 font-mono text-right border border-slate-300 bg-white" />%
+                        </span>
+                      </div>
+                      <div className="col-span-7 px-2 py-1 text-right font-mono">{formatIDR(poTaxAmt)}</div>
+                    </div>
+                    <div className="grid grid-cols-12 items-center bg-slate-100">
+                      <div className="col-span-5 px-2 py-2 font-black border-r border-black uppercase">TOTAL</div>
+                      <div className="col-span-7 px-2 py-2 text-right font-mono font-black text-emerald-800 text-sm">{formatIDR(poGrandTotal)}</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Signature Block matching PO Supplier.xlsx */}
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-center text-[10px]">
+                  <div className="border border-black">
+                    <div className="py-1 font-bold border-b border-black bg-slate-50">PREPARED BY</div>
+                    <div className="h-9 flex items-center justify-center font-semibold">{authUser?.name || 'Purchasing'}</div>
+                    <div className="py-0.5 border-t border-black font-bold">PURCHASING</div>
+                  </div>
+                  <div className="border border-black">
+                    <div className="py-1 font-bold border-b border-black bg-slate-50">Checked By,</div>
+                    <div className="h-9 flex items-center justify-center text-slate-400">-</div>
+                    <div className="py-0.5 border-t border-black font-bold">Procurement</div>
+                  </div>
+                  <div className="border border-black">
+                    <div className="py-1 font-bold border-b border-black bg-slate-50">APPROVED BY</div>
+                    <div className="h-9 flex items-center justify-center text-slate-400">-</div>
+                    <div className="py-0.5 border-t border-black font-bold">FINANCE</div>
+                  </div>
+                  <div className="border border-black">
+                    <div className="py-1 font-bold border-b border-black bg-slate-50">APPROVED BY</div>
+                    <div className="h-9 flex items-center justify-center text-slate-400">-</div>
+                    <div className="py-0.5 border-t border-black font-bold">CFO / CEO</div>
+                  </div>
+                  <div className="border border-black">
+                    <div className="py-1 font-bold border-b border-black bg-slate-50">Accepted</div>
+                    <div className="h-9 flex items-center justify-center text-slate-400">-</div>
+                    <div className="py-0.5 border-t border-black font-bold">Supplier</div>
+                  </div>
+                </div>
+              </>
+            );
+          })() : (
+            <div className="border border-black text-xs grid grid-cols-12">
+              <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50">ALASAN PENOLAKAN *</div>
+              <div className="col-span-9 p-1">
+                <textarea rows={3} required value={approveForm.notes} onChange={(e) => setApproveForm({ ...approveForm, notes: e.target.value })} placeholder="Jelaskan alasan penolakan PR..." className="w-full px-1.5 py-1 border border-slate-300" />
               </div>
-            </>
-          ) : null}
-
-          <div className="border border-black text-xs grid grid-cols-12">
-            <div className="col-span-3 border-r border-black px-2 py-1.5 font-bold bg-slate-50">CATATAN PURCHASING</div>
-            <div className="col-span-9 p-1">
-              <textarea rows={2} value={approveForm.notes} onChange={(e) => setApproveForm({ ...approveForm, notes: e.target.value })} placeholder={approveAction === 'APPROVE' ? 'Catatan untuk PO / supplier...' : 'Alasan penolakan PR...'} className="w-full px-1.5 py-1 border border-slate-300" />
             </div>
-          </div>
+          )}
 
-          <PaperFormFooter formCode="RM-PRC-307" />
+          <PaperFormFooter formCode="RM-PRC-307 / PO SUPPLIER" />
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setApproveTarget(null)} className="px-4 py-1.5 rounded-lg border border-slate-400 text-xs font-bold text-slate-700 cursor-pointer">Batal</button>
