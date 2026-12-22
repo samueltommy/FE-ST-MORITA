@@ -129,10 +129,42 @@ export interface SPKProcessStagesMap {
   process_3: SPKProcessStage;
 }
 
+export interface PlanLineItem {
+  no?: number;
+  plan_source_type?: PlanSourceType;
+  incoming_order_id?: string | null;
+  incoming_order_item_id?: string | null;
+  sample_request_id?: string | null;
+  coa_inspection_id?: string | null;
+  source_doc_number?: string | null;
+  io_number?: string | null;
+  customer_name?: string | null;
+  area?: string | null;
+  item_id?: string | null;
+  item_code?: string | null;
+  item_name?: string | null;
+  order_size?: string | null;
+  target_qty: number;
+  delivery_schedule?: string | null;
+  lot_number?: string | null;
+  rm_requirement?: {
+    aktual_produksi?: number | string | null;
+    ukuran_qty?: string | null;
+    jumbo?: number | string | null;
+  };
+  notes?: string | null;
+  spk_number?: string | null;
+}
+
 export interface ProductionPlan {
   id: string;
   planNumber?: string | null;
   planSourceType: PlanSourceType;
+  items: PlanLineItem[];
+  totalRows: number;
+  ioNumbers: string[];
+  totalQty: number;
+  totalJumbo: number;
   incomingOrderId?: string | null;
   incomingOrderItemId?: string | null;
   sampleRequestId?: string | null;

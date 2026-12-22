@@ -5,6 +5,7 @@ import type {
   StockBatch,
   StockStatus,
   ProductionPlan,
+  PlanLineItem,
   PlanSourceType,
   PlanSourceOption,
   SPKSectionRow,
@@ -302,6 +303,73 @@ function normalizeSpkProcessStages(raw: any): SPKProcessStagesMap {
   };
 }
 
+export function createEmptyPlanLineItem(
+  no: number = 1,
+  sourceType: PlanSourceType = 'IO'
+): PlanLineItem {
+  return {
+    no,
+    plan_source_type: sourceType,
+    incoming_order_id: null,
+    incoming_order_item_id: null,
+    sample_request_id: null,
+    coa_inspection_id: null,
+    source_doc_number: '',
+    io_number: '',
+    customer_name: '',
+    area: '',
+    item_id: null,
+    item_code: '',
+    item_name: '',
+    order_size: '',
+    target_qty: 0,
+    delivery_schedule: '',
+    lot_number: '',
+    rm_requirement: {
+      aktual_produksi: '',
+      ukuran_qty: '',
+      jumbo: '',
+    },
+    notes: '',
+    spk_number: null,
+  };
+}
+
+function normalizePlanLineItem(raw: any, idx: number, fallbackSourceType: PlanSourceType): PlanLineItem {
+  const rm = raw.rm_requirement ?? raw.rmRequirement;
+  return {
+    no: Number(raw.no ?? idx + 1),
+    plan_source_type: (String(raw.plan_source_type || raw.planSourceType || fallbackSourceType).toUpperCase() as PlanSourceType),
+    incoming_order_id: raw.incoming_order_id || raw.incomingOrderId ? String(raw.incoming_order_id || raw.incomingOrderId) : null,
+    incoming_order_item_id:
+      raw.incoming_order_item_id || raw.incomingOrderItemId ? String(raw.incoming_order_item_id || raw.incomingOrderItemId) : null,
+    sample_request_id: raw.sample_request_id || raw.sampleRequestId ? String(raw.sample_request_id || raw.sampleRequestId) : null,
+    coa_inspection_id: raw.coa_inspection_id || raw.coaInspectionId ? String(raw.coa_inspection_id || raw.coaInspectionId) : null,
+    source_doc_number: raw.source_doc_number || raw.sourceDocNumber || raw.io_number || raw.ioNumber || '',
+    io_number: raw.io_number || raw.ioNumber || raw.source_doc_number || raw.sourceDocNumber || '',
+    customer_name: raw.customer_name || raw.customerName || '',
+    area: raw.area || '',
+    item_id: raw.item_id || raw.itemId ? String(raw.item_id || raw.itemId) : null,
+    item_code: raw.item_code || raw.itemCode || '',
+    item_name: raw.item_name || raw.itemName || '',
+    order_size: raw.order_size || raw.orderSize || '',
+    target_qty: Number(raw.target_qty ?? raw.targetQty ?? 0),
+    delivery_schedule:
+      raw.delivery_schedule || raw.deliverySchedule ? String(raw.delivery_schedule || raw.deliverySchedule).split('T')[0] : '',
+    lot_number: raw.lot_number || raw.lotNumber || '',
+    rm_requirement:
+      rm && typeof rm === 'object'
+        ? {
+            aktual_produksi: rm.aktual_produksi ?? rm.aktualProduksi ?? '',
+            ukuran_qty: rm.ukuran_qty ?? rm.ukuranQty ?? '',
+            jumbo: rm.jumbo ?? '',
+          }
+        : { aktual_produksi: '', ukuran_qty: '', jumbo: '' },
+    notes: raw.notes || '',
+    spk_number: raw.spk_number || raw.spkNumber || null,
+  };
+}
+
 function normalizePlan(p: any): ProductionPlan {
   const rawAllocs = p.bomAllocations ?? p.bom_allocations;
   const allocs: BOMAllocationItem[] = Array.isArray(rawAllocs)
@@ -325,23 +393,66 @@ function normalizePlan(p: any): ProductionPlan {
         }
       : { aktual_produksi: '', ukuran_qty: '', jumbo: '' };
 
+  const rawItems = Array.isArray(p.items) ? p.items : [];
+  const items: PlanLineItem[] =
+    rawItems.length > 0
+      ? rawItems.map((it: any, idx: number) => normalizePlanLineItem(it, idx, planSourceType))
+      : [
+          {
+            no: 1,
+            plan_source_type: planSourceType,
+            incoming_order_id: p.incomingOrderId || p.incoming_order_id ? String(p.incomingOrderId || p.incoming_order_id) : null,
+            incoming_order_item_id:
+              p.incomingOrderItemId || p.incoming_order_item_id ? String(p.incomingOrderItemId || p.incoming_order_item_id) : null,
+            sample_request_id: p.sampleRequestId || p.sample_request_id ? String(p.sampleRequestId || p.sample_request_id) : null,
+            coa_inspection_id: p.coaInspectionId || p.coa_inspection_id ? String(p.coaInspectionId || p.coa_inspection_id) : null,
+            source_doc_number: p.sourceDocNumber || p.source_doc_number || p.ioNumber || p.io_number || '',
+            io_number: p.ioNumber || p.io_number || p.sourceDocNumber || p.source_doc_number || '',
+            customer_name: p.customerName || p.customer_name || '',
+            area: p.area || '',
+            item_id: p.itemId || p.item_id ? String(p.itemId || p.item_id) : null,
+            item_code: p.itemCode || p.item_code || '',
+            item_name: p.itemName || p.item_name || '',
+            order_size: p.orderSize || p.order_size || '',
+            target_qty: Number(p.targetQty ?? p.target_qty ?? 0),
+            delivery_schedule:
+              p.deliverySchedule || p.delivery_schedule ? String(p.deliverySchedule || p.delivery_schedule).split('T')[0] : '',
+            lot_number: p.lotNumber || p.lot_number || '',
+            rm_requirement: rmRequirement,
+            notes: p.notes || '',
+            spk_number: p.spkNumber || p.spk_number || null,
+          },
+        ];
+
+  const first = items[0];
+  const ioNumbers: string[] = Array.isArray(p.ioNumbers ?? p.io_numbers)
+    ? (p.ioNumbers ?? p.io_numbers).map(String).filter(Boolean)
+    : items.map((i) => String(i.source_doc_number || i.io_number || '')).filter(Boolean);
+  const sumQty = items.reduce((acc, it) => acc + Number(it.target_qty || 0), 0);
+  const sumJumbo = items.reduce((acc, it) => acc + Number(it.rm_requirement?.jumbo || 0), 0);
+
   return {
     id: String(p.id),
     planNumber: p.planNumber || p.plan_number || null,
     planSourceType,
-    incomingOrderId: p.incomingOrderId || p.incoming_order_id ? String(p.incomingOrderId || p.incoming_order_id) : null,
+    items,
+    totalRows: Number(p.totalRows ?? p.total_rows ?? items.length),
+    ioNumbers,
+    totalQty: Number(p.totalQty ?? p.total_qty ?? sumQty),
+    totalJumbo: Number(p.totalJumbo ?? p.total_jumbo ?? sumJumbo),
+    incomingOrderId: p.incomingOrderId || p.incoming_order_id ? String(p.incomingOrderId || p.incoming_order_id) : first?.incoming_order_id || null,
     incomingOrderItemId:
-      p.incomingOrderItemId || p.incoming_order_item_id ? String(p.incomingOrderItemId || p.incoming_order_item_id) : null,
-    sampleRequestId: p.sampleRequestId || p.sample_request_id ? String(p.sampleRequestId || p.sample_request_id) : null,
-    coaInspectionId: p.coaInspectionId || p.coa_inspection_id ? String(p.coaInspectionId || p.coa_inspection_id) : null,
-    sourceDocNumber: p.sourceDocNumber || p.source_doc_number || p.ioNumber || p.io_number || null,
+      p.incomingOrderItemId || p.incoming_order_item_id ? String(p.incomingOrderItemId || p.incoming_order_item_id) : first?.incoming_order_item_id || null,
+    sampleRequestId: p.sampleRequestId || p.sample_request_id ? String(p.sampleRequestId || p.sample_request_id) : first?.sample_request_id || null,
+    coaInspectionId: p.coaInspectionId || p.coa_inspection_id ? String(p.coaInspectionId || p.coa_inspection_id) : first?.coa_inspection_id || null,
+    sourceDocNumber: p.sourceDocNumber || p.source_doc_number || p.ioNumber || p.io_number || first?.source_doc_number || null,
     spkNumber: String(p.spkNumber || p.spk_number || ''),
     spkDate: p.spkDate || p.spk_date ? String(p.spkDate || p.spk_date).split('T')[0] : null,
     spkRevision: p.spkRevision || p.spk_revision || 'R4',
-    itemId: p.itemId || p.item_id ? String(p.itemId || p.item_id) : null,
-    itemCode: p.itemCode || p.item_code || null,
-    itemName: p.itemName || p.item_name || '-',
-    targetQty: Number(p.targetQty ?? p.target_qty ?? 0),
+    itemId: p.itemId || p.item_id ? String(p.itemId || p.item_id) : first?.item_id || null,
+    itemCode: p.itemCode || p.item_code || first?.item_code || null,
+    itemName: p.itemName || p.item_name || first?.item_name || '-',
+    targetQty: Number(p.targetQty ?? p.target_qty ?? first?.target_qty ?? 0),
     accumulatedGoodQty: Number(p.accumulatedGoodQty ?? p.accumulated_good_qty ?? 0),
     accumulatedNgQty: Number(p.accumulatedNgQty ?? p.accumulated_ng_qty ?? 0),
     planDate: String(p.planDate || p.plan_date || '').split('T')[0],
@@ -359,53 +470,31 @@ function normalizePlan(p: any): ProductionPlan {
     ppicPreparedBy: p.ppicPreparedBy || p.ppic_prepared_by || 'Lidiya',
     productionReceivedBy: p.productionReceivedBy || p.production_received_by || 'Siska',
     periodLabel: p.periodLabel || p.period_label || null,
-    ioNumber: p.ioNumber || p.io_number || null,
-    customerName: p.customerName || p.customer_name || null,
-    area: p.area || null,
-    orderSize: p.orderSize || p.order_size || null,
+    ioNumber: p.ioNumber || p.io_number || first?.io_number || null,
+    customerName: p.customerName || p.customer_name || first?.customer_name || null,
+    area: p.area || first?.area || null,
+    orderSize: p.orderSize || p.order_size || first?.order_size || null,
     deliverySchedule:
-      p.deliverySchedule || p.delivery_schedule ? String(p.deliverySchedule || p.delivery_schedule).split('T')[0] : null,
-    lotNumber: p.lotNumber || p.lot_number || null,
+      p.deliverySchedule || p.delivery_schedule ? String(p.deliverySchedule || p.delivery_schedule).split('T')[0] : first?.delivery_schedule || null,
+    lotNumber: p.lotNumber || p.lot_number || first?.lot_number || null,
     rmRequirement,
     processName: p.processName || p.process_name || null,
     workStartTime: p.workStartTime || p.work_start_time || null,
     workEndTime: p.workEndTime || p.work_end_time || null,
     spkSections: p.spkSections || p.spk_sections || undefined,
     spkProcessStages: normalizeSpkProcessStages(p.spkProcessStages || p.spk_process_stages),
-    notes: p.notes || null,
+    notes: p.notes || first?.notes || null,
     createdAt: p.createdAt || p.created_at ? String(p.createdAt || p.created_at).split('T')[0] : null,
   };
 }
 
 export interface ProductionPlanPayload {
-  planSourceType?: PlanSourceType;
-  incomingOrderId?: string | null;
-  incomingOrderItemId?: string | null;
-  sampleRequestId?: string | null;
-  coaInspectionId?: string | null;
-  sourceDocNumber?: string | null;
-  itemId: string;
-  targetQty: number;
-  planDate: string;
-  scheduledEndDate?: string | null;
+  planNumber?: string | null;
+  planSourceType: PlanSourceType;
   periodLabel?: string | null;
-  ioNumber?: string | null;
-  customerName?: string | null;
-  area?: string | null;
-  orderSize?: string | null;
-  deliverySchedule?: string | null;
-  lotNumber?: string | null;
-  rmRequirement?: {
-    aktual_produksi?: number | string | null;
-    ukuran_qty?: string | null;
-    jumbo?: number | string | null;
-  };
   ppicPreparedBy?: string | null;
   productionReceivedBy?: string | null;
-  productionStatusLabel?: string | null;
-  machineLine?: string | null;
-  operatorId?: string | null;
-  bomAllocations?: BOMAllocationItem[];
+  items: PlanLineItem[];
   notes?: string | null;
 }
 
@@ -473,30 +562,64 @@ export async function listProductionPlansApi(params: {
 }
 
 function serializePlanPayload(payload: Partial<ProductionPlanPayload>) {
+  const items = (payload.items || []).map((it, idx) => ({
+    no: idx + 1,
+    plan_source_type: it.plan_source_type || payload.planSourceType || 'IO',
+    incoming_order_id: it.incoming_order_id || undefined,
+    incoming_order_item_id: it.incoming_order_item_id || undefined,
+    sample_request_id: it.sample_request_id || undefined,
+    coa_inspection_id: it.coa_inspection_id || undefined,
+    source_doc_number: it.source_doc_number || it.io_number || undefined,
+    io_number: it.io_number || it.source_doc_number || undefined,
+    customer_name: it.customer_name || undefined,
+    area: it.area || undefined,
+    item_id: it.item_id || undefined,
+    item_code: it.item_code || undefined,
+    item_name: it.item_name || undefined,
+    order_size: it.order_size || undefined,
+    target_qty: Number(it.target_qty || 0),
+    delivery_schedule: it.delivery_schedule || undefined,
+    lot_number: it.lot_number || undefined,
+    rm_requirement: {
+      aktual_produksi: it.rm_requirement?.aktual_produksi ?? '',
+      ukuran_qty: it.rm_requirement?.ukuran_qty ?? '',
+      jumbo:
+        it.rm_requirement?.jumbo !== undefined && it.rm_requirement?.jumbo !== ''
+          ? Number(it.rm_requirement.jumbo)
+          : null,
+    },
+    notes: it.notes || undefined,
+  }));
+  const first = items[0];
   return {
-    ...payload,
-    plan_source_type: payload.planSourceType,
-    incoming_order_id: payload.incomingOrderId ?? undefined,
-    incoming_order_item_id: payload.incomingOrderItemId ?? undefined,
-    sample_request_id: payload.sampleRequestId ?? undefined,
-    coa_inspection_id: payload.coaInspectionId ?? undefined,
-    source_doc_number: payload.sourceDocNumber ?? undefined,
-    item_id: payload.itemId,
-    target_qty: payload.targetQty,
-    plan_date: payload.planDate,
-    scheduled_end_date: payload.scheduledEndDate ?? undefined,
-    period_label: payload.periodLabel ?? undefined,
-    io_number: payload.ioNumber ?? undefined,
-    customer_name: payload.customerName ?? undefined,
-    area: payload.area ?? undefined,
-    order_size: payload.orderSize ?? undefined,
-    delivery_schedule: payload.deliverySchedule ?? undefined,
-    lot_number: payload.lotNumber ?? undefined,
-    rm_requirement: payload.rmRequirement ?? undefined,
-    ppic_prepared_by: payload.ppicPreparedBy ?? undefined,
-    production_received_by: payload.productionReceivedBy ?? undefined,
-    production_status_label: payload.productionStatusLabel ?? undefined,
+    plan_number: payload.planNumber?.trim() || undefined,
+    plan_source_type: payload.planSourceType || 'IO',
+    period_label: payload.periodLabel || undefined,
+    ppic_prepared_by: payload.ppicPreparedBy || 'Lidiya',
+    production_received_by: payload.productionReceivedBy || 'Siska',
+    notes: payload.notes || first?.notes || undefined,
+    items,
+    // First-row summary compatibility fields
+    incoming_order_id: first?.incoming_order_id,
+    incoming_order_item_id: first?.incoming_order_item_id,
+    sample_request_id: first?.sample_request_id,
+    coa_inspection_id: first?.coa_inspection_id,
+    source_doc_number: first?.source_doc_number,
+    io_number: first?.io_number,
+    customer_name: first?.customer_name,
+    area: first?.area,
+    item_id: first?.item_id,
+    order_size: first?.order_size,
+    target_qty: first?.target_qty ?? 0,
+    delivery_schedule: first?.delivery_schedule,
+    lot_number: first?.lot_number,
+    rm_requirement: first?.rm_requirement,
   };
+}
+
+export async function getProductionPlanDetailApi(id: string): Promise<ProductionPlan> {
+  const res = await apiClient.get(`/production/plans/${id}`);
+  return normalizePlan(res.data?.data || res.data);
 }
 
 export async function createProductionPlanApi(payload: ProductionPlanPayload): Promise<ProductionPlan> {
