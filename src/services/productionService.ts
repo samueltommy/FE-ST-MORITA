@@ -12,7 +12,8 @@ import type {
   SPKProcessStagesMap,
   BOMAllocationItem,
   ProductionOutputRecord,
-  RMConsumptionItem,
+  HandoverProcessResult,
+  HandoverLineItem,
   ProductDevelopment,
   QCInspectionRecord,
   QCType,
@@ -602,75 +603,217 @@ export async function saveSpkProcessStageApi(
   return normalizePlan(res.data?.data || res.data);
 }
 
-// ─── Tab 2: 4.1.3 Production Outputs ─────────────────────────
+// ─── Tab 3: 4.1.3 Penyerahan Hasil Produksi (RM-PPIC-201 R2 — Multi-SPK) ───
+
+export function createEmptyHandoverProcessResult(): HandoverProcessResult {
+  return {
+    ok: null,
+    ng: null,
+    sisa_potongan: null,
+    diserahkan_by: '',
+    diterima_by: '',
+  };
+}
+
+export function createEmptyHandoverLineItem(no: number = 1): HandoverLineItem {
+  return {
+    no,
+    production_plan_id: '',
+    spk_number: '',
+    item_id: null,
+    item_code: '',
+    item_name: '',
+    lot_number: '',
+    product_size: '',
+    process_1_data: createEmptyHandoverProcessResult(),
+    process_2_data: createEmptyHandoverProcessResult(),
+    customer_name: '',
+  };
+}
+
+function normalizeHandoverProcessResult(raw: any): HandoverProcessResult {
+  if (!raw || typeof raw !== 'object') return createEmptyHandoverProcessResult();
+  return {
+    ok: raw.ok !== undefined && raw.ok !== null && raw.ok !== '' ? Number(raw.ok) : null,
+    ng: raw.ng !== undefined && raw.ng !== null && raw.ng !== '' ? Number(raw.ng) : null,
+    sisa_potongan:
+      raw.sisa_potongan ?? raw.sisaPotongan ?? null,
+    diserahkan_by: raw.diserahkan_by ?? raw.diserahkanBy ?? '',
+    diterima_by: raw.diterima_by ?? raw.diterimaBy ?? '',
+  };
+}
+
+function normalizeHandoverLineItem(it: any, idx: number): HandoverLineItem {
+  return {
+    no: Number(it.no ?? idx + 1),
+    production_plan_id: String(it.production_plan_id || it.productionPlanId || ''),
+    spk_number: it.spk_number || it.spkNumber || '',
+    item_id: it.item_id || it.itemId ? String(it.item_id || it.itemId) : null,
+    item_code: it.item_code || it.itemCode || '',
+    item_name: it.item_name || it.itemName || '',
+    lot_number: it.lot_number || it.lotNumber || '',
+    product_size: it.product_size || it.productSize || '',
+    process_1_data: normalizeHandoverProcessResult(it.process_1_data ?? it.process1Data),
+    process_2_data: normalizeHandoverProcessResult(it.process_2_data ?? it.process2Data),
+    customer_name: it.customer_name || it.customerName || '',
+  };
+}
 
 function normalizeOutput(o: any): ProductionOutputRecord {
-  const consumptions: RMConsumptionItem[] = Array.isArray(o.rmConsumptions)
-    ? o.rmConsumptions.map((c: any) => ({
-        stockInventoryId: String(c.stockInventoryId || ''),
-        lotNumber: c.lotNumber || undefined,
-        qtyUsed: Number(c.qtyUsed ?? 0),
-        notes: c.notes || undefined,
-      }))
-    : [];
+  const rawItems = Array.isArray(o.items) ? o.items : [];
+  const p1Fallback = normalizeHandoverProcessResult(o.process_1_data ?? o.process1Data);
+  const p2Fallback = normalizeHandoverProcessResult(o.process_2_data ?? o.process2Data);
+
+  const items: HandoverLineItem[] =
+    rawItems.length > 0
+      ? rawItems.map(normalizeHandoverLineItem)
+      : [
+          {
+            no: 1,
+            production_plan_id: String(o.productionPlanId || o.production_plan_id || ''),
+            spk_number: o.spkNumber || o.spk_number || '',
+            item_id: o.itemId || o.item_id ? String(o.itemId || o.item_id) : null,
+            item_code: o.itemCode || o.item_code || '',
+            item_name: o.itemName || o.item_name || '',
+            lot_number: o.lotNumber || o.lot_number || '',
+            product_size: o.productSize || o.product_size || '',
+            process_1_data: p1Fallback,
+            process_2_data: p2Fallback,
+            customer_name: o.customerName || o.customer_name || '',
+          },
+        ];
+
+  const first = items[0];
+  const computedSpkNumbers: string[] = Array.isArray(o.spkNumbers ?? o.spk_numbers)
+    ? (o.spkNumbers ?? o.spk_numbers).map(String).filter(Boolean)
+    : items.map((i) => String(i.spk_number || '')).filter(Boolean);
+
+  const sumOk = items.reduce(
+    (acc, it) => acc + Number(it.process_1_data?.ok || 0) + Number(it.process_2_data?.ok || 0),
+    0
+  );
+  const sumNg = items.reduce(
+    (acc, it) => acc + Number(it.process_1_data?.ng || 0) + Number(it.process_2_data?.ng || 0),
+    0
+  );
+  const sumSisa = items.reduce(
+    (acc, it) =>
+      acc + Number(it.process_1_data?.sisa_potongan || 0) + Number(it.process_2_data?.sisa_potongan || 0),
+    0
+  );
+
   return {
     id: String(o.id),
-    productionPlanId: String(o.productionPlanId || ''),
-    spkNumber: o.spkNumber || '-',
-    itemId: String(o.itemId || ''),
-    itemCode: o.itemCode || null,
-    itemName: o.itemName || '-',
-    operatorId: o.operatorId ? String(o.operatorId) : null,
-    operatorName: o.operatorName || '-',
-    shiftNumber: Number(o.shiftNumber ?? 1),
-    machineLine: o.machineLine || null,
-    goodQty: Number(o.goodQty ?? 0),
-    ngQty: Number(o.ngQty ?? 0),
-    reworkQty: Number(o.reworkQty ?? 0),
-    wasteQty: Number(o.wasteQty ?? 0),
-    lotNumber: String(o.lotNumber || '-'),
-    rmConsumptions: consumptions,
-    defectReason: o.defectReason || null,
-    downtimeMinutes: Number(o.downtimeMinutes ?? 0),
+    handoverNumber: o.handoverNumber || o.handover_number || null,
+    issueDate:
+      o.issueDate || o.issue_date
+        ? String(o.issueDate || o.issue_date).split('T')[0]
+        : o.completedAt || o.completed_at
+        ? String(o.completedAt || o.completed_at).split('T')[0]
+        : null,
+    process1Name: o.process1Name || o.process_1_name || 'Proses I',
+    process2Name: o.process2Name || o.process_2_name || 'Proses II',
+    items,
+    totalSpk: Number(o.totalSpk ?? o.total_spk ?? items.length),
+    spkNumbers: computedSpkNumbers,
+    totalOk: Number(o.totalOk ?? o.total_ok ?? (sumOk || o.goodQty || o.good_qty || 0)),
+    totalNg: Number(o.totalNg ?? o.total_ng ?? (sumNg || o.ngQty || o.ng_qty || 0)),
+    totalSisaPotongan: Number(
+      o.totalSisaPotongan ?? o.total_sisa_potongan ?? (sumSisa || o.wasteQty || o.waste_qty || 0)
+    ),
     notes: o.notes || null,
-    completedAt: o.completedAt || null,
+    handedOverBy: o.handedOverBy || o.handed_over_by || null,
+    receivedBy: o.receivedBy || o.received_by || null,
+    acknowledgedBy: o.acknowledgedBy || o.acknowledged_by || null,
+    completedAt: o.completedAt || o.completed_at || null,
+    productionPlanId: String(o.productionPlanId || o.production_plan_id || first?.production_plan_id || ''),
+    spkNumber: o.spkNumber || o.spk_number || first?.spk_number || '-',
+    itemId: String(o.itemId || o.item_id || first?.item_id || ''),
+    itemCode: o.itemCode || o.item_code || first?.item_code || null,
+    itemName: o.itemName || o.item_name || first?.item_name || '-',
+    lotNumber: String(o.lotNumber || o.lot_number || first?.lot_number || '-'),
+    productSize: o.productSize || o.product_size || first?.product_size || null,
+    customerName: o.customerName || o.customer_name || first?.customer_name || null,
+    process1Data: first?.process_1_data || p1Fallback,
+    process2Data: first?.process_2_data || p2Fallback,
+    goodQty: Number(o.goodQty ?? o.good_qty ?? o.totalOk ?? o.total_ok ?? sumOk),
+    ngQty: Number(o.ngQty ?? o.ng_qty ?? o.totalNg ?? o.total_ng ?? sumNg),
+    wasteQty: Number(o.wasteQty ?? o.waste_qty ?? o.totalSisaPotongan ?? o.total_sisa_potongan ?? sumSisa),
   };
 }
 
 export interface ProductionOutputPayload {
-  productionPlanId: string;
-  itemId: string;
-  operatorId?: string | null;
-  shiftNumber: number;
-  machineLine?: string | null;
-  goodQty: number;
-  ngQty: number;
-  reworkQty: number;
-  wasteQty: number;
-  lotNumber?: string | null;
-  downtimeMinutes: number;
-  defectReason?: string | null;
-  rmConsumptions: RMConsumptionItem[];
+  handoverNumber?: string | null;
+  issueDate?: string | null;
+  process1Name?: string | null;
+  process2Name?: string | null;
+  items: HandoverLineItem[];
   notes?: string | null;
+  handedOverBy?: string | null;
+  receivedBy?: string | null;
+  acknowledgedBy?: string | null;
+}
+
+function serializeOutputPayload(payload: Partial<ProductionOutputPayload>) {
+  return {
+    handover_number: payload.handoverNumber?.trim() || undefined,
+    issue_date: payload.issueDate || undefined,
+    process_1_name: payload.process1Name || undefined,
+    process_2_name: payload.process2Name || undefined,
+    items: (payload.items || []).map((it, idx) => ({
+      no: idx + 1,
+      production_plan_id: it.production_plan_id,
+      spk_number: it.spk_number || undefined,
+      item_id: it.item_id || undefined,
+      item_code: it.item_code || undefined,
+      item_name: it.item_name || undefined,
+      lot_number: it.lot_number || undefined,
+      product_size: it.product_size || undefined,
+      process_1_data: {
+        ok: it.process_1_data?.ok ?? 0,
+        ng: it.process_1_data?.ng ?? 0,
+        sisa_potongan: it.process_1_data?.sisa_potongan ?? 0,
+        diserahkan_by: it.process_1_data?.diserahkan_by || undefined,
+        diterima_by: it.process_1_data?.diterima_by || undefined,
+      },
+      process_2_data: {
+        ok: it.process_2_data?.ok ?? 0,
+        ng: it.process_2_data?.ng ?? 0,
+        sisa_potongan: it.process_2_data?.sisa_potongan ?? 0,
+        diserahkan_by: it.process_2_data?.diserahkan_by || undefined,
+        diterima_by: it.process_2_data?.diterima_by || undefined,
+      },
+      customer_name: it.customer_name || undefined,
+    })),
+    notes: payload.notes || undefined,
+    handed_over_by: payload.handedOverBy || undefined,
+    received_by: payload.receivedBy || undefined,
+    acknowledged_by: payload.acknowledgedBy || undefined,
+  };
 }
 
 export async function listProductionOutputsApi(params: { page?: number; limit?: number; search?: string; productionPlanId?: string }) {
   const query: Record<string, unknown> = { page: params.page || 1, limit: Math.min(100, params.limit || 20) };
   if (params.search) query.search = params.search;
-  if (params.productionPlanId && params.productionPlanId !== 'ALL') query.productionPlanId = params.productionPlanId;
+  if (params.productionPlanId && params.productionPlanId !== 'ALL') query.production_plan_id = params.productionPlanId;
   const res = await apiClient.get('/production/outputs', { params: query });
   const raw = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
   const meta = res.data?.meta || { totalPages: 1, page: 1 };
   return { data: Array.isArray(raw) ? raw.map(normalizeOutput) : [], meta };
 }
 
+export async function getProductionOutputDetailApi(id: string): Promise<ProductionOutputRecord> {
+  const res = await apiClient.get(`/production/outputs/${id}`);
+  return normalizeOutput(res.data?.data || res.data);
+}
+
 export async function createProductionOutputApi(payload: ProductionOutputPayload): Promise<ProductionOutputRecord> {
-  const res = await apiClient.post('/production/outputs', payload);
+  const res = await apiClient.post('/production/outputs', serializeOutputPayload(payload));
   return normalizeOutput(res.data?.data || res.data);
 }
 
 export async function updateProductionOutputApi(id: string, payload: Partial<ProductionOutputPayload>): Promise<ProductionOutputRecord> {
-  const res = await apiClient.put(`/production/outputs/${id}`, payload);
+  const res = await apiClient.put(`/production/outputs/${id}`, serializeOutputPayload(payload));
   return normalizeOutput(res.data?.data || res.data);
 }
 

@@ -188,27 +188,59 @@ export interface RMConsumptionItem {
   notes?: string;
 }
 
+export interface HandoverProcessResult {
+  ok?: number | null;
+  ng?: number | null;
+  sisa_potongan?: number | null;
+  diserahkan_by?: string | null;
+  diterima_by?: string | null;
+}
+
+export interface HandoverLineItem {
+  no?: number;
+  production_plan_id: string;
+  spk_number?: string | null;
+  item_id?: string | null;
+  item_code?: string | null;
+  item_name?: string | null;
+  lot_number?: string | null;
+  product_size?: string | null;
+  process_1_data: HandoverProcessResult;
+  process_2_data: HandoverProcessResult;
+  customer_name?: string | null;
+}
+
 export interface ProductionOutputRecord {
   id: string;
+  handoverNumber?: string | null;
+  issueDate?: string | null;
+  process1Name?: string | null;
+  process2Name?: string | null;
+  items: HandoverLineItem[];
+  totalSpk: number;
+  spkNumbers: string[];
+  totalOk: number;
+  totalNg: number;
+  totalSisaPotongan: number;
+  notes?: string | null;
+  handedOverBy?: string | null;
+  receivedBy?: string | null;
+  acknowledgedBy?: string | null;
+  completedAt?: string | null;
+  // Ringkasan baris pertama (backward-compatible)
   productionPlanId: string;
   spkNumber?: string | null;
   itemId: string;
   itemCode?: string | null;
   itemName?: string | null;
-  operatorId?: string | null;
-  operatorName?: string | null;
-  shiftNumber: number;
-  machineLine?: string | null;
+  lotNumber: string;
+  productSize?: string | null;
+  customerName?: string | null;
+  process1Data: HandoverProcessResult;
+  process2Data: HandoverProcessResult;
   goodQty: number;
   ngQty: number;
-  reworkQty: number;
   wasteQty: number;
-  lotNumber: string;
-  rmConsumptions: RMConsumptionItem[];
-  defectReason?: string | null;
-  downtimeMinutes: number;
-  notes?: string | null;
-  completedAt?: string | null;
 }
 
 export interface ProductDevelopment {

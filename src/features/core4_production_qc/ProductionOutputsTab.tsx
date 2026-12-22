@@ -1,147 +1,52 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Plus,
   Search,
+  Printer,
   Pencil,
   Trash2,
   Save,
   X,
   Loader2,
-  Info,
+  FileSpreadsheet,
   Eye,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   listProductionOutputsApi,
+  getProductionOutputDetailApi,
   createProductionOutputApi,
   updateProductionOutputApi,
   deleteProductionOutputApi,
-  listProductionPlansApi,
-  listAvailableStocksForSpkApi,
-  listProductionOperatorsApi,
+  listSpksApi,
+  printProductionHtmlReport,
   extractProductionError,
+  createEmptyHandoverLineItem,
   ProductionOutputPayload,
 } from '../../services/productionService';
-import type { ProductionOutputRecord, RMConsumptionItem } from '../../types/productionQc';
+import type {
+  ProductionOutputRecord,
+  HandoverLineItem,
+  HandoverProcessResult,
+} from '../../types/productionQc';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
 import { useRBAC } from '../../hooks/useRBAC';
-import {
-  ExcelColumn,
-  ExcelSpreadsheetTable,
-  ExcelViewToggle,
-  ExcelWorksheetShell,
-  EXCEL_CELL,
-  TableViewStyle,
-  exportExcelCsv,
-} from '../../components/shared/ExcelDataKit';
-import { decodeFormMeta, encodeFormMeta } from '../../utils/formMetaCodec';
+import { ExcelWorksheetShell } from '../../components/shared/ExcelDataKit';
 
-interface OutputFormMeta {
-  docNumber: string;
-  issuedDate: string;
-  sizeSpec: string;
-  customerName: string;
-  proses1Name: string;
-  proses1Ok: number;
-  proses1Ng: number;
-  proses1Sisa: number;
-  proses1Diserahkan: string;
-  proses1Diterima: string;
-  proses2Name: string;
-  proses2Ok: number;
-  proses2Ng: number;
-  proses2Sisa: number;
-  proses2Diserahkan: string;
-  proses2Diterima: string;
-  handedOverBy: string;
-  receivedBy: string;
-  acknowledgedBy: string;
-}
+const todayStr = () => new Date().toISOString().split('T')[0];
 
-interface OutputDraft extends OutputFormMeta {
-  productionPlanId: string;
-  itemId: string;
-  operatorId: string;
-  shiftNumber: number;
-  machineLine: string;
-  goodQty: number;
-  ngQty: number;
-  reworkQty: number;
-  wasteQty: number;
-  lotNumber: string;
-  downtimeMinutes: number;
-  defectReason: string;
-  notes: string;
-  rmConsumptions: RMConsumptionItem[];
-}
-
-const todayIso = () => new Date().toISOString().slice(0, 10);
-
-const emptyDraft = (): OutputDraft => ({
-  productionPlanId: '',
-  itemId: '',
-  operatorId: '',
-  shiftNumber: 1,
-  machineLine: '',
-  goodQty: 0,
-  ngQty: 0,
-  reworkQty: 0,
-  wasteQty: 0,
-  lotNumber: '',
-  downtimeMinutes: 0,
-  defectReason: '',
+const emptyDraft = (): ProductionOutputPayload => ({
+  handoverNumber: '',
+  issueDate: todayStr(),
+  process1Name: 'Slitting / Rewinding',
+  process2Name: 'Cutting / Packing',
+  items: [createEmptyHandoverLineItem(1)],
   notes: '',
-  rmConsumptions: [],
-  docNumber: 'RM-PPIC-201',
-  issuedDate: todayIso(),
-  sizeSpec: '',
-  customerName: '',
-  proses1Name: '',
-  proses1Ok: 0,
-  proses1Ng: 0,
-  proses1Sisa: 0,
-  proses1Diserahkan: '',
-  proses1Diterima: '',
-  proses2Name: '',
-  proses2Ok: 0,
-  proses2Ng: 0,
-  proses2Sisa: 0,
-  proses2Diserahkan: '',
-  proses2Diterima: '',
   handedOverBy: '',
   receivedBy: '',
   acknowledgedBy: '',
 });
-
-const parseOutputRecord = (rec: ProductionOutputRecord) => {
-  const { text, meta } = decodeFormMeta<OutputFormMeta>(rec.notes);
-  return {
-    plainNotes: text,
-    docNumber: meta.docNumber || 'RM-PPIC-201',
-    issuedDate:
-      meta.issuedDate || (rec.completedAt ? String(rec.completedAt).slice(0, 10) : '-'),
-    sizeSpec: meta.sizeSpec || '',
-    customerName: meta.customerName || '',
-    proses1Name: meta.proses1Name || '',
-    proses1Ok: meta.proses1Ok !== undefined ? Number(meta.proses1Ok) : rec.goodQty,
-    proses1Ng: meta.proses1Ng !== undefined ? Number(meta.proses1Ng) : rec.ngQty,
-    proses1Sisa: meta.proses1Sisa !== undefined ? Number(meta.proses1Sisa) : rec.wasteQty,
-    proses1Diserahkan: meta.proses1Diserahkan || '',
-    proses1Diterima: meta.proses1Diterima || '',
-    proses2Name: meta.proses2Name || '',
-    proses2Ok: meta.proses2Ok !== undefined ? Number(meta.proses2Ok) : 0,
-    proses2Ng: meta.proses2Ng !== undefined ? Number(meta.proses2Ng) : 0,
-    proses2Sisa: meta.proses2Sisa !== undefined ? Number(meta.proses2Sisa) : 0,
-    proses2Diserahkan: meta.proses2Diserahkan || '',
-    proses2Diterima: meta.proses2Diterima || '',
-    handedOverBy: meta.handedOverBy || '',
-    receivedBy: meta.receivedBy || '',
-    acknowledgedBy: meta.acknowledgedBy || '',
-  };
-};
-
-type WorksheetMode = 'list' | 'create' | 'edit' | 'detail';
 
 export const ProductionOutputsTab: React.FC = () => {
   const queryClient = useQueryClient();
@@ -149,1651 +54,907 @@ export const ProductionOutputsTab: React.FC = () => {
   const canWrite =
     isSuperAdmin || isExecutive || userDivision === 'PRODUKSI' || userDivision === 'PRODUKSI_QC';
 
-  const [tableStyle, setTableStyle] = useState<TableViewStyle>('preview');
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const [planFilter, setPlanFilter] = useState('ALL');
+  const [spkFilter, setSpkFilter] = useState('ALL');
 
-  const [worksheetMode, setWorksheetMode] = useState<WorksheetMode>('list');
-  const [selectedOutput, setSelectedOutput] = useState<ProductionOutputRecord | null>(null);
+  const [mode, setMode] = useState<'list' | 'create' | 'edit' | 'view'>('list');
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<OutputDraft>(emptyDraft);
+  const [draft, setDraft] = useState<ProductionOutputPayload>(emptyDraft);
   const [voidTarget, setVoidTarget] = useState<ProductionOutputRecord | null>(null);
 
   const { data: res, isLoading } = useQuery({
-    queryKey: ['productionOutputs', page, search, planFilter],
+    queryKey: ['productionOutputsR2', page, search, spkFilter],
     queryFn: () =>
       listProductionOutputsApi({
         page,
         limit: 20,
         search: search || undefined,
-        productionPlanId: planFilter,
+        productionPlanId: spkFilter !== 'ALL' ? spkFilter : undefined,
       }),
   });
-  const outputs = res?.data || [];
+  const list = res?.data || [];
   const totalPages = res?.meta?.totalPages || res?.meta?.total_pages || 1;
-  const totalItems = res?.meta?.total;
 
-  const { data: plansRes } = useQuery({
-    queryKey: ['productionPlansDropdown'],
-    queryFn: () => listProductionPlansApi({ page: 1, limit: 100 }),
+  const { data: spksRes } = useQuery({
+    queryKey: ['productionSpksDropdownForOutput'],
+    queryFn: () => listSpksApi({ page: 1, limit: 100 }),
   });
-  const plans = plansRes?.data || [];
-
-  const { data: operators = [] } = useQuery({
-    queryKey: ['productionOperatorsDropdown'],
-    queryFn: listProductionOperatorsApi,
-  });
-  const { data: availableStocks = [] } = useQuery({
-    queryKey: ['availableStocksForSpk'],
-    queryFn: listAvailableStocksForSpkApi,
-  });
+  const spks = spksRes?.data || [];
 
   const invalidateAll = () => {
-    queryClient.invalidateQueries({ queryKey: ['productionOutputs'] });
-    queryClient.invalidateQueries({ queryKey: ['productionPlans'] });
-    queryClient.invalidateQueries({ queryKey: ['productionStocks'] });
-    queryClient.invalidateQueries({ queryKey: ['availableStocksForSpk'] });
+    queryClient.invalidateQueries({ queryKey: ['productionOutputsR2'] });
+    queryClient.invalidateQueries({ queryKey: ['productionSpksR4'] });
+    queryClient.invalidateQueries({ queryKey: ['productionPlansR3'] });
     queryClient.invalidateQueries({ queryKey: ['productionDashboardSummary'] });
+    queryClient.invalidateQueries({ queryKey: ['productionStocks'] });
   };
 
-  const handleErr = (e: any, fallback: string) => {
-    const { message, isHoldLockout } = extractProductionError(e, fallback);
-    toast.error(isHoldLockout ? `HOLD LOCKOUT (4.5.3): ${message}` : message);
-  };
-
-  const createMut = useMutation({
-    mutationFn: (p: ProductionOutputPayload) => createProductionOutputApi(p),
+  const createMutation = useMutation({
+    mutationFn: (payload: ProductionOutputPayload) => createProductionOutputApi(payload),
     onSuccess: () => {
       toast.success(
-        'Output tercatat! Stok RM dipotong otomatis & hasil Good masuk gudang FG berstatus HOLD menunggu PQC/OQC.'
+        'Penyerahan Hasil Produksi (RM-PPIC-201) berhasil disimpan. Stok FG berstatus HOLD disinkronkan otomatis.'
       );
-      setWorksheetMode('list');
-      setSelectedOutput(null);
+      setMode('list');
       setEditingId(null);
       setDraft(emptyDraft());
       invalidateAll();
     },
-    onError: (e: any) => handleErr(e, 'Gagal mencatat output produksi'),
+    onError: (err: any) => {
+      const { message } = extractProductionError(err, 'Gagal menyimpan Penyerahan Hasil Produksi');
+      toast.error(message);
+    },
   });
 
-  const updateMut = useMutation({
-    mutationFn: ({ id, p }: { id: string; p: Partial<ProductionOutputPayload> }) =>
-      updateProductionOutputApi(id, p),
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: ProductionOutputPayload }) =>
+      updateProductionOutputApi(id, payload),
     onSuccess: () => {
-      toast.success('Output produksi berhasil diperbarui');
-      setWorksheetMode('list');
-      setSelectedOutput(null);
+      toast.success('Penyerahan Hasil Produksi berhasil diperbarui');
+      setMode('list');
       setEditingId(null);
+      setDraft(emptyDraft());
       invalidateAll();
     },
-    onError: (e: any) => handleErr(e, 'Gagal memperbarui output produksi'),
+    onError: (err: any) => {
+      const { message } = extractProductionError(err, 'Gagal memperbarui Penyerahan Hasil Produksi');
+      toast.error(message);
+    },
   });
 
-  const deleteMut = useMutation({
+  const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteProductionOutputApi(id),
     onSuccess: () => {
-      toast.success('Output dibatalkan — stok RM yang terpotong telah dikembalikan otomatis.');
+      toast.success('Penyerahan Hasil Produksi berhasil dibatalkan');
       setVoidTarget(null);
-      if (worksheetMode !== 'list') {
-        setWorksheetMode('list');
-        setSelectedOutput(null);
-      }
       invalidateAll();
     },
-    onError: (e: any) => handleErr(e, 'Gagal membatalkan output'),
+    onError: (err: any) => {
+      const { message } = extractProductionError(err, 'Gagal membatalkan Penyerahan Hasil Produksi');
+      toast.error(message);
+    },
   });
 
   const openCreate = () => {
-    setSelectedOutput(null);
     setEditingId(null);
     setDraft(emptyDraft());
-    setWorksheetMode('create');
+    setMode('create');
   };
 
-  const openEdit = (o: ProductionOutputRecord) => {
-    const parsed = parseOutputRecord(o);
-    setSelectedOutput(o);
-    setEditingId(o.id);
+  const openRecord = async (rec: ProductionOutputRecord, nextMode: 'edit' | 'view') => {
+    let target = rec;
+    try {
+      target = await getProductionOutputDetailApi(rec.id);
+    } catch {
+      // fallback to list item
+    }
+    setEditingId(target.id);
     setDraft({
-      productionPlanId: o.productionPlanId,
-      itemId: o.itemId,
-      operatorId: o.operatorId || '',
-      shiftNumber: o.shiftNumber,
-      machineLine: o.machineLine || '',
-      goodQty: o.goodQty,
-      ngQty: o.ngQty,
-      reworkQty: o.reworkQty,
-      wasteQty: o.wasteQty,
-      lotNumber: o.lotNumber,
-      downtimeMinutes: o.downtimeMinutes,
-      defectReason: o.defectReason || '',
-      notes: parsed.plainNotes,
-      rmConsumptions: o.rmConsumptions || [],
-      docNumber: parsed.docNumber,
-      issuedDate: parsed.issuedDate === '-' ? todayIso() : parsed.issuedDate,
-      sizeSpec: parsed.sizeSpec,
-      customerName: parsed.customerName,
-      proses1Name: parsed.proses1Name,
-      proses1Ok: parsed.proses1Ok,
-      proses1Ng: parsed.proses1Ng,
-      proses1Sisa: parsed.proses1Sisa,
-      proses1Diserahkan: parsed.proses1Diserahkan,
-      proses1Diterima: parsed.proses1Diterima,
-      proses2Name: parsed.proses2Name,
-      proses2Ok: parsed.proses2Ok,
-      proses2Ng: parsed.proses2Ng,
-      proses2Sisa: parsed.proses2Sisa,
-      proses2Diserahkan: parsed.proses2Diserahkan,
-      proses2Diterima: parsed.proses2Diterima,
-      handedOverBy: parsed.handedOverBy,
-      receivedBy: parsed.receivedBy,
-      acknowledgedBy: parsed.acknowledgedBy,
+      handoverNumber: target.handoverNumber || '',
+      issueDate: target.issueDate || todayStr(),
+      process1Name: target.process1Name || 'Slitting / Rewinding',
+      process2Name: target.process2Name || 'Cutting / Packing',
+      items:
+        target.items && target.items.length > 0
+          ? target.items.map((it, i) => ({ ...it, no: i + 1 }))
+          : [createEmptyHandoverLineItem(1)],
+      notes: target.notes || '',
+      handedOverBy: target.handedOverBy || '',
+      receivedBy: target.receivedBy || '',
+      acknowledgedBy: target.acknowledgedBy || '',
     });
-    setWorksheetMode('edit');
+    setMode(nextMode);
   };
 
-  const openDetail = (o: ProductionOutputRecord) => {
-    setSelectedOutput(o);
-    setEditingId(null);
-    setWorksheetMode('detail');
+  const updateLineItem = (idx: number, patch: Partial<HandoverLineItem>) => {
+    setDraft((prev) => {
+      const next = [...prev.items];
+      next[idx] = { ...next[idx], ...patch };
+      return { ...prev, items: next };
+    });
   };
 
-  const updateProsesField = (
-    field: 'proses1Ok' | 'proses2Ok' | 'proses1Ng' | 'proses2Ng' | 'proses1Sisa' | 'proses2Sisa',
-    value: number
+  const updateProcessField = (
+    idx: number,
+    procKey: 'process_1_data' | 'process_2_data',
+    patch: Partial<HandoverProcessResult>
   ) => {
     setDraft((prev) => {
-      const next = { ...prev, [field]: value };
-      if (field === 'proses1Ok' || field === 'proses2Ok') {
-        next.goodQty = (Number(next.proses1Ok) || 0) + (Number(next.proses2Ok) || 0);
-      } else if (field === 'proses1Ng' || field === 'proses2Ng') {
-        next.ngQty = (Number(next.proses1Ng) || 0) + (Number(next.proses2Ng) || 0);
-      } else if (field === 'proses1Sisa' || field === 'proses2Sisa') {
-        next.wasteQty = (Number(next.proses1Sisa) || 0) + (Number(next.proses2Sisa) || 0);
+      const next = [...prev.items];
+      next[idx] = {
+        ...next[idx],
+        [procKey]: { ...next[idx][procKey], ...patch },
+      };
+      return { ...prev, items: next };
+    });
+  };
+
+  const handleSelectSpkForRow = (idx: number, spkId: string) => {
+    const spk = spks.find((s) => s.id === spkId);
+    if (!spk) {
+      updateLineItem(idx, { production_plan_id: spkId });
+      return;
+    }
+    updateLineItem(idx, {
+      production_plan_id: spk.id,
+      spk_number: spk.spkNumber || '',
+      item_id: spk.itemId || null,
+      item_code: spk.itemCode || '',
+      item_name: spk.itemName || '',
+      lot_number: spk.lotNumber || '',
+      product_size: spk.orderSize || '',
+      customer_name: spk.customerName || '',
+    });
+  };
+
+  const addLineItem = () => {
+    setDraft((prev) => ({
+      ...prev,
+      items: [...prev.items, createEmptyHandoverLineItem(prev.items.length + 1)],
+    }));
+  };
+
+  const removeLineItem = (idx: number) => {
+    setDraft((prev) => {
+      if (prev.items.length <= 1) {
+        toast.info('Minimal harus ada 1 baris SPK pada lembar penyerahan');
+        return prev;
       }
-      return next;
+      return {
+        ...prev,
+        items: prev.items.filter((_, i) => i !== idx).map((it, i) => ({ ...it, no: i + 1 })),
+      };
     });
   };
 
   const handleSave = () => {
-    if (!draft.productionPlanId) return toast.error('Pilih SPK terlebih dahulu');
-    const encodedNotes = encodeFormMeta<OutputFormMeta>(draft.notes, {
-      docNumber: draft.docNumber,
-      issuedDate: draft.issuedDate,
-      sizeSpec: draft.sizeSpec,
-      customerName: draft.customerName,
-      proses1Name: draft.proses1Name,
-      proses1Ok: Number(draft.proses1Ok) || 0,
-      proses1Ng: Number(draft.proses1Ng) || 0,
-      proses1Sisa: Number(draft.proses1Sisa) || 0,
-      proses1Diserahkan: draft.proses1Diserahkan,
-      proses1Diterima: draft.proses1Diterima,
-      proses2Name: draft.proses2Name,
-      proses2Ok: Number(draft.proses2Ok) || 0,
-      proses2Ng: Number(draft.proses2Ng) || 0,
-      proses2Sisa: Number(draft.proses2Sisa) || 0,
-      proses2Diserahkan: draft.proses2Diserahkan,
-      proses2Diterima: draft.proses2Diterima,
-      handedOverBy: draft.handedOverBy,
-      receivedBy: draft.receivedBy,
-      acknowledgedBy: draft.acknowledgedBy,
-    });
-
+    const validItems = draft.items.filter((it) => it.production_plan_id);
+    if (validItems.length === 0) {
+      return toast.error('Pilih minimal 1 No. SPK pada tabel Penyerahan Hasil Produksi');
+    }
     const payload: ProductionOutputPayload = {
-      productionPlanId: draft.productionPlanId,
-      itemId: draft.itemId,
-      operatorId: draft.operatorId || null,
-      shiftNumber: Number(draft.shiftNumber) || 1,
-      machineLine: draft.machineLine || null,
-      goodQty: Number(draft.goodQty) || 0,
-      ngQty: Number(draft.ngQty) || 0,
-      reworkQty: Number(draft.reworkQty) || 0,
-      wasteQty: Number(draft.wasteQty) || 0,
-      lotNumber: draft.lotNumber || null,
-      downtimeMinutes: Number(draft.downtimeMinutes) || 0,
-      defectReason: draft.defectReason || null,
-      notes: encodedNotes,
-      rmConsumptions: draft.rmConsumptions.filter((c) => c.stockInventoryId && c.qtyUsed > 0),
+      ...draft,
+      items: validItems,
     };
-    if (editingId) updateMut.mutate({ id: editingId, p: payload });
-    else createMut.mutate(payload);
+    if (mode === 'edit' && editingId) {
+      updateMutation.mutate({ id: editingId, payload });
+    } else {
+      createMutation.mutate(payload);
+    }
   };
 
-  const totals = useMemo(
-    () =>
-      outputs.reduce(
-        (acc, o) => {
-          const p = parseOutputRecord(o);
-          return {
-            good: acc.good + (Number(o.goodQty) || 0),
-            ng: acc.ng + (Number(o.ngQty) || 0),
-            rework: acc.rework + (Number(o.reworkQty) || 0),
-            waste: acc.waste + (Number(o.wasteQty) || 0),
-            downtime: acc.downtime + (Number(o.downtimeMinutes) || 0),
-            p1Ok: acc.p1Ok + (Number(p.proses1Ok) || 0),
-            p1Ng: acc.p1Ng + (Number(p.proses1Ng) || 0),
-            p1Sisa: acc.p1Sisa + (Number(p.proses1Sisa) || 0),
-            p2Ok: acc.p2Ok + (Number(p.proses2Ok) || 0),
-            p2Ng: acc.p2Ng + (Number(p.proses2Ng) || 0),
-            p2Sisa: acc.p2Sisa + (Number(p.proses2Sisa) || 0),
-          };
-        },
-        {
-          good: 0,
-          ng: 0,
-          rework: 0,
-          waste: 0,
-          downtime: 0,
-          p1Ok: 0,
-          p1Ng: 0,
-          p1Sisa: 0,
-          p2Ok: 0,
-          p2Ng: 0,
-          p2Sisa: 0,
-        }
-      ),
-    [outputs]
-  );
+  const sheetTotals = useMemo(() => {
+    return draft.items.reduce(
+      (acc, it) => {
+        acc.p1Ok += Number(it.process_1_data?.ok || 0);
+        acc.p1Ng += Number(it.process_1_data?.ng || 0);
+        acc.p1Sisa += Number(it.process_1_data?.sisa_potongan || 0);
+        acc.p2Ok += Number(it.process_2_data?.ok || 0);
+        acc.p2Ng += Number(it.process_2_data?.ng || 0);
+        acc.p2Sisa += Number(it.process_2_data?.sisa_potongan || 0);
+        return acc;
+      },
+      { p1Ok: 0, p1Ng: 0, p1Sisa: 0, p2Ok: 0, p2Ng: 0, p2Sisa: 0 }
+    );
+  }, [draft.items]);
 
-  const excelColumns: ExcelColumn<ProductionOutputRecord>[] = useMemo(
-    () => [
-      {
-        key: 'docNumber',
-        header: 'Nomor Dokumen',
-        mono: true,
-        minWidth: 'min-w-[130px]',
-        getValue: (r) => parseOutputRecord(r).docNumber,
-      },
-      {
-        key: 'issuedDate',
-        header: 'Tanggal Terbit',
-        mono: true,
-        minWidth: 'min-w-[115px]',
-        getValue: (r) => parseOutputRecord(r).issuedDate,
-      },
-      {
-        key: 'spkNumber',
-        header: 'No. SPK',
-        mono: true,
-        minWidth: 'min-w-[140px]',
-        getValue: (r) => r.spkNumber || '-',
-      },
-      {
-        key: 'itemCode',
-        header: 'Kode Barang',
-        mono: true,
-        minWidth: 'min-w-[115px]',
-        getValue: (r) => r.itemCode || '-',
-      },
-      {
-        key: 'itemName',
-        header: 'Nama Barang',
-        minWidth: 'min-w-[180px]',
-        getValue: (r) => r.itemName || '-',
-      },
-      {
-        key: 'lotNumber',
-        header: 'No. Lot',
-        mono: true,
-        minWidth: 'min-w-[140px]',
-        getValue: (r) => r.lotNumber || '-',
-      },
-      {
-        key: 'sizeSpec',
-        header: 'Ukuran',
-        minWidth: 'min-w-[120px]',
-        getValue: (r) => parseOutputRecord(r).sizeSpec || '-',
-      },
-      {
-        key: 'customerName',
-        header: 'Customer',
-        minWidth: 'min-w-[150px]',
-        getValue: (r) => parseOutputRecord(r).customerName || '-',
-      },
-      {
-        key: 'operatorName',
-        header: 'Operator',
-        minWidth: 'min-w-[130px]',
-        getValue: (r) => r.operatorName || '-',
-      },
-      {
-        key: 'shiftNumber',
-        header: 'Shift',
-        align: 'center',
-        mono: true,
-        getValue: (r) => `Shift ${r.shiftNumber}`,
-      },
-      {
-        key: 'machineLine',
-        header: 'Mesin / Line',
-        minWidth: 'min-w-[120px]',
-        getValue: (r) => r.machineLine || '-',
-      },
-      {
-        key: 'proses1Name',
-        header: 'Nama Proses I',
-        minWidth: 'min-w-[130px]',
-        getValue: (r) => parseOutputRecord(r).proses1Name || '-',
-      },
-      {
-        key: 'proses1Ok',
-        header: 'Proses I - OK',
-        align: 'right',
-        mono: true,
-        getValue: (r) => parseOutputRecord(r).proses1Ok,
-        render: (r) => (
-          <span className="font-semibold text-emerald-700">{parseOutputRecord(r).proses1Ok}</span>
-        ),
-        footer: <span className="text-emerald-700">{totals.p1Ok.toLocaleString('id-ID')}</span>,
-      },
-      {
-        key: 'proses1Ng',
-        header: 'Proses I - NG',
-        align: 'right',
-        mono: true,
-        getValue: (r) => parseOutputRecord(r).proses1Ng,
-        render: (r) => (
-          <span className="font-semibold text-rose-600">{parseOutputRecord(r).proses1Ng}</span>
-        ),
-        footer: <span className="text-rose-600">{totals.p1Ng.toLocaleString('id-ID')}</span>,
-      },
-      {
-        key: 'proses1Sisa',
-        header: 'Proses I - Sisa Potongan',
-        align: 'right',
-        mono: true,
-        getValue: (r) => parseOutputRecord(r).proses1Sisa,
-        footer: totals.p1Sisa.toLocaleString('id-ID'),
-      },
-      {
-        key: 'proses1Diserahkan',
-        header: 'Proses I - Diserahkan',
-        minWidth: 'min-w-[125px]',
-        getValue: (r) => parseOutputRecord(r).proses1Diserahkan || '-',
-      },
-      {
-        key: 'proses1Diterima',
-        header: 'Proses I - Diterima',
-        minWidth: 'min-w-[125px]',
-        getValue: (r) => parseOutputRecord(r).proses1Diterima || '-',
-      },
-      {
-        key: 'proses2Name',
-        header: 'Nama Proses II',
-        minWidth: 'min-w-[130px]',
-        getValue: (r) => parseOutputRecord(r).proses2Name || '-',
-      },
-      {
-        key: 'proses2Ok',
-        header: 'Proses II - OK',
-        align: 'right',
-        mono: true,
-        getValue: (r) => parseOutputRecord(r).proses2Ok,
-        footer: <span className="text-emerald-700">{totals.p2Ok.toLocaleString('id-ID')}</span>,
-      },
-      {
-        key: 'proses2Ng',
-        header: 'Proses II - NG',
-        align: 'right',
-        mono: true,
-        getValue: (r) => parseOutputRecord(r).proses2Ng,
-        footer: <span className="text-rose-600">{totals.p2Ng.toLocaleString('id-ID')}</span>,
-      },
-      {
-        key: 'proses2Sisa',
-        header: 'Proses II - Sisa Potongan',
-        align: 'right',
-        mono: true,
-        getValue: (r) => parseOutputRecord(r).proses2Sisa,
-        footer: totals.p2Sisa.toLocaleString('id-ID'),
-      },
-      {
-        key: 'proses2Diserahkan',
-        header: 'Proses II - Diserahkan',
-        minWidth: 'min-w-[125px]',
-        getValue: (r) => parseOutputRecord(r).proses2Diserahkan || '-',
-      },
-      {
-        key: 'proses2Diterima',
-        header: 'Proses II - Diterima',
-        minWidth: 'min-w-[125px]',
-        getValue: (r) => parseOutputRecord(r).proses2Diterima || '-',
-      },
-      {
-        key: 'goodQty',
-        header: 'Total Good (OK)',
-        align: 'right',
-        mono: true,
-        getValue: (r) => r.goodQty,
-        render: (r) => <span className="font-bold text-emerald-700">{r.goodQty}</span>,
-        footer: <span className="text-emerald-700">{totals.good.toLocaleString('id-ID')}</span>,
-      },
-      {
-        key: 'ngQty',
-        header: 'Total NG',
-        align: 'right',
-        mono: true,
-        getValue: (r) => r.ngQty,
-        render: (r) => <span className="font-bold text-rose-600">{r.ngQty}</span>,
-        footer: <span className="text-rose-600">{totals.ng.toLocaleString('id-ID')}</span>,
-      },
-      {
-        key: 'reworkQty',
-        header: 'Rework',
-        align: 'right',
-        mono: true,
-        getValue: (r) => r.reworkQty,
-        render: (r) => <span className="text-amber-700 font-semibold">{r.reworkQty}</span>,
-        footer: <span className="text-amber-700">{totals.rework.toLocaleString('id-ID')}</span>,
-      },
-      {
-        key: 'wasteQty',
-        header: 'Total Sisa / Waste',
-        align: 'right',
-        mono: true,
-        getValue: (r) => r.wasteQty,
-        footer: totals.waste.toLocaleString('id-ID'),
-      },
-      {
-        key: 'downtimeMinutes',
-        header: 'Downtime (mnt)',
-        align: 'right',
-        mono: true,
-        getValue: (r) => r.downtimeMinutes,
-        footer: totals.downtime.toLocaleString('id-ID'),
-      },
-      {
-        key: 'rmCount',
-        header: 'Batch RM',
-        align: 'center',
-        mono: true,
-        getValue: (r) => r.rmConsumptions?.length || 0,
-      },
-      {
-        key: 'defectReason',
-        header: 'Alasan NG / Defect',
-        minWidth: 'min-w-[160px]',
-        getValue: (r) => r.defectReason || '-',
-      },
-      {
-        key: 'notes',
-        header: 'Catatan',
-        minWidth: 'min-w-[160px]',
-        getValue: (r) => parseOutputRecord(r).plainNotes || '-',
-      },
-      {
-        key: 'handedOverBy',
-        header: 'Diserahkan oleh',
-        minWidth: 'min-w-[135px]',
-        getValue: (r) => parseOutputRecord(r).handedOverBy || '-',
-      },
-      {
-        key: 'receivedBy',
-        header: 'Diterima Oleh',
-        minWidth: 'min-w-[135px]',
-        getValue: (r) => parseOutputRecord(r).receivedBy || '-',
-      },
-      {
-        key: 'acknowledgedBy',
-        header: 'Diketahui Oleh',
-        minWidth: 'min-w-[135px]',
-        getValue: (r) => parseOutputRecord(r).acknowledgedBy || '-',
-      },
-    ],
-    [totals]
-  );
-
-  if (worksheetMode !== 'list') {
-    const isReadOnly = worksheetMode === 'detail';
-    const detailParsed = selectedOutput ? parseOutputRecord(selectedOutput) : null;
-    const selectedPlan = plans.find((x) => x.id === draft.productionPlanId);
-    const displayItemLabel = isReadOnly
-      ? `${selectedOutput?.itemCode ? `[${selectedOutput.itemCode}] ` : ''}${selectedOutput?.itemName || '-'}`
-      : selectedPlan
-      ? `${selectedPlan.itemCode ? `[${selectedPlan.itemCode}] ` : ''}${selectedPlan.itemName || '-'}`
-      : selectedOutput
-      ? `${selectedOutput.itemCode ? `[${selectedOutput.itemCode}] ` : ''}${selectedOutput.itemName || '-'}`
-      : 'Otomatis mengikuti SPK terpilih';
+  // ── WORKSHEET EDITOR / VIEWER (EXACT RM-PPIC-201 SHEET R2) ──
+  if (mode !== 'list') {
+    const isReadOnly = mode === 'view' || !canWrite;
+    const isNew = mode === 'create';
 
     return (
-      <>
-        <ExcelWorksheetShell
-          onBack={() => {
-            setWorksheetMode('list');
-            setSelectedOutput(null);
-            setEditingId(null);
-          }}
-          docTitle={
-            worksheetMode === 'create'
-              ? 'PENYERAHAN HASIL PRODUKSI BARU'
-              : selectedOutput?.lotNumber || selectedOutput?.spkNumber || 'PENYERAHAN HASIL PRODUKSI'
-          }
-          badge={
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">
-              {worksheetMode === 'create'
-                ? 'BARU'
-                : `SHIFT ${selectedOutput?.shiftNumber || draft.shiftNumber}`}
-            </span>
-          }
-          formCode="RM-PPIC-201 (PENYERAHAN HASIL PRODUKSI)"
-          sheetTitle={
-            worksheetMode === 'create'
-              ? 'Formulir Penyerahan Hasil Produksi & Pemotongan RM'
-              : worksheetMode === 'edit'
-              ? 'Edit Formulir Penyerahan Hasil Produksi (RM-PPIC-201)'
-              : 'Detail Penyerahan Hasil Produksi (RM-PPIC-201)'
-          }
-          modeHint={isReadOnly ? 'MODE: READ-ONLY' : 'MODE: EXCEL ENTRY'}
-          actions={
-            isReadOnly && selectedOutput ? (
-              <>
-                {canWrite && (
-                  <button
-                    type="button"
-                    onClick={() => openEdit(selectedOutput)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
-                  >
-                    <Pencil className="w-4 h-4" /> Edit Output
-                  </button>
-                )}
-                {canWrite && (
-                  <button
-                    type="button"
-                    onClick={() => setVoidTarget(selectedOutput)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" /> Batalkan &amp; Kembalikan RM
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  disabled={createMut.isPending || updateMut.isPending}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                >
-                  <Save className="w-4 h-4" /> Simpan Output
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWorksheetMode('list');
-                    setSelectedOutput(null);
-                    setEditingId(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
-                >
-                  <X className="w-4 h-4" /> Batal
-                </button>
-              </>
-            )
-          }
-        >
-          {/* Section A: Header RM-PPIC-201 */}
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-              A. Identitas Dokumen, SPK &amp; Produk (RM-PPIC-201)
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse">
-                <tbody>
-                  <tr>
-                    <td className={`${EXCEL_CELL.label} w-44`}>Nomor Dokumen</td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} font-mono font-bold`}>
-                          {detailParsed?.docNumber || 'RM-PPIC-201'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="RM-PPIC-201"
-                          value={draft.docNumber}
-                          onChange={(e) => setDraft({ ...draft, docNumber: e.target.value })}
-                          className={`${EXCEL_CELL.input} font-mono`}
-                        />
-                      )}
-                    </td>
-                    <td className={`${EXCEL_CELL.label} w-44`}>Tanggal Terbit</td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                          {detailParsed?.issuedDate || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="date"
-                          value={draft.issuedDate}
-                          onChange={(e) => setDraft({ ...draft, issuedDate: e.target.value })}
-                          className={`${EXCEL_CELL.input} font-mono`}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>No. SPK *</td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} font-mono font-bold`}>
-                          {selectedOutput?.spkNumber || '-'}
-                        </div>
-                      ) : (
-                        <select
-                          value={draft.productionPlanId}
-                          onChange={(e) => {
-                            const pl = plans.find((x) => x.id === e.target.value);
-                            const plMeta = decodeFormMeta<{
-                              customerName?: string;
-                              sizeSpec?: string;
-                            }>(pl?.notes).meta;
-                            setDraft({
-                              ...draft,
-                              productionPlanId: e.target.value,
-                              itemId: pl?.itemId || draft.itemId,
-                              machineLine: pl?.machineLine || draft.machineLine,
-                              operatorId: draft.operatorId || pl?.operatorId || '',
-                              customerName: draft.customerName || plMeta.customerName || '',
-                              sizeSpec: draft.sizeSpec || plMeta.sizeSpec || '',
-                            });
-                          }}
-                          className={EXCEL_CELL.input}
-                        >
-                          <option value="">-- Pilih SPK Aktif --</option>
-                          {plans.map((pl) => (
-                            <option key={pl.id} value={pl.id}>
-                              {pl.spkNumber} — {pl.itemName}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.label}>No. Lot</td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} font-mono font-bold text-blue-700`}>
-                          {selectedOutput?.lotNumber || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Auto-generate jika dikosongkan"
-                          value={draft.lotNumber}
-                          onChange={(e) => setDraft({ ...draft, lotNumber: e.target.value })}
-                          className={`${EXCEL_CELL.input} font-mono`}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Nama Barang / Kode Barang</td>
-                    <td className={EXCEL_CELL.value}>
-                      <div
-                        className={`${EXCEL_CELL.readValue} font-semibold ${
-                          !selectedPlan && !selectedOutput ? 'text-slate-400 italic' : 'text-slate-900'
-                        }`}
-                      >
-                        {displayItemLabel}
-                      </div>
-                    </td>
-                    <td className={EXCEL_CELL.label}>Ukuran</td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={EXCEL_CELL.readValue}>{detailParsed?.sizeSpec || '-'}</div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Contoh: 50mm x 50m / 100 x 150 mm"
-                          value={draft.sizeSpec}
-                          onChange={(e) => setDraft({ ...draft, sizeSpec: e.target.value })}
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Customer</td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={EXCEL_CELL.readValue}>
-                          {detailParsed?.customerName || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Nama Customer..."
-                          value={draft.customerName}
-                          onChange={(e) => setDraft({ ...draft, customerName: e.target.value })}
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.label}>Operator</td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={EXCEL_CELL.readValue}>
-                          {selectedOutput?.operatorName || '-'}
-                        </div>
-                      ) : (
-                        <select
-                          value={draft.operatorId}
-                          onChange={(e) => setDraft({ ...draft, operatorId: e.target.value })}
-                          className={EXCEL_CELL.input}
-                        >
-                          <option value="">-- Pilih Operator --</option>
-                          {operators.map((op) => (
-                            <option key={op.id} value={op.id}>
-                              {op.fullName}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Shift</td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={EXCEL_CELL.readValue}>
-                          Shift {selectedOutput?.shiftNumber}
-                        </div>
-                      ) : (
-                        <select
-                          value={draft.shiftNumber}
-                          onChange={(e) =>
-                            setDraft({ ...draft, shiftNumber: Number(e.target.value) })
-                          }
-                          className={EXCEL_CELL.input}
-                        >
-                          <option value={1}>Shift 1</option>
-                          <option value={2}>Shift 2</option>
-                          <option value={3}>Shift 3</option>
-                        </select>
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.label}>Mesin / Line</td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={EXCEL_CELL.readValue}>
-                          {selectedOutput?.machineLine || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Mesin / Line..."
-                          value={draft.machineLine}
-                          onChange={(e) => setDraft({ ...draft, machineLine: e.target.value })}
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Section B: Proses I & Proses II (Hasil Produksi RM-PPIC-201) */}
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-              B. Hasil Produksi — Proses I &amp; Proses II (RM-PPIC-201)
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse">
-                <thead>
-                  <tr className="bg-slate-100 text-xs font-bold text-slate-700 uppercase">
-                    <th className="border border-slate-300 px-3 py-2 text-left w-36">Tahap</th>
-                    <th className="border border-slate-300 px-3 py-2 text-left min-w-[170px]">
-                      Nama Proses
-                    </th>
-                    <th className="border border-slate-300 px-3 py-2 text-right w-28">OK</th>
-                    <th className="border border-slate-300 px-3 py-2 text-right w-28">NG</th>
-                    <th className="border border-slate-300 px-3 py-2 text-right w-32">
-                      Sisa Potongan
-                    </th>
-                    <th className="border border-slate-300 px-3 py-2 text-left min-w-[130px]">
-                      Diserahkan
-                    </th>
-                    <th className="border border-slate-300 px-3 py-2 text-left min-w-[130px]">
-                      Diterima
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {/* Proses I */}
-                  <tr>
-                    <td className={`${EXCEL_CELL.label} whitespace-nowrap`}>Proses I</td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} font-semibold`}>
-                          {detailParsed?.proses1Name || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Slitting / Rewinding / Die Cut"
-                          value={draft.proses1Name}
-                          onChange={(e) => setDraft({ ...draft, proses1Name: e.target.value })}
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div
-                          className={`${EXCEL_CELL.readValue} text-right font-mono font-bold text-emerald-700`}
-                        >
-                          {detailParsed?.proses1Ok ?? 0}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.proses1Ok}
-                          onChange={(e) => updateProsesField('proses1Ok', Number(e.target.value))}
-                          className={`${EXCEL_CELL.input} font-mono text-right font-bold text-emerald-700`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div
-                          className={`${EXCEL_CELL.readValue} text-right font-mono font-bold text-rose-600`}
-                        >
-                          {detailParsed?.proses1Ng ?? 0}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.proses1Ng}
-                          onChange={(e) => updateProsesField('proses1Ng', Number(e.target.value))}
-                          className={`${EXCEL_CELL.input} font-mono text-right font-bold text-rose-600`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} text-right font-mono`}>
-                          {detailParsed?.proses1Sisa ?? 0}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.proses1Sisa}
-                          onChange={(e) => updateProsesField('proses1Sisa', Number(e.target.value))}
-                          className={`${EXCEL_CELL.input} font-mono text-right`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={EXCEL_CELL.readValue}>
-                          {detailParsed?.proses1Diserahkan || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Nama / Paraf / Qty"
-                          value={draft.proses1Diserahkan}
-                          onChange={(e) =>
-                            setDraft({ ...draft, proses1Diserahkan: e.target.value })
-                          }
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={EXCEL_CELL.readValue}>
-                          {detailParsed?.proses1Diterima || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Nama / Paraf / Qty"
-                          value={draft.proses1Diterima}
-                          onChange={(e) => setDraft({ ...draft, proses1Diterima: e.target.value })}
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                  </tr>
-
-                  {/* Proses II */}
-                  <tr>
-                    <td className={`${EXCEL_CELL.label} whitespace-nowrap`}>
-                      Proses II <span className="text-[10px] font-normal text-slate-500">(Ops.)</span>
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={EXCEL_CELL.readValue}>
-                          {detailParsed?.proses2Name || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Opsional (mis. Rewinding / Die Cut)"
-                          value={draft.proses2Name}
-                          onChange={(e) => setDraft({ ...draft, proses2Name: e.target.value })}
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div
-                          className={`${EXCEL_CELL.readValue} text-right font-mono font-bold text-emerald-700`}
-                        >
-                          {detailParsed?.proses2Ok ?? 0}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.proses2Ok}
-                          onChange={(e) => updateProsesField('proses2Ok', Number(e.target.value))}
-                          className={`${EXCEL_CELL.input} font-mono text-right font-bold text-emerald-700`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div
-                          className={`${EXCEL_CELL.readValue} text-right font-mono font-bold text-rose-600`}
-                        >
-                          {detailParsed?.proses2Ng ?? 0}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.proses2Ng}
-                          onChange={(e) => updateProsesField('proses2Ng', Number(e.target.value))}
-                          className={`${EXCEL_CELL.input} font-mono text-right font-bold text-rose-600`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} text-right font-mono`}>
-                          {detailParsed?.proses2Sisa ?? 0}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.proses2Sisa}
-                          onChange={(e) => updateProsesField('proses2Sisa', Number(e.target.value))}
-                          className={`${EXCEL_CELL.input} font-mono text-right`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={EXCEL_CELL.readValue}>
-                          {detailParsed?.proses2Diserahkan || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Nama / Paraf / Qty"
-                          value={draft.proses2Diserahkan}
-                          onChange={(e) =>
-                            setDraft({ ...draft, proses2Diserahkan: e.target.value })
-                          }
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={EXCEL_CELL.readValue}>
-                          {detailParsed?.proses2Diterima || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Nama / Paraf / Qty"
-                          value={draft.proses2Diterima}
-                          onChange={(e) => setDraft({ ...draft, proses2Diterima: e.target.value })}
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Section C: Rekapitulasi Output Sistem, Rework & Downtime */}
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-              C. Rekapitulasi Output Stok FG, Rework &amp; Downtime (Sinkron Sistem)
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse">
-                <thead>
-                  <tr className="bg-slate-100 text-xs font-bold text-slate-700 uppercase">
-                    <th className="border border-slate-300 px-3 py-2 text-right">
-                      Qty Good (Hasil OK)
-                    </th>
-                    <th className="border border-slate-300 px-3 py-2 text-right">Qty NG</th>
-                    <th className="border border-slate-300 px-3 py-2 text-right">Qty Rework</th>
-                    <th className="border border-slate-300 px-3 py-2 text-right">
-                      Sisa Potongan / Waste
-                    </th>
-                    <th className="border border-slate-300 px-3 py-2 text-right">
-                      Downtime (menit)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div
-                          className={`${EXCEL_CELL.readValue} text-right font-mono font-bold text-emerald-700`}
-                        >
-                          {selectedOutput?.goodQty}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.goodQty}
-                          onChange={(e) => setDraft({ ...draft, goodQty: Number(e.target.value) })}
-                          className={`${EXCEL_CELL.input} font-mono text-right font-bold text-emerald-700`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div
-                          className={`${EXCEL_CELL.readValue} text-right font-mono font-bold text-rose-600`}
-                        >
-                          {selectedOutput?.ngQty}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.ngQty}
-                          onChange={(e) => setDraft({ ...draft, ngQty: Number(e.target.value) })}
-                          className={`${EXCEL_CELL.input} font-mono text-right font-bold text-rose-600`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div
-                          className={`${EXCEL_CELL.readValue} text-right font-mono font-bold text-amber-700`}
-                        >
-                          {selectedOutput?.reworkQty}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.reworkQty}
-                          onChange={(e) =>
-                            setDraft({ ...draft, reworkQty: Number(e.target.value) })
-                          }
-                          className={`${EXCEL_CELL.input} font-mono text-right text-amber-700`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} text-right font-mono`}>
-                          {selectedOutput?.wasteQty}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.wasteQty}
-                          onChange={(e) => setDraft({ ...draft, wasteQty: Number(e.target.value) })}
-                          className={`${EXCEL_CELL.input} font-mono text-right`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} text-right font-mono`}>
-                          {selectedOutput?.downtimeMinutes}
-                        </div>
-                      ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.downtimeMinutes}
-                          onChange={(e) =>
-                            setDraft({ ...draft, downtimeMinutes: Number(e.target.value) })
-                          }
-                          className={`${EXCEL_CELL.input} font-mono text-right`}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.label}>Alasan NG / Defect</td>
-                    <td className={EXCEL_CELL.value} colSpan={4}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} text-rose-700`}>
-                          {selectedOutput?.defectReason || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Alasan NG / Defect (jika ada)..."
-                          value={draft.defectReason}
-                          onChange={(e) => setDraft({ ...draft, defectReason: e.target.value })}
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Section D: RM Consumptions */}
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                D. Pemotongan Stok Bahan Baku RM (Hanya Batch AVAILABLE — Anti-HOLD 4.5.3)
-              </div>
-              {!isReadOnly && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraft({
-                      ...draft,
-                      rmConsumptions: [
-                        ...draft.rmConsumptions,
-                        { stockInventoryId: '', qtyUsed: 1 },
-                      ],
-                    })
-                  }
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> + Potong Batch RM
-                </button>
-              )}
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse">
-                <thead>
-                  <tr className="bg-slate-100 text-xs font-bold text-slate-700 uppercase">
-                    <th className="border border-slate-300 px-3 py-2 text-center w-12">No</th>
-                    <th className="border border-slate-300 px-3 py-2 text-left">
-                      Batch Bahan Baku RM (AVAILABLE)
-                    </th>
-                    <th className="border border-slate-300 px-3 py-2 text-right w-40">
-                      Qty Dipakai
-                    </th>
-                    {!isReadOnly && (
-                      <th className="border border-slate-300 px-3 py-2 text-center w-16">Hapus</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {isReadOnly ? (
-                    (selectedOutput?.rmConsumptions || []).length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={3}
-                          className="border border-slate-300 px-3 py-6 text-center text-sm text-slate-400"
-                        >
-                          Tidak ada pemotongan RM tercatat.
-                        </td>
-                      </tr>
-                    ) : (
-                      (selectedOutput?.rmConsumptions || []).map((c, idx) => (
-                        <tr key={idx}>
-                          <td className="border border-slate-300 px-3 py-2 text-center font-mono text-xs text-slate-500 bg-slate-50">
-                            {idx + 1}
-                          </td>
-                          <td className="border border-slate-300 px-3 py-2 font-mono text-sm">
-                            {c.lotNumber || c.stockInventoryId}
-                          </td>
-                          <td className="border border-slate-300 px-3 py-2 text-right font-mono font-bold text-sm">
-                            {c.qtyUsed}
-                          </td>
-                        </tr>
-                      ))
-                    )
-                  ) : draft.rmConsumptions.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={4}
-                        className="border border-slate-300 px-3 py-6 text-center text-sm text-slate-400"
-                      >
-                        Klik &quot;+ Potong Batch RM&quot; untuk menambahkan pemotongan stok RM
-                        otomatis.
-                      </td>
-                    </tr>
-                  ) : (
-                    draft.rmConsumptions.map((rm, idx) => (
-                      <tr key={idx}>
-                        <td className="border border-slate-300 px-3 py-2 text-center font-mono text-xs text-slate-500 bg-slate-50">
-                          {idx + 1}
-                        </td>
-                        <td className={EXCEL_CELL.value}>
-                          <select
-                            value={rm.stockInventoryId}
-                            onChange={(e) => {
-                              const st = availableStocks.find((s) => s.id === e.target.value);
-                              const next = draft.rmConsumptions.map((x, i) =>
-                                i === idx
-                                  ? {
-                                      ...x,
-                                      stockInventoryId: e.target.value,
-                                      lotNumber: st?.lotNumber,
-                                    }
-                                  : x
-                              );
-                              setDraft({ ...draft, rmConsumptions: next });
-                            }}
-                            className={EXCEL_CELL.input}
-                          >
-                            <option value="">-- Pilih Batch RM (AVAILABLE) --</option>
-                            {availableStocks.map((st) => (
-                              <option key={st.id} value={st.id}>
-                                [{st.lotNumber}] {st.itemName} — Stok: {st.qty} {st.unit || ''}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className={EXCEL_CELL.value}>
-                          <input
-                            type="number"
-                            min={1}
-                            value={rm.qtyUsed}
-                            onChange={(e) => {
-                              const next = draft.rmConsumptions.map((x, i) =>
-                                i === idx ? { ...x, qtyUsed: Number(e.target.value) } : x
-                              );
-                              setDraft({ ...draft, rmConsumptions: next });
-                            }}
-                            className={`${EXCEL_CELL.input} font-mono text-right`}
-                          />
-                        </td>
-                        <td className="border border-slate-300 px-2 py-1 text-center">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraft({
-                                ...draft,
-                                rmConsumptions: draft.rmConsumptions.filter((_, i) => i !== idx),
-                              })
-                            }
-                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {worksheetMode === 'create' && (
-              <div className="mt-3 flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                <Info className="w-4 h-4 shrink-0" />
-                <span>
-                  Stok RM akan dipotong otomatis dan hasil Good masuk gudang FG berstatus{' '}
-                  <strong>HOLD</strong> menunggu inspeksi PQC/OQC.
-                </span>
-              </div>
+      <ExcelWorksheetShell
+        onBack={() => setMode('list')}
+        docTitle={isNew ? 'PENYERAHAN HASIL BARU' : draft.handoverNumber || 'RM-PPIC-201'}
+        badge={
+          <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
+            RM-PPIC-201 • Sheet R2 (Multi-SPK)
+          </span>
+        }
+        formCode="RM-PPIC-201 (Sheet R2) — PENYERAHAN HASIL PRODUKSI"
+        sheetTitle={
+          isNew
+            ? 'Buat Penyerahan Hasil Produksi (Multi-SPK)'
+            : mode === 'edit'
+            ? `Edit Penyerahan Hasil Produksi — ${draft.handoverNumber || ''}`
+            : `Detail Penyerahan Hasil Produksi — ${draft.handoverNumber || ''}`
+        }
+        modeHint="Murni sesuai Form Asli RM-PPIC-201 R2 • Mendukung Multi-SPK dalam 1 Lembar"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => setMode('list')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-sm font-bold cursor-pointer"
+            >
+              <X className="w-4 h-4" /> Kembali
+            </button>
+            {!isNew && editingId && (
+              <button
+                type="button"
+                onClick={() =>
+                  printProductionHtmlReport(`/production/outputs/${editingId}/print-handover`).catch((e) =>
+                    toast.error(e?.message || 'Gagal mencetak RM-PPIC-201')
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> Cetak RM-PPIC-201
+              </button>
             )}
-          </div>
-
-          {/* Section E: Footer & Sign-off RM-PPIC-201 */}
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-              E. Catatan &amp; Pengesahan Penyerahan Hasil Produksi (RM-PPIC-201)
+            {!isReadOnly && (
+              <button
+                type="button"
+                disabled={createMutation.isPending || updateMutation.isPending}
+                onClick={handleSave}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                {createMutation.isPending || updateMutation.isPending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                <span>Simpan Penyerahan Hasil</span>
+              </button>
+            )}
+          </>
+        }
+      >
+        {/* Exact RM-PPIC-201 Sheet R2 Header Box */}
+        <div className="border-2 border-slate-800 rounded-lg overflow-hidden mb-4 bg-white">
+          <div className="grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-800">
+            <div className="md:col-span-3 p-3.5 flex flex-col justify-center bg-slate-50">
+              <div className="text-base font-black tracking-tight text-blue-900">ST. MORITA</div>
+              <div className="text-xs font-semibold text-slate-700">PT. St. Morita Industries</div>
+              <div className="text-xs text-slate-500 mt-1 font-mono">Doc: RM-PPIC-201 • Rev: R2</div>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse">
-                <tbody>
-                  <tr>
-                    <td className={`${EXCEL_CELL.label} w-44`}>Catatan</td>
-                    <td className={EXCEL_CELL.value} colSpan={2}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} whitespace-pre-wrap`}>
-                          {detailParsed?.plainNotes || '-'}
-                        </div>
-                      ) : (
-                        <textarea
-                          rows={2}
-                          placeholder="Catatan penyerahan hasil produksi..."
-                          value={draft.notes}
-                          onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                          className={EXCEL_CELL.input}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                  <tr className="bg-slate-100 text-xs font-bold text-slate-700 uppercase">
-                    <th className="border border-slate-300 px-3 py-2 text-center w-1/3">
-                      Diserahkan oleh
-                    </th>
-                    <th className="border border-slate-300 px-3 py-2 text-center w-1/3">
-                      Diterima Oleh
-                    </th>
-                    <th className="border border-slate-300 px-3 py-2 text-center w-1/3">
-                      Diketahui Oleh
-                    </th>
-                  </tr>
-                  <tr>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} text-center font-medium`}>
-                          {detailParsed?.handedOverBy || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Nama / Jabatan (Produksi)"
-                          value={draft.handedOverBy}
-                          onChange={(e) => setDraft({ ...draft, handedOverBy: e.target.value })}
-                          className={`${EXCEL_CELL.input} text-center`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} text-center font-medium`}>
-                          {detailParsed?.receivedBy || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Nama / Jabatan (QC / Gudang)"
-                          value={draft.receivedBy}
-                          onChange={(e) => setDraft({ ...draft, receivedBy: e.target.value })}
-                          className={`${EXCEL_CELL.input} text-center`}
-                        />
-                      )}
-                    </td>
-                    <td className={EXCEL_CELL.value}>
-                      {isReadOnly ? (
-                        <div className={`${EXCEL_CELL.readValue} text-center font-medium`}>
-                          {detailParsed?.acknowledgedBy || '-'}
-                        </div>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Nama / Jabatan (SPV / PPIC)"
-                          value={draft.acknowledgedBy}
-                          onChange={(e) => setDraft({ ...draft, acknowledgedBy: e.target.value })}
-                          className={`${EXCEL_CELL.input} text-center`}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+            <div className="md:col-span-5 p-3.5 flex flex-col items-center justify-center text-center">
+              <div className="text-lg sm:text-xl font-black tracking-wide text-slate-900 uppercase">
+                PENYERAHAN HASIL PRODUKSI
+              </div>
+              <div className="text-xs text-slate-600 mt-1">
+                {draft.items.length} Baris SPK • Total OK:{' '}
+                <strong className="text-emerald-700">{sheetTotals.p1Ok + sheetTotals.p2Ok}</strong> · NG:{' '}
+                <strong className="text-rose-700">{sheetTotals.p1Ng + sheetTotals.p2Ng}</strong> · Sisa:{' '}
+                <strong className="text-amber-700">{sheetTotals.p1Sisa + sheetTotals.p2Sisa}</strong>
+              </div>
+            </div>
+            <div className="md:col-span-4 divide-y divide-slate-300 text-sm">
+              <div className="grid grid-cols-3">
+                <div className="px-3 py-2.5 bg-slate-100 font-bold text-slate-800 border-r border-slate-300">
+                  Nomor
+                </div>
+                <div className="col-span-2 p-1.5">
+                  <input
+                    type="text"
+                    disabled={isReadOnly}
+                    placeholder="Auto PHP/YYYYMM/..."
+                    value={draft.handoverNumber || ''}
+                    onChange={(e) => setDraft({ ...draft, handoverNumber: e.target.value })}
+                    className="w-full px-2 py-1 font-mono font-bold text-slate-900 text-sm bg-transparent focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3">
+                <div className="px-3 py-2.5 bg-slate-100 font-bold text-slate-800 border-r border-slate-300">
+                  Tanggal Terbit
+                </div>
+                <div className="col-span-2 p-1.5">
+                  <input
+                    type="date"
+                    disabled={isReadOnly}
+                    value={draft.issueDate || ''}
+                    onChange={(e) => setDraft({ ...draft, issueDate: e.target.value })}
+                    className="w-full px-2 py-1 font-mono text-sm bg-transparent focus:outline-none"
+                  />
+                </div>
+              </div>
             </div>
           </div>
-        </ExcelWorksheetShell>
+        </div>
 
-        <ConfirmActionModal
-          open={Boolean(voidTarget)}
-          title="Batalkan Output Produksi?"
-          message={`Anda yakin ingin membatalkan output LOT ${voidTarget?.lotNumber || ''}? Stok RM yang terpotong akan dikembalikan otomatis.`}
-          confirmLabel="Ya, Batalkan & Kembalikan RM"
-          variant="danger"
-          loading={deleteMut.isPending}
-          onConfirm={() => voidTarget && deleteMut.mutate(voidTarget.id)}
-          onCancel={() => setVoidTarget(null)}
-        />
-      </>
+        {/* Multi-SPK Bar */}
+        {!isReadOnly && (
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="text-sm text-slate-600">
+              Tambahkan satu atau beberapa SPK ke dalam lembar penyerahan ini. Stok FG berstatus{' '}
+              <strong className="text-amber-700">HOLD</strong> akan disinkronkan otomatis dari angka OK/NG/Sisa.
+            </div>
+            <button
+              type="button"
+              onClick={addLineItem}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Tambah Baris SPK
+            </button>
+          </div>
+        )}
+
+        {/* EXACT RM-PPIC-201 SHEET R2 TABLE (3-ROW MERGED HEADER) */}
+        <div className="overflow-x-auto border-2 border-slate-700 rounded-lg bg-white mb-4">
+          <table className="w-full border-collapse text-sm min-w-[1780px]">
+            <thead>
+              <tr className="bg-slate-200 text-slate-900 font-extrabold text-xs text-center">
+                <th rowSpan={3} className="px-2 py-2 border border-slate-500 w-11">No</th>
+                <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[190px]">No SPK *</th>
+                <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[205px]">
+                  Nama Barang / Kode Barang
+                </th>
+                <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[120px]">No. Lot</th>
+                <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[115px]">Ukuran</th>
+                <th colSpan={5} className="px-2.5 py-1.5 border border-slate-500 bg-blue-100/80 text-blue-950">
+                  <div className="flex items-center justify-center gap-2">
+                    <span>Proses I =</span>
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      value={draft.process1Name || ''}
+                      onChange={(e) => setDraft({ ...draft, process1Name: e.target.value })}
+                      placeholder="Nama Proses I..."
+                      className="px-2.5 py-1 rounded border border-blue-300 bg-white text-xs font-bold text-slate-900 w-44 text-center"
+                    />
+                  </div>
+                </th>
+                <th colSpan={5} className="px-2.5 py-1.5 border border-slate-500 bg-indigo-100/80 text-indigo-950">
+                  <div className="flex items-center justify-center gap-2">
+                    <span>Proses II =</span>
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      value={draft.process2Name || ''}
+                      onChange={(e) => setDraft({ ...draft, process2Name: e.target.value })}
+                      placeholder="Nama Proses II..."
+                      className="px-2.5 py-1 rounded border border-indigo-300 bg-white text-xs font-bold text-slate-900 w-44 text-center"
+                    />
+                  </div>
+                </th>
+                <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[155px]">Costumers</th>
+                {!isReadOnly && <th rowSpan={3} className="px-2 py-2 border border-slate-500 w-11">×</th>}
+              </tr>
+              <tr className="bg-slate-100 text-slate-800 font-bold text-xs text-center">
+                <th colSpan={5} className="px-2 py-1.5 border border-slate-500 bg-blue-50">
+                  Hasil Produksi
+                </th>
+                <th colSpan={5} className="px-2 py-1.5 border border-slate-500 bg-indigo-50">
+                  Hasil Produksi
+                </th>
+              </tr>
+              <tr className="bg-slate-100 text-slate-800 font-bold text-xs text-center">
+                <th className="px-2 py-1.5 border border-slate-500 w-20 bg-emerald-50/70">OK</th>
+                <th className="px-2 py-1.5 border border-slate-500 w-20 bg-rose-50/70">NG</th>
+                <th className="px-2 py-1.5 border border-slate-500 w-24 bg-amber-50/70">Sisa Potongan</th>
+                <th className="px-2 py-1.5 border border-slate-500 min-w-[105px]">Diserahkan</th>
+                <th className="px-2 py-1.5 border border-slate-500 min-w-[105px]">Diterima</th>
+                <th className="px-2 py-1.5 border border-slate-500 w-20 bg-emerald-50/70">OK</th>
+                <th className="px-2 py-1.5 border border-slate-500 w-20 bg-rose-50/70">NG</th>
+                <th className="px-2 py-1.5 border border-slate-500 w-24 bg-amber-50/70">Sisa Potongan</th>
+                <th className="px-2 py-1.5 border border-slate-500 min-w-[105px]">Diserahkan</th>
+                <th className="px-2 py-1.5 border border-slate-500 min-w-[105px]">Diterima</th>
+              </tr>
+            </thead>
+            <tbody>
+              {draft.items.map((item, idx) => (
+                <tr key={idx} className="hover:bg-blue-50/30">
+                  <td className="px-2 py-2 border border-slate-300 text-center font-mono text-slate-600">
+                    {idx + 1}
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    {!isReadOnly ? (
+                      <select
+                        value={item.production_plan_id}
+                        onChange={(e) => handleSelectSpkForRow(idx, e.target.value)}
+                        className="w-full px-2.5 py-2 text-sm font-mono font-bold text-slate-900 bg-white focus:bg-blue-50/40 focus:outline-none"
+                      >
+                        <option value="">-- Pilih SPK --</option>
+                        {spks.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.spkNumber} — {s.customerName || s.itemName}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="px-2.5 py-2 font-mono font-bold text-slate-900">
+                        {item.spk_number || '-'}
+                      </div>
+                    )}
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      placeholder="Nama / Kode Barang"
+                      value={
+                        item.item_name
+                          ? `${item.item_name}${item.item_code ? ` (${item.item_code})` : ''}`
+                          : item.item_code || ''
+                      }
+                      onChange={(e) => updateLineItem(idx, { item_name: e.target.value })}
+                      className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      placeholder="No. Lot"
+                      value={item.lot_number || ''}
+                      onChange={(e) => updateLineItem(idx, { lot_number: e.target.value })}
+                      className="w-full px-2.5 py-2 text-sm font-mono text-slate-900 focus:bg-blue-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      placeholder="Ukuran"
+                      value={item.product_size || ''}
+                      onChange={(e) => updateLineItem(idx, { product_size: e.target.value })}
+                      className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
+                    />
+                  </td>
+                  {/* PROSES I */}
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={isReadOnly}
+                      value={item.process_1_data?.ok ?? ''}
+                      onChange={(e) =>
+                        updateProcessField(idx, 'process_1_data', {
+                          ok: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-2 py-2 text-sm font-mono text-right font-bold text-emerald-700 focus:bg-emerald-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={isReadOnly}
+                      value={item.process_1_data?.ng ?? ''}
+                      onChange={(e) =>
+                        updateProcessField(idx, 'process_1_data', {
+                          ng: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-2 py-2 text-sm font-mono text-right font-bold text-rose-700 focus:bg-rose-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={isReadOnly}
+                      value={item.process_1_data?.sisa_potongan ?? ''}
+                      onChange={(e) =>
+                        updateProcessField(idx, 'process_1_data', {
+                          sisa_potongan: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-2 py-2 text-sm font-mono text-right text-amber-800 focus:bg-amber-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      placeholder="Nama..."
+                      value={item.process_1_data?.diserahkan_by || ''}
+                      onChange={(e) =>
+                        updateProcessField(idx, 'process_1_data', { diserahkan_by: e.target.value })
+                      }
+                      className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      placeholder="Nama..."
+                      value={item.process_1_data?.diterima_by || ''}
+                      onChange={(e) =>
+                        updateProcessField(idx, 'process_1_data', { diterima_by: e.target.value })
+                      }
+                      className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
+                    />
+                  </td>
+                  {/* PROSES II */}
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={isReadOnly}
+                      value={item.process_2_data?.ok ?? ''}
+                      onChange={(e) =>
+                        updateProcessField(idx, 'process_2_data', {
+                          ok: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-2 py-2 text-sm font-mono text-right font-bold text-emerald-700 focus:bg-emerald-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={isReadOnly}
+                      value={item.process_2_data?.ng ?? ''}
+                      onChange={(e) =>
+                        updateProcessField(idx, 'process_2_data', {
+                          ng: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-2 py-2 text-sm font-mono text-right font-bold text-rose-700 focus:bg-rose-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={isReadOnly}
+                      value={item.process_2_data?.sisa_potongan ?? ''}
+                      onChange={(e) =>
+                        updateProcessField(idx, 'process_2_data', {
+                          sisa_potongan: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-2 py-2 text-sm font-mono text-right text-amber-800 focus:bg-amber-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      placeholder="Nama..."
+                      value={item.process_2_data?.diserahkan_by || ''}
+                      onChange={(e) =>
+                        updateProcessField(idx, 'process_2_data', { diserahkan_by: e.target.value })
+                      }
+                      className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
+                    />
+                  </td>
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      placeholder="Nama..."
+                      value={item.process_2_data?.diterima_by || ''}
+                      onChange={(e) =>
+                        updateProcessField(idx, 'process_2_data', { diterima_by: e.target.value })
+                      }
+                      className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
+                    />
+                  </td>
+                  {/* CUSTOMER */}
+                  <td className="p-0 border border-slate-300">
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      placeholder="Customer..."
+                      value={item.customer_name || ''}
+                      onChange={(e) => updateLineItem(idx, { customer_name: e.target.value })}
+                      className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
+                    />
+                  </td>
+                  {!isReadOnly && (
+                    <td className="p-1.5 border border-slate-300 text-center">
+                      <button
+                        type="button"
+                        onClick={() => removeLineItem(idx)}
+                        className="p-1.5 rounded hover:bg-rose-50 text-rose-600 cursor-pointer"
+                        title="Hapus baris SPK"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="bg-slate-100 font-extrabold text-sm border-t-2 border-slate-500">
+                <td colSpan={5} className="px-3 py-2.5 text-right uppercase text-slate-800 border border-slate-300">
+                  Total ({draft.items.length} SPK)
+                </td>
+                <td className="px-2 py-2.5 text-right font-mono text-emerald-700 border border-slate-300">
+                  {sheetTotals.p1Ok}
+                </td>
+                <td className="px-2 py-2.5 text-right font-mono text-rose-700 border border-slate-300">
+                  {sheetTotals.p1Ng}
+                </td>
+                <td className="px-2 py-2.5 text-right font-mono text-amber-800 border border-slate-300">
+                  {sheetTotals.p1Sisa}
+                </td>
+                <td colSpan={2} className="border border-slate-300" />
+                <td className="px-2 py-2.5 text-right font-mono text-emerald-700 border border-slate-300">
+                  {sheetTotals.p2Ok}
+                </td>
+                <td className="px-2 py-2.5 text-right font-mono text-rose-700 border border-slate-300">
+                  {sheetTotals.p2Ng}
+                </td>
+                <td className="px-2 py-2.5 text-right font-mono text-amber-800 border border-slate-300">
+                  {sheetTotals.p2Sisa}
+                </td>
+                <td colSpan={isReadOnly ? 3 : 4} className="border border-slate-300" />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        {/* Footer Exact Sheet R2: Catatan + 3 Kotak Tanda Tangan */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          <div className="lg:col-span-6 border border-slate-400 rounded-lg p-3.5 bg-white">
+            <label className="block text-sm font-extrabold text-slate-800 mb-1.5">Catatan:</label>
+            <textarea
+              rows={4}
+              disabled={isReadOnly}
+              placeholder="Catatan penyerahan hasil produksi (opsional)..."
+              value={draft.notes || ''}
+              onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+              className="w-full text-sm border border-slate-300 rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          <div className="lg:col-span-6 grid grid-cols-3 border border-slate-400 rounded-lg overflow-hidden divide-x divide-slate-400 bg-white text-center text-sm">
+            {[
+              { key: 'handedOverBy' as const, label: 'Diserahkan oleh,' },
+              { key: 'receivedBy' as const, label: 'Diterima Oleh' },
+              { key: 'acknowledgedBy' as const, label: 'Diketahui Oleh' },
+            ].map((sig) => (
+              <div key={sig.key} className="flex flex-col justify-between p-3 min-h-[125px]">
+                <div className="text-xs font-bold text-slate-800">{sig.label}</div>
+                <input
+                  type="text"
+                  disabled={isReadOnly}
+                  placeholder="Nama..."
+                  value={draft[sig.key] || ''}
+                  onChange={(e) => setDraft({ ...draft, [sig.key]: e.target.value })}
+                  className="mt-8 w-full text-center text-sm font-semibold border-t border-slate-300 pt-1.5 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      </ExcelWorksheetShell>
     );
   }
 
+  // ── MAIN LIST VIEW ──────────────────────────────────────────
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
         <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
           <div className="relative flex-1 min-w-[180px] max-w-xs">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Cari LOT FG / SPK / Operator..."
+              placeholder="Cari Nomor PHP / No. SPK / Customer..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-sm"
+              className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 text-sm"
             />
           </div>
           <select
-            value={planFilter}
+            value={spkFilter}
             onChange={(e) => {
-              setPlanFilter(e.target.value);
+              setSpkFilter(e.target.value);
               setPage(1);
             }}
-            className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white max-w-[240px]"
+            className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm bg-white max-w-xs"
           >
-            <option value="ALL">Semua SPK</option>
-            {plans.map((pl) => (
-              <option key={pl.id} value={pl.id}>
-                {pl.spkNumber} — {pl.itemName}
+            <option value="ALL">Semua No. SPK</option>
+            {spks.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.spkNumber} — {s.customerName || s.itemName}
               </option>
             ))}
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <ExcelViewToggle
-            value={tableStyle}
-            onChange={setTableStyle}
-            onExport={() =>
-              exportExcelCsv('rm-ppic-201-penyerahan-hasil-produksi', excelColumns, outputs)
-            }
-            exportDisabled={outputs.length === 0}
-          />
-          {canWrite && (
+        {canWrite && (
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Penyerahan Hasil Produksi (RM-PPIC-201)</span>
+          </button>
+        )}
+      </div>
+
+      <div className="bg-white rounded-xl border border-slate-300 overflow-hidden shadow-2xs">
+        <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+            <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800">
+              PENYERAHAN HASIL PRODUKSI — RM-PPIC-201 (Sheet R2 • Multi-SPK)
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-500">
+            1 Lembar Penyerahan dapat memuat banyak SPK sekaligus (Proses I &amp; Proses II)
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="bg-slate-100 border-b border-slate-300 text-xs font-bold text-slate-700 uppercase">
+                <th className="px-3.5 py-2.5 border-r border-slate-200">Nomor &amp; Tgl Terbit</th>
+                <th className="px-3.5 py-2.5 border-r border-slate-200">Daftar No. SPK</th>
+                <th className="px-3.5 py-2.5 border-r border-slate-200">Proses I &amp; II</th>
+                <th className="px-3.5 py-2.5 border-r border-slate-200 text-right">Total OK / NG / Sisa</th>
+                <th className="px-3.5 py-2.5 border-r border-slate-200">TTD (Diserahkan / Diterima / Diketahui)</th>
+                <th className="px-3.5 py-2.5 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {isLoading ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    <Loader2 className="w-5 h-5 animate-spin inline mr-2" /> Memuat Penyerahan Hasil Produksi...
+                  </td>
+                </tr>
+              ) : list.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    Belum ada data Penyerahan Hasil Produksi (RM-PPIC-201).
+                  </td>
+                </tr>
+              ) : (
+                list.map((rec) => (
+                  <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-3.5 py-2.5 border-r border-slate-200 whitespace-nowrap">
+                      <div className="font-mono font-extrabold text-emerald-700">
+                        {rec.handoverNumber || `PHP-${rec.id.slice(0, 8)}`}
+                      </div>
+                      <div className="text-xs text-slate-500">{rec.issueDate || '-'}</div>
+                    </td>
+                    <td className="px-3.5 py-2.5 border-r border-slate-200">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-extrabold">
+                          {rec.totalSpk} SPK
+                        </span>
+                        {(rec.spkNumbers || []).slice(0, 3).map((num, i) => (
+                          <span
+                            key={`${num}-${i}`}
+                            className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-xs font-semibold"
+                          >
+                            {num}
+                          </span>
+                        ))}
+                        {(rec.spkNumbers || []).length > 3 && (
+                          <span className="text-xs text-slate-500 font-semibold">
+                            +{rec.spkNumbers.length - 3} lainnya
+                          </span>
+                        )}
+                      </div>
+                      {rec.customerName && (
+                        <div className="text-xs text-slate-500 mt-0.5 truncate max-w-xs">
+                          {rec.customerName}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3.5 py-2.5 border-r border-slate-200 text-xs">
+                      <div>
+                        <span className="font-bold text-blue-700">I:</span> {rec.process1Name || '-'}
+                      </div>
+                      <div>
+                        <span className="font-bold text-indigo-700">II:</span> {rec.process2Name || '-'}
+                      </div>
+                    </td>
+                    <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-mono whitespace-nowrap">
+                      <div className="text-xs font-extrabold text-emerald-700">OK: {rec.totalOk}</div>
+                      <div className="text-xs">
+                        <span className="text-rose-600 font-bold">NG: {rec.totalNg}</span>
+                        {' • '}
+                        <span className="text-amber-700 font-bold">Sisa: {rec.totalSisaPotongan}</span>
+                      </div>
+                    </td>
+                    <td className="px-3.5 py-2.5 border-r border-slate-200 text-xs text-slate-600">
+                      <div>Diserahkan: <strong>{rec.handedOverBy || '-'}</strong></div>
+                      <div>Diterima: <strong>{rec.receivedBy || '-'}</strong> • Diketahui: <strong>{rec.acknowledgedBy || '-'}</strong></div>
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openRecord(rec, canWrite ? 'edit' : 'view')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          {canWrite ? <Pencil className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          <span>{canWrite ? 'Buka / Edit' : 'Detail'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            printProductionHtmlReport(`/production/outputs/${rec.id}/print-handover`).catch((e) =>
+                              toast.error(e?.message || 'Gagal mencetak RM-PPIC-201')
+                            )
+                          }
+                          title="Cetak RM-PPIC-201"
+                          className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                        >
+                          <Printer className="w-4 h-4" />
+                        </button>
+                        {canWrite && (
+                          <button
+                            type="button"
+                            onClick={() => setVoidTarget(rec)}
+                            title="Batalkan Penyerahan"
+                            className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="px-4 py-2.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between text-xs text-slate-600">
+          <span>
+            Halaman <strong>{page}</strong> dari <strong>{totalPages}</strong>
+          </span>
+          <div className="flex gap-1.5">
             <button
               type="button"
-              onClick={openCreate}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-semibold disabled:opacity-40 cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> <span>+ Catat Output (RM-PPIC-201)</span>
+              Prev
             </button>
-          )}
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className="px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-semibold disabled:opacity-40 cursor-pointer"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
 
-      {tableStyle === 'excel' ? (
-        <ExcelSpreadsheetTable
-          title="Penyerahan Hasil Produksi — RM-PPIC-201 (4.1.3)"
-          columns={excelColumns}
-          rows={outputs}
-          rowKey={(r) => r.id}
-          isLoading={isLoading}
-          emptyText="Belum ada catatan Penyerahan Hasil Produksi."
-          onRowClick={openDetail}
-          footerLabel="TOTAL"
-          pagination={{
-            page,
-            totalPages,
-            totalItems,
-            unitLabel: 'output',
-            onPrev: () => setPage((p) => Math.max(1, p - 1)),
-            onNext: () => setPage((p) => p + 1),
-          }}
-        />
-      ) : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-100/80 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
-                  <th className="px-4 py-3 border-r border-slate-200">Dokumen &amp; SPK</th>
-                  <th className="px-4 py-3 border-r border-slate-200">Barang &amp; LOT FG</th>
-                  <th className="px-4 py-3 border-r border-slate-200">
-                    Operator / Shift / Mesin
-                  </th>
-                  <th className="px-4 py-3 border-r border-slate-200 text-right">Good (OK)</th>
-                  <th className="px-4 py-3 border-r border-slate-200 text-right">NG</th>
-                  <th className="px-4 py-3 border-r border-slate-200 text-right">Rework</th>
-                  <th className="px-4 py-3 border-r border-slate-200 text-right">Sisa / Waste</th>
-                  <th className="px-4 py-3 border-r border-slate-200 text-right">
-                    Downtime (mnt)
-                  </th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400">
-                      <Loader2 className="w-5 h-5 animate-spin inline mr-2" /> Memuat Output
-                      Produksi...
-                    </td>
-                  </tr>
-                ) : outputs.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400">
-                      Belum ada catatan Output Produksi.
-                    </td>
-                  </tr>
-                ) : (
-                  outputs.map((o) => {
-                    const parsed = parseOutputRecord(o);
-                    return (
-                      <tr
-                        key={o.id}
-                        onClick={() => openDetail(o)}
-                        className="hover:bg-slate-50/80 cursor-pointer"
-                      >
-                        <td className="px-4 py-3 border-r border-slate-100 whitespace-nowrap">
-                          <div className="font-mono font-bold text-slate-800">{o.spkNumber}</div>
-                          <div className="text-xs text-slate-400 font-mono">
-                            {parsed.docNumber} • {parsed.issuedDate}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 border-r border-slate-100">
-                          <div className="font-semibold text-slate-800">{o.itemName}</div>
-                          <div className="text-xs font-mono text-blue-700">
-                            {o.lotNumber}
-                            {parsed.sizeSpec ? ` • ${parsed.sizeSpec}` : ''}
-                          </div>
-                          {parsed.customerName && (
-                            <div className="text-xs text-slate-500">{parsed.customerName}</div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 border-r border-slate-100">
-                          <div className="font-medium">{o.operatorName || '-'}</div>
-                          <div className="text-xs text-slate-400">
-                            Shift {o.shiftNumber} • {o.machineLine || '-'}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono font-bold text-emerald-700">
-                          {o.goodQty}
-                        </td>
-                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono font-bold text-rose-600">
-                          {o.ngQty}
-                        </td>
-                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono text-amber-700">
-                          {o.reworkQty}
-                        </td>
-                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono text-slate-600">
-                          {o.wasteQty}
-                        </td>
-                        <td className="px-4 py-3 border-r border-slate-100 text-right font-mono">
-                          {o.downtimeMinutes}
-                        </td>
-                        <td
-                          className="px-4 py-3 text-right whitespace-nowrap"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openDetail(o)}
-                              title="Buka Lembar Kerja RM-PPIC-201"
-                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            {canWrite && (
-                              <button
-                                type="button"
-                                onClick={() => openEdit(o)}
-                                title="Edit Output"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
-                              >
-                                <Pencil className="w-4 h-4" />
-                              </button>
-                            )}
-                            {canWrite && (
-                              <button
-                                type="button"
-                                onClick={() => setVoidTarget(o)}
-                                title="Batalkan Output"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between text-xs text-slate-600">
-            <span>
-              Halaman <strong>{page}</strong> dari <strong>{totalPages}</strong>
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold disabled:opacity-40 cursor-pointer"
-              >
-                Sebelumnya
-              </button>
-              <button
-                type="button"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold disabled:opacity-40 cursor-pointer"
-              >
-                Berikutnya
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <ConfirmActionModal
         open={Boolean(voidTarget)}
-        title="Batalkan Output Produksi?"
-        message={`Anda yakin ingin membatalkan output LOT ${voidTarget?.lotNumber || ''}? Stok RM yang terpotong akan dikembalikan otomatis.`}
-        confirmLabel="Ya, Batalkan & Kembalikan RM"
+        title="Batalkan Penyerahan Hasil Produksi?"
+        message={`Anda yakin ingin membatalkan lembar penyerahan ${voidTarget?.handoverNumber || ''}?`}
+        confirmLabel="Ya, Batalkan"
         variant="danger"
-        loading={deleteMut.isPending}
-        onConfirm={() => voidTarget && deleteMut.mutate(voidTarget.id)}
+        loading={deleteMutation.isPending}
+        onConfirm={() => voidTarget && deleteMutation.mutate(voidTarget.id)}
         onCancel={() => setVoidTarget(null)}
       />
     </div>

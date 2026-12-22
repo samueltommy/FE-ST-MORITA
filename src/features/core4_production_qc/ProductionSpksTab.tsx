@@ -425,50 +425,50 @@ export const ProductionSpksTab: React.FC = () => {
         {/* Exact Excel R4 Document Header Box */}
         <div className="border-2 border-slate-800 rounded-lg overflow-hidden mb-4 bg-white">
           <div className="grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-800">
-            <div className="md:col-span-3 p-3 flex flex-col justify-center bg-slate-50">
-              <div className="text-sm font-black tracking-tight text-blue-900">ST. MORITA</div>
-              <div className="text-[11px] font-semibold text-slate-600">PT. St. Morita Industries</div>
-              <div className="text-[10px] text-slate-500 mt-1 font-mono">Doc: RM-PPIC-101 • Rev: R4</div>
+            <div className="md:col-span-3 p-3.5 flex flex-col justify-center bg-slate-50">
+              <div className="text-base font-black tracking-tight text-blue-900">ST. MORITA</div>
+              <div className="text-xs font-semibold text-slate-700">PT. St. Morita Industries</div>
+              <div className="text-xs text-slate-500 mt-1 font-mono">Doc: RM-PPIC-101 • Rev: R4</div>
             </div>
-            <div className="md:col-span-5 p-3 flex flex-col items-center justify-center text-center">
-              <div className="text-base sm:text-lg font-black tracking-wide text-slate-900 uppercase">
+            <div className="md:col-span-5 p-3.5 flex flex-col items-center justify-center text-center">
+              <div className="text-lg sm:text-xl font-black tracking-wide text-slate-900 uppercase">
                 SURAT PERINTAH KERJA (SPK)
               </div>
               {refPlan && (
-                <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
-                  <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-extrabold">
+                <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs">
+                  <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 font-extrabold">
                     {refPlan.planSourceType}
                   </span>
-                  <span className="font-mono font-bold text-slate-700">
+                  <span className="font-mono font-bold text-slate-800">
                     Ref: {refPlan.sourceDocNumber || refPlan.ioNumber || refPlan.planNumber || '-'}
                   </span>
-                  <span className="text-slate-500">• {refPlan.customerName || '-'}</span>
+                  <span className="text-slate-600 font-medium">• {refPlan.customerName || '-'}</span>
                 </div>
               )}
             </div>
-            <div className="md:col-span-4 divide-y divide-slate-300 text-xs">
+            <div className="md:col-span-4 divide-y divide-slate-300 text-sm">
               <div className="grid grid-cols-3">
-                <div className="px-2.5 py-2 bg-slate-100 font-bold text-slate-700 border-r border-slate-300">Nomor</div>
-                <div className="col-span-2 p-1">
+                <div className="px-3 py-2.5 bg-slate-100 font-bold text-slate-800 border-r border-slate-300">Nomor</div>
+                <div className="col-span-2 p-1.5">
                   <input
                     type="text"
                     disabled={isReadOnly || !isNew}
                     placeholder="Auto-generate SPK..."
                     value={spkNumber}
                     onChange={(e) => setSpkNumber(e.target.value)}
-                    className="w-full px-2 py-1 font-mono font-bold text-slate-900 text-xs bg-transparent focus:outline-none"
+                    className="w-full px-2 py-1 font-mono font-bold text-slate-900 text-sm bg-transparent focus:outline-none"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-3">
-                <div className="px-2.5 py-2 bg-slate-100 font-bold text-slate-700 border-r border-slate-300">Tanggal</div>
-                <div className="col-span-2 p-1">
+                <div className="px-3 py-2.5 bg-slate-100 font-bold text-slate-800 border-r border-slate-300">Tanggal</div>
+                <div className="col-span-2 p-1.5">
                   <input
                     type="date"
                     disabled={isReadOnly}
                     value={spkDate}
                     onChange={(e) => setSpkDate(e.target.value)}
-                    className="w-full px-2 py-1 font-mono text-xs bg-transparent focus:outline-none"
+                    className="w-full px-2 py-1 font-mono text-sm bg-transparent focus:outline-none"
                   />
                 </div>
               </div>
@@ -539,9 +539,9 @@ export const ProductionSpksTab: React.FC = () => {
         ) : (
           <div className="space-y-4">
             {/* Bar Info Proses */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-50 border border-slate-300 rounded-xl p-3.5 text-sm">
               <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
                   Nama Proses (Proses {activeStep})
                 </label>
                 <input
@@ -550,11 +550,11 @@ export const ProductionSpksTab: React.FC = () => {
                   placeholder={PROCESS_TABS[activeStep - 1].hint}
                   value={currentStage.process_name || ''}
                   onChange={(e) => updateCurrentStage((st) => ({ ...st, process_name: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Operator</label>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Operator</label>
                 <select
                   disabled={isReadOnly}
                   value={currentStage.operator_id || ''}
@@ -566,7 +566,7 @@ export const ProductionSpksTab: React.FC = () => {
                       operator_name: op?.fullName || '',
                     }));
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900"
                 >
                   <option value="">-- Pilih Operator --</option>
                   {operators.map((op) => (
@@ -577,74 +577,74 @@ export const ProductionSpksTab: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Mesin / Line</label>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Mesin / Line</label>
                 <input
                   type="text"
                   disabled={isReadOnly}
                   placeholder="Mis. Slitting-01 / DieCut-02"
                   value={currentStage.machine_line || ''}
                   onChange={(e) => updateCurrentStage((st) => ({ ...st, machine_line: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Waktu Mulai</label>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Waktu Mulai</label>
                 <input
                   type="time"
                   disabled={isReadOnly}
                   value={currentStage.work_start_time || ''}
                   onChange={(e) => updateCurrentStage((st) => ({ ...st, work_start_time: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Waktu Selesai</label>
+                <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Waktu Selesai</label>
                 <input
                   type="time"
                   disabled={isReadOnly}
                   value={currentStage.work_end_time || ''}
                   onChange={(e) => updateCurrentStage((st) => ({ ...st, work_end_time: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900"
                 />
               </div>
             </div>
 
             {/* EXACT 19-COLUMN 3-ROW MERGED HEADER TABLE (RM-PPIC-101 R4) */}
             <div className="overflow-x-auto border-2 border-slate-700 rounded-lg bg-white">
-              <table className="w-full border-collapse text-[11px] min-w-[1550px]">
+              <table className="w-full border-collapse text-sm min-w-[1820px]">
                 <thead>
-                  <tr className="bg-slate-200 text-slate-900 font-extrabold text-[10px] text-center">
-                    <th rowSpan={3} className="px-1.5 py-1.5 border border-slate-500 w-9">No</th>
-                    <th rowSpan={3} className="px-2 py-1.5 border border-slate-500 min-w-[100px]">Nama Proses</th>
-                    <th rowSpan={3} className="px-2 py-1.5 border border-slate-500 min-w-[115px]">Operator &amp; Mesin</th>
-                    <th colSpan={2} rowSpan={2} className="px-2 py-1.5 border border-slate-500">Waktu Pengerjaan</th>
-                    <th rowSpan={3} className="px-2 py-1.5 border border-slate-500 min-w-[110px]">Costumer</th>
-                    <th rowSpan={3} className="px-2 py-1.5 border border-slate-500 min-w-[105px]">Kode Barang</th>
-                    <th rowSpan={3} className="px-2 py-1.5 border border-slate-500 min-w-[125px]">No. Lot / Batch</th>
-                    <th colSpan={2} className="px-2 py-1 border border-slate-500">Bahan Baku</th>
-                    <th colSpan={3} className="px-2 py-1 border border-slate-500">Barang Jadi</th>
-                    <th colSpan={3} className="px-2 py-1 border border-slate-500">Sisa Bahan Baku</th>
-                    <th colSpan={2} rowSpan={2} className="px-2 py-1 border border-slate-500">Jumlah Actual FG</th>
-                    <th rowSpan={3} className="px-2 py-1.5 border border-slate-500 min-w-[115px]">Keterangan</th>
-                    {canWriteSpk && <th rowSpan={3} className="px-1.5 py-1.5 border border-slate-500 w-9">×</th>}
+                  <tr className="bg-slate-200 text-slate-900 font-extrabold text-xs text-center">
+                    <th rowSpan={3} className="px-2 py-2 border border-slate-500 w-11">No</th>
+                    <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[125px]">Nama Proses</th>
+                    <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[140px]">Operator &amp; Mesin</th>
+                    <th colSpan={2} rowSpan={2} className="px-2.5 py-2 border border-slate-500">Waktu Pengerjaan</th>
+                    <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[135px]">Costumer</th>
+                    <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[125px]">Kode Barang</th>
+                    <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[165px]">No. Lot / Batch</th>
+                    <th colSpan={2} className="px-2.5 py-1.5 border border-slate-500">Bahan Baku</th>
+                    <th colSpan={3} className="px-2.5 py-1.5 border border-slate-500">Barang Jadi</th>
+                    <th colSpan={3} className="px-2.5 py-1.5 border border-slate-500">Sisa Bahan Baku</th>
+                    <th colSpan={2} rowSpan={2} className="px-2.5 py-1.5 border border-slate-500">Jumlah Actual FG</th>
+                    <th rowSpan={3} className="px-2.5 py-2 border border-slate-500 min-w-[145px]">Keterangan</th>
+                    {canWriteSpk && <th rowSpan={3} className="px-2 py-2 border border-slate-500 w-11">×</th>}
                   </tr>
-                  <tr className="bg-slate-200 text-slate-900 font-bold text-[10px] text-center">
-                    <th rowSpan={2} className="px-1.5 py-1 border border-slate-500 min-w-[80px]">Ukuran</th>
-                    <th rowSpan={2} className="px-1.5 py-1 border border-slate-500 w-16">Jumlah</th>
-                    <th rowSpan={2} className="px-1.5 py-1 border border-slate-500 min-w-[80px]">Ukuran</th>
-                    <th colSpan={2} className="px-1.5 py-1 border border-slate-500">Jumlah</th>
-                    <th rowSpan={2} className="px-1.5 py-1 border border-slate-500 min-w-[75px]">Ukuran</th>
-                    <th colSpan={2} className="px-1.5 py-1 border border-slate-500">Jumlah</th>
+                  <tr className="bg-slate-200 text-slate-900 font-bold text-xs text-center">
+                    <th rowSpan={2} className="px-2 py-1.5 border border-slate-500 min-w-[100px]">Ukuran</th>
+                    <th rowSpan={2} className="px-2 py-1.5 border border-slate-500 w-20">Jumlah</th>
+                    <th rowSpan={2} className="px-2 py-1.5 border border-slate-500 min-w-[100px]">Ukuran</th>
+                    <th colSpan={2} className="px-2 py-1.5 border border-slate-500">Jumlah</th>
+                    <th rowSpan={2} className="px-2 py-1.5 border border-slate-500 min-w-[95px]">Ukuran</th>
+                    <th colSpan={2} className="px-2 py-1.5 border border-slate-500">Jumlah</th>
                   </tr>
-                  <tr className="bg-slate-100 text-slate-800 font-bold text-[10px] text-center">
-                    <th className="px-1 py-1 border border-slate-500 w-16">Mulai</th>
-                    <th className="px-1 py-1 border border-slate-500 w-16">Selesai</th>
-                    <th className="px-1 py-1 border border-slate-500 w-16">/ bahan baku</th>
-                    <th className="px-1 py-1 border border-slate-500 w-16">Total</th>
-                    <th className="px-1 py-1 border border-slate-500 w-14">OK</th>
-                    <th className="px-1 py-1 border border-slate-500 w-14">NG</th>
-                    <th className="px-1 py-1 border border-slate-500 w-14">OK</th>
-                    <th className="px-1 py-1 border border-slate-500 w-14">NG</th>
+                  <tr className="bg-slate-100 text-slate-800 font-bold text-xs text-center">
+                    <th className="px-1.5 py-1.5 border border-slate-500 w-20">Mulai</th>
+                    <th className="px-1.5 py-1.5 border border-slate-500 w-20">Selesai</th>
+                    <th className="px-1.5 py-1.5 border border-slate-500 w-24">/ bahan baku</th>
+                    <th className="px-1.5 py-1.5 border border-slate-500 w-20">Total</th>
+                    <th className="px-1.5 py-1.5 border border-slate-500 w-18">OK</th>
+                    <th className="px-1.5 py-1.5 border border-slate-500 w-18">NG</th>
+                    <th className="px-1.5 py-1.5 border border-slate-500 w-18">OK</th>
+                    <th className="px-1.5 py-1.5 border border-slate-500 w-18">NG</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -653,18 +653,18 @@ export const ProductionSpksTab: React.FC = () => {
                     return (
                       <React.Fragment key={sec.key}>
                         {/* Grey Section Divider Row (#A5A5A5 — Exact Excel R4) */}
-                        <tr className="bg-[#A5A5A5] text-slate-950 font-black">
-                          <td className="px-2 py-1.5 border border-slate-600 text-center">{sec.code}</td>
-                          <td colSpan={canWriteSpk ? 19 : 18} className="px-2.5 py-1.5 border border-slate-600">
+                        <tr className="bg-[#A5A5A5] text-slate-950 font-black text-sm">
+                          <td className="px-2.5 py-2 border border-slate-600 text-center">{sec.code}</td>
+                          <td colSpan={canWriteSpk ? 19 : 18} className="px-3 py-2 border border-slate-600">
                             <div className="flex items-center justify-between">
                               <span className="tracking-wide uppercase">{sec.label}</span>
                               {canWriteSpk && (
                                 <button
                                   type="button"
                                   onClick={() => addSectionRow(sec.key)}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
                                 >
-                                  <Plus className="w-3 h-3" /> Tambah Baris {sec.code}
+                                  <Plus className="w-3.5 h-3.5" /> Tambah Baris {sec.code}
                                 </button>
                               )}
                             </div>
@@ -675,7 +675,7 @@ export const ProductionSpksTab: React.FC = () => {
                           <tr>
                             <td
                               colSpan={canWriteSpk ? 20 : 19}
-                              className="px-3 py-2.5 text-center text-slate-400 italic border border-slate-300"
+                              className="px-3 py-3 text-center text-slate-500 italic text-sm border border-slate-300"
                             >
                               Belum ada baris untuk {sec.code}. {sec.label}.
                             </td>
@@ -683,7 +683,7 @@ export const ProductionSpksTab: React.FC = () => {
                         ) : (
                           rows.map((row, idx) => (
                             <tr key={`${sec.key}-${idx}`} className="hover:bg-blue-50/30">
-                              <td className="px-1.5 py-1 border border-slate-300 text-center font-mono text-slate-500">
+                              <td className="px-2 py-2 border border-slate-300 text-center font-mono text-slate-600">
                                 {idx + 1}
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -692,7 +692,7 @@ export const ProductionSpksTab: React.FC = () => {
                                   disabled={isReadOnly}
                                   value={row.nama_proses || ''}
                                   onChange={(e) => updateSectionRow(sec.key, idx, { nama_proses: e.target.value })}
-                                  className="w-full px-1.5 py-1.5 text-[11px] focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -701,7 +701,7 @@ export const ProductionSpksTab: React.FC = () => {
                                   disabled={isReadOnly}
                                   value={row.operator_mesin || ''}
                                   onChange={(e) => updateSectionRow(sec.key, idx, { operator_mesin: e.target.value })}
-                                  className="w-full px-1.5 py-1.5 text-[11px] focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -711,7 +711,7 @@ export const ProductionSpksTab: React.FC = () => {
                                   placeholder="08:00"
                                   value={row.mulai || ''}
                                   onChange={(e) => updateSectionRow(sec.key, idx, { mulai: e.target.value })}
-                                  className="w-full px-1 py-1.5 text-[11px] font-mono text-center focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2 py-2 text-sm font-mono text-center text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -721,7 +721,7 @@ export const ProductionSpksTab: React.FC = () => {
                                   placeholder="17:00"
                                   value={row.selesai || ''}
                                   onChange={(e) => updateSectionRow(sec.key, idx, { selesai: e.target.value })}
-                                  className="w-full px-1 py-1.5 text-[11px] font-mono text-center focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2 py-2 text-sm font-mono text-center text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -730,7 +730,7 @@ export const ProductionSpksTab: React.FC = () => {
                                   disabled={isReadOnly}
                                   value={row.customer || ''}
                                   onChange={(e) => updateSectionRow(sec.key, idx, { customer: e.target.value })}
-                                  className="w-full px-1.5 py-1.5 text-[11px] focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -739,7 +739,7 @@ export const ProductionSpksTab: React.FC = () => {
                                   disabled={isReadOnly}
                                   value={row.kode_barang || ''}
                                   onChange={(e) => updateSectionRow(sec.key, idx, { kode_barang: e.target.value })}
-                                  className="w-full px-1.5 py-1.5 text-[11px] font-mono focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2.5 py-2 text-sm font-mono text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -755,7 +755,7 @@ export const ProductionSpksTab: React.FC = () => {
                                           kode_barang: st?.itemCode || row.kode_barang || '',
                                         });
                                       }}
-                                      className="w-full px-1 py-1 text-[10px] bg-emerald-50/60 border-b border-slate-200 font-semibold text-emerald-900 focus:outline-none"
+                                      className="w-full px-2 py-1.5 text-xs bg-emerald-50/70 border-b border-slate-200 font-semibold text-emerald-900 focus:outline-none"
                                     >
                                       <option value="">Batch Anti-HOLD...</option>
                                       {availableStocks.map((s) => (
@@ -769,7 +769,7 @@ export const ProductionSpksTab: React.FC = () => {
                                       placeholder="No. Lot"
                                       value={row.lot_number || ''}
                                       onChange={(e) => updateSectionRow(sec.key, idx, { lot_number: e.target.value })}
-                                      className="w-full px-1.5 py-1 text-[11px] font-mono focus:bg-blue-50/40 focus:outline-none"
+                                      className="w-full px-2.5 py-1.5 text-sm font-mono text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                     />
                                   </div>
                                 ) : (
@@ -778,7 +778,7 @@ export const ProductionSpksTab: React.FC = () => {
                                     disabled={isReadOnly}
                                     value={row.lot_number || ''}
                                     onChange={(e) => updateSectionRow(sec.key, idx, { lot_number: e.target.value })}
-                                    className="w-full px-1.5 py-1.5 text-[11px] font-mono focus:bg-blue-50/40 focus:outline-none"
+                                    className="w-full px-2.5 py-2 text-sm font-mono text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                   />
                                 )}
                               </td>
@@ -788,7 +788,7 @@ export const ProductionSpksTab: React.FC = () => {
                                   disabled={isReadOnly}
                                   value={row.rm_ukuran || ''}
                                   onChange={(e) => updateSectionRow(sec.key, idx, { rm_ukuran: e.target.value })}
-                                  className="w-full px-1.5 py-1.5 text-[11px] focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -801,7 +801,7 @@ export const ProductionSpksTab: React.FC = () => {
                                       rm_jumlah: e.target.value === '' ? null : Number(e.target.value),
                                     })
                                   }
-                                  className="w-full px-1.5 py-1.5 text-[11px] font-mono text-right focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2 py-2 text-sm font-mono text-right text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -810,7 +810,7 @@ export const ProductionSpksTab: React.FC = () => {
                                   disabled={isReadOnly}
                                   value={row.fg_ukuran || ''}
                                   onChange={(e) => updateSectionRow(sec.key, idx, { fg_ukuran: e.target.value })}
-                                  className="w-full px-1.5 py-1.5 text-[11px] focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -823,7 +823,7 @@ export const ProductionSpksTab: React.FC = () => {
                                       fg_per_rm: e.target.value === '' ? null : Number(e.target.value),
                                     })
                                   }
-                                  className="w-full px-1.5 py-1.5 text-[11px] font-mono text-right focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2 py-2 text-sm font-mono text-right text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -836,7 +836,7 @@ export const ProductionSpksTab: React.FC = () => {
                                       fg_total: e.target.value === '' ? null : Number(e.target.value),
                                     })
                                   }
-                                  className="w-full px-1.5 py-1.5 text-[11px] font-mono text-right font-bold focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2 py-2 text-sm font-mono text-right font-bold text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -845,7 +845,7 @@ export const ProductionSpksTab: React.FC = () => {
                                   disabled={isReadOnly}
                                   value={row.sisa_ukuran || ''}
                                   onChange={(e) => updateSectionRow(sec.key, idx, { sisa_ukuran: e.target.value })}
-                                  className="w-full px-1.5 py-1.5 text-[11px] focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -858,7 +858,7 @@ export const ProductionSpksTab: React.FC = () => {
                                       sisa_ok: e.target.value === '' ? null : Number(e.target.value),
                                     })
                                   }
-                                  className="w-full px-1 py-1.5 text-[11px] font-mono text-right focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2 py-2 text-sm font-mono text-right text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -871,7 +871,7 @@ export const ProductionSpksTab: React.FC = () => {
                                       sisa_ng: e.target.value === '' ? null : Number(e.target.value),
                                     })
                                   }
-                                  className="w-full px-1 py-1.5 text-[11px] font-mono text-right text-rose-700 focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2 py-2 text-sm font-mono text-right text-rose-700 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -884,7 +884,7 @@ export const ProductionSpksTab: React.FC = () => {
                                       actual_fg_ok: e.target.value === '' ? null : Number(e.target.value),
                                     })
                                   }
-                                  className="w-full px-1 py-1.5 text-[11px] font-mono text-right font-bold text-emerald-700 focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2 py-2 text-sm font-mono text-right font-bold text-emerald-700 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -897,7 +897,7 @@ export const ProductionSpksTab: React.FC = () => {
                                       actual_fg_ng: e.target.value === '' ? null : Number(e.target.value),
                                     })
                                   }
-                                  className="w-full px-1 py-1.5 text-[11px] font-mono text-right font-bold text-rose-700 focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2 py-2 text-sm font-mono text-right font-bold text-rose-700 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               <td className="p-0 border border-slate-300">
@@ -906,18 +906,18 @@ export const ProductionSpksTab: React.FC = () => {
                                   disabled={isReadOnly}
                                   value={row.keterangan || ''}
                                   onChange={(e) => updateSectionRow(sec.key, idx, { keterangan: e.target.value })}
-                                  className="w-full px-1.5 py-1.5 text-[11px] focus:bg-blue-50/40 focus:outline-none"
+                                  className="w-full px-2.5 py-2 text-sm text-slate-900 focus:bg-blue-50/40 focus:outline-none"
                                 />
                               </td>
                               {canWriteSpk && (
-                                <td className="p-1 border border-slate-300 text-center">
+                                <td className="p-1.5 border border-slate-300 text-center">
                                   <button
                                     type="button"
                                     onClick={() => removeSectionRow(sec.key, idx)}
-                                    className="p-1 rounded hover:bg-rose-50 text-rose-600 cursor-pointer"
+                                    className="p-1.5 rounded hover:bg-rose-50 text-rose-600 cursor-pointer"
                                     title="Hapus baris"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <Trash2 className="w-4 h-4" />
                                   </button>
                                 </td>
                               )}
@@ -933,8 +933,8 @@ export const ProductionSpksTab: React.FC = () => {
 
             {/* Bottom Notes + 4 Signature Boxes (Exact Excel R4) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1">
-              <div className="lg:col-span-5 border border-slate-400 rounded-lg p-3 bg-white">
-                <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+              <div className="lg:col-span-5 border border-slate-400 rounded-lg p-3.5 bg-white">
+                <label className="block text-sm font-extrabold text-slate-800 mb-1.5">
                   Notes (Proses {activeStep}) :
                 </label>
                 <textarea
@@ -943,21 +943,21 @@ export const ProductionSpksTab: React.FC = () => {
                   placeholder="Instruksi khusus operator / QC untuk proses ini..."
                   value={currentStage.notes || ''}
                   onChange={(e) => updateCurrentStage((st) => ({ ...st, notes: e.target.value }))}
-                  className="w-full text-xs border border-slate-200 rounded-lg p-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full text-sm border border-slate-300 rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
 
-              <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 border border-slate-400 rounded-lg overflow-hidden divide-x divide-y sm:divide-y-0 divide-slate-400 bg-white text-center text-xs">
+              <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 border border-slate-400 rounded-lg overflow-hidden divide-x divide-y sm:divide-y-0 divide-slate-400 bg-white text-center text-sm">
                 {[
                   { key: 'qc_known_by' as const, top: 'Diketahui Oleh,', role: 'QC' },
                   { key: 'production_received_by' as const, top: 'Diterima Oleh,', role: 'Produksi' },
                   { key: 'leader_checked_by' as const, top: 'Diperiksa Oleh,', role: 'Leader Produksi' },
                   { key: 'admin_created_by' as const, top: 'Dibuat Oleh,', role: 'Admin Produksi' },
                 ].map((sig) => (
-                  <div key={sig.key} className="flex flex-col justify-between p-2.5 min-h-[115px]">
+                  <div key={sig.key} className="flex flex-col justify-between p-3 min-h-[125px]">
                     <div>
-                      <div className="text-[11px] font-semibold text-slate-600">{sig.top}</div>
-                      <div className="text-[11px] font-extrabold text-slate-900">{sig.role}</div>
+                      <div className="text-xs font-semibold text-slate-600">{sig.top}</div>
+                      <div className="text-xs font-extrabold text-slate-900 mt-0.5">{sig.role}</div>
                     </div>
                     <input
                       type="text"
@@ -970,7 +970,7 @@ export const ProductionSpksTab: React.FC = () => {
                           signatures: { ...(st.signatures || {}), [sig.key]: e.target.value },
                         }))
                       }
-                      className="mt-6 w-full text-center text-xs font-semibold border-t border-slate-300 pt-1 focus:outline-none focus:border-emerald-500"
+                      className="mt-6 w-full text-center text-sm font-semibold border-t border-slate-300 pt-1.5 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 ))}

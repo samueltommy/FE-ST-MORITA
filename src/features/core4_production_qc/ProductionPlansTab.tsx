@@ -333,7 +333,7 @@ export const ProductionPlansTab: React.FC = () => {
     const meta = SOURCE_META[st] || SOURCE_META.IO;
     return (
       <span
-        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${meta.badgeClass}`}
+        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${meta.badgeClass}`}
       >
         {meta.short}
       </span>
@@ -344,12 +344,12 @@ export const ProductionPlansTab: React.FC = () => {
     const s = (status || 'PLANNED').toUpperCase();
     const display = label || s;
     if (s === 'COMPLETED') {
-      return <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">{display}</span>;
+      return <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">{display}</span>;
     }
     if (s === 'SPK_ISSUED' || s === 'IN_PROGRESS') {
-      return <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">{display}</span>;
+      return <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-bold">{display}</span>;
     }
-    return <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">{display}</span>;
+    return <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">{display}</span>;
   };
 
   // ── WORKSHEET EDITOR (CREATE / EDIT) ────────────────────────
@@ -812,131 +812,131 @@ export const ProductionPlansTab: React.FC = () => {
 
       {/* Exact RM-PPIC-102 Sheet R3 Table */}
       <div className="bg-white rounded-xl border border-slate-300 overflow-hidden shadow-2xs">
-        <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-4 py-3 bg-slate-50 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4 text-blue-700" />
-            <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800">
+            <FileSpreadsheet className="w-5 h-5 text-blue-700" />
+            <span className="text-sm font-extrabold uppercase tracking-wide text-slate-900">
               PT. ST. MORITA INDUSTRIES — PRODUCTION PLAN (RM-PPIC-102 Sheet R3)
             </span>
           </div>
-          <span className="text-[11px] font-semibold text-slate-500">
+          <span className="text-xs font-semibold text-slate-600">
             Dibuat Oleh (PPIC): <strong>Lidiya</strong> • Diterima Oleh (Produksi): <strong>Siska</strong>
           </span>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="bg-[#D0CECE] text-slate-900 font-extrabold uppercase text-[10px] text-center">
-                <th rowSpan={2} className="px-2 py-2 border border-slate-400 w-9">No</th>
-                <th rowSpan={2} className="px-2 py-2 border border-slate-400">Sumber</th>
-                <th rowSpan={2} className="px-2.5 py-2 border border-slate-400 min-w-[110px]">No IO / Ref</th>
-                <th rowSpan={2} className="px-2.5 py-2 border border-slate-400 min-w-[140px]">Customer</th>
-                <th rowSpan={2} className="px-2 py-2 border border-slate-400 min-w-[90px]">Area</th>
-                <th colSpan={4} className="px-2 py-1.5 border border-slate-400">Order</th>
-                <th rowSpan={2} className="px-2 py-2 border border-slate-400 whitespace-nowrap">Jadwal Kirim</th>
-                <th rowSpan={2} className="px-2 py-2 border border-slate-400 bg-[#DBDBDB] whitespace-nowrap">No Lot</th>
-                <th colSpan={3} className="px-2 py-1.5 border border-slate-400 bg-[#DBDBDB]">Bahan Baku Dibutuhkan</th>
-                <th rowSpan={2} className="px-2 py-2 border border-slate-400 bg-[#DBDBDB] min-w-[120px]">Keterangan</th>
-                <th rowSpan={2} className="px-2.5 py-2 border border-slate-400 min-w-[110px]">Nomor SPK</th>
-                <th rowSpan={2} className="px-2 py-2 border border-slate-400">Status Produksi</th>
-                <th rowSpan={2} className="px-2.5 py-2 border border-slate-400 text-right">Aksi</th>
+              <tr className="bg-[#D0CECE] text-slate-900 font-extrabold uppercase text-xs text-center">
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400 w-11">No</th>
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400">Sumber</th>
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400 min-w-[130px]">No IO / Ref</th>
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400 min-w-[165px]">Customer</th>
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400 min-w-[110px]">Area</th>
+                <th colSpan={4} className="px-3 py-2 border border-slate-400">Order</th>
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400 whitespace-nowrap">Jadwal Kirim</th>
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400 bg-[#DBDBDB] whitespace-nowrap">No Lot</th>
+                <th colSpan={3} className="px-3 py-2 border border-slate-400 bg-[#DBDBDB]">Bahan Baku Dibutuhkan</th>
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400 bg-[#DBDBDB] min-w-[140px]">Keterangan</th>
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400 min-w-[130px]">Nomor SPK</th>
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400">Status Produksi</th>
+                <th rowSpan={2} className="px-3 py-2.5 border border-slate-400 text-right">Aksi</th>
               </tr>
-              <tr className="bg-[#D0CECE] text-slate-900 font-bold text-[10px] text-center">
-                <th className="px-2 py-1.5 border border-slate-400 whitespace-nowrap">Kode Barang</th>
-                <th className="px-2 py-1.5 border border-slate-400 min-w-[160px]">Nama Barang</th>
-                <th className="px-2 py-1.5 border border-slate-400 whitespace-nowrap">Ukuran</th>
-                <th className="px-2 py-1.5 border border-slate-400 whitespace-nowrap">Quantity (roll)</th>
-                <th className="px-2 py-1.5 border border-slate-400 bg-[#DBDBDB] whitespace-nowrap">Aktual produksi</th>
-                <th className="px-2 py-1.5 border border-slate-400 bg-[#DBDBDB] min-w-[130px]">Ukuran &amp; Quantity</th>
-                <th className="px-2 py-1.5 border border-slate-400 bg-[#DBDBDB] whitespace-nowrap">Jumbo</th>
+              <tr className="bg-[#D0CECE] text-slate-900 font-bold text-xs text-center">
+                <th className="px-2.5 py-2 border border-slate-400 whitespace-nowrap">Kode Barang</th>
+                <th className="px-2.5 py-2 border border-slate-400 min-w-[180px]">Nama Barang</th>
+                <th className="px-2.5 py-2 border border-slate-400 whitespace-nowrap">Ukuran</th>
+                <th className="px-2.5 py-2 border border-slate-400 whitespace-nowrap">Quantity (roll)</th>
+                <th className="px-2.5 py-2 border border-slate-400 bg-[#DBDBDB] whitespace-nowrap">Aktual produksi</th>
+                <th className="px-2.5 py-2 border border-slate-400 bg-[#DBDBDB] min-w-[150px]">Ukuran &amp; Quantity</th>
+                <th className="px-2.5 py-2 border border-slate-400 bg-[#DBDBDB] whitespace-nowrap">Jumbo</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {isLoading ? (
                 <tr>
-                  <td colSpan={18} className="py-10 text-center text-slate-400">
+                  <td colSpan={18} className="py-10 text-center text-slate-500">
                     <Loader2 className="w-5 h-5 animate-spin inline mr-2" /> Memuat Production Plan...
                   </td>
                 </tr>
               ) : plans.length === 0 ? (
                 <tr>
-                  <td colSpan={18} className="py-10 text-center text-slate-400">
+                  <td colSpan={18} className="py-10 text-center text-slate-500">
                     Belum ada Production Plan pada filter ini.
                   </td>
                 </tr>
               ) : (
                 plans.map((p, idx) => (
                   <tr key={p.id} className="hover:bg-blue-50/40 transition-colors">
-                    <td className="px-2 py-2 border border-slate-200 text-center font-mono text-slate-500">
+                    <td className="px-3 py-3 border border-slate-200 text-center font-mono text-slate-600">
                       {(page - 1) * 20 + idx + 1}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 text-center whitespace-nowrap">
+                    <td className="px-3 py-3 border border-slate-200 text-center whitespace-nowrap">
                       {renderSourceBadge(p.planSourceType)}
                     </td>
-                    <td className="px-2.5 py-2 border border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">
+                    <td className="px-3 py-3 border border-slate-200 font-mono font-bold text-slate-900 whitespace-nowrap">
                       <div>{p.sourceDocNumber || p.ioNumber || p.planNumber || '-'}</div>
-                      {p.periodLabel && <div className="text-[10px] font-normal text-slate-400">{p.periodLabel}</div>}
+                      {p.periodLabel && <div className="text-xs font-normal text-slate-500">{p.periodLabel}</div>}
                     </td>
-                    <td className="px-2.5 py-2 border border-slate-200 font-semibold text-slate-800">
+                    <td className="px-3 py-3 border border-slate-200 font-semibold text-slate-900">
                       {p.customerName || '-'}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 text-slate-600">
+                    <td className="px-3 py-3 border border-slate-200 text-slate-700">
                       {p.area || '-'}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 font-mono text-slate-700 whitespace-nowrap">
+                    <td className="px-3 py-3 border border-slate-200 font-mono text-slate-800 whitespace-nowrap">
                       {p.itemCode || '-'}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 text-slate-800 font-medium">
+                    <td className="px-3 py-3 border border-slate-200 text-slate-900 font-medium">
                       {p.itemName || '-'}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 whitespace-nowrap text-slate-700">
+                    <td className="px-3 py-3 border border-slate-200 whitespace-nowrap text-slate-800">
                       {p.orderSize || '-'}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                    <td className="px-3 py-3 border border-slate-200 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                       {Number(p.targetQty || 0).toLocaleString('id-ID')} roll
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 whitespace-nowrap text-center font-mono">
+                    <td className="px-3 py-3 border border-slate-200 whitespace-nowrap text-center font-mono text-slate-800">
                       {p.deliverySchedule || '-'}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 font-mono text-slate-700 whitespace-nowrap">
+                    <td className="px-3 py-3 border border-slate-200 font-mono text-slate-800 whitespace-nowrap">
                       {p.lotNumber || '-'}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 text-right font-mono">
+                    <td className="px-3 py-3 border border-slate-200 text-right font-mono text-slate-800">
                       {p.rmRequirement?.aktual_produksi || '-'}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 text-slate-700">
+                    <td className="px-3 py-3 border border-slate-200 text-slate-800">
                       {p.rmRequirement?.ukuran_qty || '-'}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 text-right font-mono font-semibold">
+                    <td className="px-3 py-3 border border-slate-200 text-right font-mono font-semibold text-slate-900">
                       {p.rmRequirement?.jumbo !== undefined && p.rmRequirement?.jumbo !== ''
                         ? Number(p.rmRequirement.jumbo).toFixed(2)
                         : '-'}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 text-slate-600 max-w-[160px] truncate" title={p.notes || ''}>
+                    <td className="px-3 py-3 border border-slate-200 text-slate-700 max-w-[180px] truncate" title={p.notes || ''}>
                       {p.notes || '-'}
                     </td>
-                    <td className="px-2.5 py-2 border border-slate-200 font-mono font-bold whitespace-nowrap">
+                    <td className="px-3 py-3 border border-slate-200 font-mono font-bold whitespace-nowrap">
                       {p.spkIssued && p.spkNumber ? (
                         <span className="text-emerald-700">{p.spkNumber}</span>
                       ) : (
                         <span className="text-slate-400">-</span>
                       )}
                     </td>
-                    <td className="px-2 py-2 border border-slate-200 text-center whitespace-nowrap">
+                    <td className="px-3 py-3 border border-slate-200 text-center whitespace-nowrap">
                       {renderStatusBadge(p.status, p.productionStatusLabel)}
                     </td>
-                    <td className="px-2.5 py-2 border border-slate-200 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
+                    <td className="px-3 py-3 border border-slate-200 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
                         {canCreateSpk && !p.spkIssued && (
                           <button
                             type="button"
                             onClick={() => handleGoToCreateSpk(p)}
                             title="Terbitkan SPK di Modul SPK"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                           >
                             <span>Buat SPK</span>
-                            <ArrowRight className="w-3 h-3" />
+                            <ArrowRight className="w-3.5 h-3.5" />
                           </button>
                         )}
                         <button
@@ -947,18 +947,18 @@ export const ProductionPlansTab: React.FC = () => {
                             )
                           }
                           title="Cetak Plan (RM-PPIC-102)"
-                          className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                          className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
                         >
-                          <Printer className="w-3.5 h-3.5" />
+                          <Printer className="w-4 h-4" />
                         </button>
                         {canWritePlan && (
                           <button
                             type="button"
                             onClick={() => startEdit(p)}
                             title="Edit Plan"
-                            className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
+                            className="p-2 rounded-lg border border-slate-200 hover:bg-blue-50 text-blue-600 cursor-pointer"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil className="w-4 h-4" />
                           </button>
                         )}
                         {canWritePlan && !p.spkIssued && (
@@ -966,9 +966,9 @@ export const ProductionPlansTab: React.FC = () => {
                             type="button"
                             onClick={() => setVoidTarget(p)}
                             title="Batalkan Plan"
-                            className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                            className="p-2 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         )}
                       </div>
