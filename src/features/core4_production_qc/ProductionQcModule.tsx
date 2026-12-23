@@ -16,6 +16,7 @@ import { ProductionSpksTab } from './ProductionSpksTab';
 import { ProductionOutputsTab } from './ProductionOutputsTab';
 import { ReworkOrdersTab } from './ReworkOrdersTab';
 import { ProductionWastesTab } from './ProductionWastesTab';
+import { PRODUCTION_FEATURE_FLAGS } from './productionFeatureFlags';
 
 export const ProductionModule: React.FC = () => {
   const activeSubFeature = useAppStore(
@@ -40,12 +41,16 @@ export const ProductionModule: React.FC = () => {
       subtitle: 'RM-PPIC-101 R4 (Proses 1-3)',
       icon: FileText,
     },
-    {
-      id: 'outputs',
-      label: 'Output Produksi',
-      subtitle: 'Good, NG & RM-PPIC-201',
-      icon: Factory,
-    },
+    ...(PRODUCTION_FEATURE_FLAGS.SHOW_PRODUCTION_OUTPUTS
+      ? [
+          {
+            id: 'outputs',
+            label: 'Output Produksi',
+            subtitle: 'Good, NG & RM-PPIC-201',
+            icon: Factory,
+          },
+        ]
+      : []),
     {
       id: 'reworks',
       label: 'Rework / Repair',
@@ -69,14 +74,18 @@ export const ProductionModule: React.FC = () => {
       icon: ClipboardList,
       iconBg: 'bg-blue-100 text-blue-700',
     },
-    {
-      label: 'Output Produksi',
-      value: `${(summary?.outputsGoodQty ?? 0).toLocaleString('id-ID')} Good`,
-      sub: `${(summary?.outputsNgQty ?? 0).toLocaleString('id-ID')} NG • ${summary?.outputsTotal ?? 0} Laporan`,
-      tone: 'border-emerald-200 bg-emerald-50/40',
-      icon: Factory,
-      iconBg: 'bg-emerald-100 text-emerald-700',
-    },
+    ...(PRODUCTION_FEATURE_FLAGS.SHOW_PRODUCTION_OUTPUTS
+      ? [
+          {
+            label: 'Output Produksi',
+            value: `${(summary?.outputsGoodQty ?? 0).toLocaleString('id-ID')} Good`,
+            sub: `${(summary?.outputsNgQty ?? 0).toLocaleString('id-ID')} NG • ${summary?.outputsTotal ?? 0} Laporan`,
+            tone: 'border-emerald-200 bg-emerald-50/40',
+            icon: Factory,
+            iconBg: 'bg-emerald-100 text-emerald-700',
+          },
+        ]
+      : []),
     {
       label: 'Antrean Rework',
       value: `${summary?.reworkOpen ?? 0} Open`,
@@ -96,7 +105,11 @@ export const ProductionModule: React.FC = () => {
   ];
 
   const renderKpiStrip = () => (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+    <div
+      className={`grid grid-cols-1 sm:grid-cols-2 ${
+        kpiCards.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
+      } gap-3`}
+    >
       {kpiCards.map((c) => {
         const Icon = c.icon;
         return (
@@ -144,16 +157,21 @@ export const ProductionModule: React.FC = () => {
         badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
         onClick: () => appStore.setActiveSubFeature('production', 'spks'),
       },
-      {
-        id: 'outputs',
-        label: 'Output Produksi (Good & NG) — Penyerahan Hasil',
-        subtitle: 'Pendataan operator, pemotongan stok RM otomatis, hasil Good & NG (RM-PPIC-201) serta auto-FG berstatus HOLD',
-        icon: Factory,
-        iconColor: 'text-emerald-600',
-        badge: `${summary?.outputsTotal ?? 0} Laporan`,
-        badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-        onClick: () => appStore.setActiveSubFeature('production', 'outputs'),
-      },
+      ...(PRODUCTION_FEATURE_FLAGS.SHOW_PRODUCTION_OUTPUTS
+        ? [
+            {
+              id: 'outputs',
+              label: 'Output Produksi (Good & NG) — Penyerahan Hasil',
+              subtitle:
+                'Pendataan operator, pemotongan stok RM otomatis, hasil Good & NG (RM-PPIC-201) serta auto-FG berstatus HOLD',
+              icon: Factory,
+              iconColor: 'text-emerald-600',
+              badge: `${summary?.outputsTotal ?? 0} Laporan`,
+              badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+              onClick: () => appStore.setActiveSubFeature('production', 'outputs'),
+            },
+          ]
+        : []),
       {
         id: 'reworks',
         label: 'Jalur Rework / Repair',
@@ -193,7 +211,12 @@ export const ProductionModule: React.FC = () => {
 
   const currentTab = (() => {
     if (activeSubFeature === 'spks' || activeSubFeature === 'work_orders') return 'spks';
-    if (activeSubFeature === 'outputs' || activeSubFeature === 'production_outputs') return 'outputs';
+    if (
+      PRODUCTION_FEATURE_FLAGS.SHOW_PRODUCTION_OUTPUTS &&
+      (activeSubFeature === 'outputs' || activeSubFeature === 'production_outputs')
+    ) {
+      return 'outputs';
+    }
     if (activeSubFeature === 'reworks') return 'reworks';
     if (activeSubFeature === 'wastes') return 'wastes';
     return 'plans';
@@ -217,7 +240,7 @@ export const ProductionModule: React.FC = () => {
 
       {currentTab === 'plans' && <ProductionPlansTab />}
       {currentTab === 'spks' && <ProductionSpksTab />}
-      {currentTab === 'outputs' && <ProductionOutputsTab />}
+      {PRODUCTION_FEATURE_FLAGS.SHOW_PRODUCTION_OUTPUTS && currentTab === 'outputs' && <ProductionOutputsTab />}
       {currentTab === 'reworks' && <ReworkOrdersTab />}
       {currentTab === 'wastes' && <ProductionWastesTab />}
     </div>

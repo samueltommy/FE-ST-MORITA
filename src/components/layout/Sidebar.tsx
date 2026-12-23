@@ -38,6 +38,7 @@ import {
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { useRBAC } from '../../hooks/useRBAC';
 import { HRD_FEATURE_FLAGS } from '../../features/core1_hrd/hrdFeatureFlags';
+import { PRODUCTION_FEATURE_FLAGS } from '../../features/core4_production_qc/productionFeatureFlags';
 
 interface ModuleChildItem {
   id: string;
@@ -88,7 +89,9 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
   production: [
     { id: 'plans', label: 'Production Plan (RM-PPIC-102)', icon: FileSpreadsheet, endpoint: '/production/plans' },
     { id: 'spks', label: 'Surat Perintah Kerja (SPK)', icon: FileCheck2, endpoint: '/production/spks' },
-    { id: 'outputs', label: 'Output Produksi (Good & NG)', icon: FileText, endpoint: '/production/outputs' },
+    ...(PRODUCTION_FEATURE_FLAGS.SHOW_PRODUCTION_OUTPUTS
+      ? [{ id: 'outputs', label: 'Output Produksi (Good & NG)', icon: FileText, endpoint: '/production/outputs' }]
+      : []),
     { id: 'reworks', label: 'Rework / Repair', icon: History, endpoint: '/production/reworks' },
     { id: 'wastes', label: 'RM & Product Wastes', icon: Trash2, endpoint: '/production/wastes' },
   ],
