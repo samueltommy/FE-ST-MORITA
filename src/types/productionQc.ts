@@ -298,6 +298,45 @@ export interface ProductDevelopment {
   createdAt?: string | null;
 }
 
+export interface PQCRSampleRow {
+  sampleNo: number; // 1, 2, 3
+  customerName?: string | null;
+  productNoPo?: string | null;
+  sizePo?: string | null;
+  rmProductCode?: string | null;
+  lotNumber?: string | null;
+  fgYellowLabelBarcode?: string | null;
+  widthMm?: string | number | null;
+  lengthM?: string | number | null;
+  diameterMm?: string | number | null;
+  color?: 'OK' | 'NG' | string;
+  noTelescoping?: 'OK' | 'NG' | string;
+  noDirty?: 'OK' | 'NG' | string;
+  noDent?: 'OK' | 'NG' | string;
+  noHollow?: 'OK' | 'NG' | string;
+  noWrinkle?: 'OK' | 'NG' | string;
+  noSplice?: 'OK' | 'NG' | string;
+  listColor?: 'OK' | 'NG' | string;
+  packaging?: 'OK' | 'NG' | string;
+  judgment?: 'OK' | 'REWORK' | 'NG' | string;
+}
+
+export interface PQCREntry {
+  no?: number;
+  productionPlanId?: string | null;
+  spkNumber?: string | null;
+  customerName?: string | null;
+  itemId?: string | null;
+  productNoPo?: string | null;
+  sizePo?: string | null;
+  rmProductCode?: string | null;
+  lotNumber?: string | null;
+  fgYellowLabelBarcode?: string | null;
+  routeToRework?: boolean;
+  reworkInstruction?: string | null;
+  samples: PQCRSampleRow[];
+}
+
 export interface QCInspectionRecord {
   id: string;
   inspectionNumber?: string | null;
@@ -310,6 +349,9 @@ export interface QCInspectionRecord {
   stockInventoryId?: string | null;
   productionPlanId?: string | null;
   spkNumber?: string | null;
+  pqcrEntries?: PQCREntry[];
+  totalSpk?: number;
+  spkNumbers?: string[];
   lotNumber?: string | null;
   checkedBy: string;
   inspectorName?: string | null;
@@ -321,7 +363,7 @@ export interface QCInspectionRecord {
   tdsStandard?: string | null;
   customerName?: string | null;
   routedToRework: boolean;
-  inspectionData: Record<string, string | number>;
+  inspectionData: Record<string, any>;
   notes?: string | null;
   createdAt?: string | null;
 }

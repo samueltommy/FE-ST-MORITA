@@ -16,6 +16,8 @@ import type {
   HandoverProcessResult,
   HandoverLineItem,
   ProductDevelopment,
+  PQCREntry,
+  PQCRSampleRow,
   QCInspectionRecord,
   QCType,
   ReworkOrder,
@@ -247,27 +249,27 @@ function normalizeSpkProcessStage(raw: any, defaultEnabled: boolean): SPKProcess
   const mapRows = (arr: any): SPKSectionRow[] =>
     Array.isArray(arr)
       ? arr.map((r: any, idx: number) => ({
-          no: r.no ?? idx + 1,
-          nama_proses: r.nama_proses ?? r.namaProses ?? '',
-          operator_mesin: r.operator_mesin ?? r.operatorMesin ?? '',
-          mulai: r.mulai ?? '',
-          selesai: r.selesai ?? '',
-          customer: r.customer ?? '',
-          kode_barang: r.kode_barang ?? r.kodeBarang ?? '',
-          lot_number: r.lot_number ?? r.lotNumber ?? '',
-          stock_inventory_id: r.stock_inventory_id ?? r.stockInventoryId ?? null,
-          rm_ukuran: r.rm_ukuran ?? r.rmUkuran ?? '',
-          rm_jumlah: r.rm_jumlah ?? r.rmJumlah ?? null,
-          fg_ukuran: r.fg_ukuran ?? r.fgUkuran ?? '',
-          fg_per_rm: r.fg_per_rm ?? r.fgPerRm ?? null,
-          fg_total: r.fg_total ?? r.fgTotal ?? null,
-          sisa_ukuran: r.sisa_ukuran ?? r.sisaUkuran ?? '',
-          sisa_ok: r.sisa_ok ?? r.sisaOk ?? null,
-          sisa_ng: r.sisa_ng ?? r.sisaNg ?? null,
-          actual_fg_ok: r.actual_fg_ok ?? r.actualFgOk ?? null,
-          actual_fg_ng: r.actual_fg_ng ?? r.actualFgNg ?? null,
-          keterangan: r.keterangan ?? '',
-        }))
+        no: r.no ?? idx + 1,
+        nama_proses: r.nama_proses ?? r.namaProses ?? '',
+        operator_mesin: r.operator_mesin ?? r.operatorMesin ?? '',
+        mulai: r.mulai ?? '',
+        selesai: r.selesai ?? '',
+        customer: r.customer ?? '',
+        kode_barang: r.kode_barang ?? r.kodeBarang ?? '',
+        lot_number: r.lot_number ?? r.lotNumber ?? '',
+        stock_inventory_id: r.stock_inventory_id ?? r.stockInventoryId ?? null,
+        rm_ukuran: r.rm_ukuran ?? r.rmUkuran ?? '',
+        rm_jumlah: r.rm_jumlah ?? r.rmJumlah ?? null,
+        fg_ukuran: r.fg_ukuran ?? r.fgUkuran ?? '',
+        fg_per_rm: r.fg_per_rm ?? r.fgPerRm ?? null,
+        fg_total: r.fg_total ?? r.fgTotal ?? null,
+        sisa_ukuran: r.sisa_ukuran ?? r.sisaUkuran ?? '',
+        sisa_ok: r.sisa_ok ?? r.sisaOk ?? null,
+        sisa_ng: r.sisa_ng ?? r.sisaNg ?? null,
+        actual_fg_ok: r.actual_fg_ok ?? r.actualFgOk ?? null,
+        actual_fg_ng: r.actual_fg_ng ?? r.actualFgNg ?? null,
+        keterangan: r.keterangan ?? '',
+      }))
       : [];
   const sig = raw.signatures || {};
   return {
@@ -360,10 +362,10 @@ function normalizePlanLineItem(raw: any, idx: number, fallbackSourceType: PlanSo
     rm_requirement:
       rm && typeof rm === 'object'
         ? {
-            aktual_produksi: rm.aktual_produksi ?? rm.aktualProduksi ?? '',
-            ukuran_qty: rm.ukuran_qty ?? rm.ukuranQty ?? '',
-            jumbo: rm.jumbo ?? '',
-          }
+          aktual_produksi: rm.aktual_produksi ?? rm.aktualProduksi ?? '',
+          ukuran_qty: rm.ukuran_qty ?? rm.ukuranQty ?? '',
+          jumbo: rm.jumbo ?? '',
+        }
         : { aktual_produksi: '', ukuran_qty: '', jumbo: '' },
     notes: raw.notes || '',
     spk_number: raw.spk_number || raw.spkNumber || null,
@@ -374,11 +376,11 @@ function normalizePlan(p: any): ProductionPlan {
   const rawAllocs = p.bomAllocations ?? p.bom_allocations;
   const allocs: BOMAllocationItem[] = Array.isArray(rawAllocs)
     ? rawAllocs.map((a: any) => ({
-        stockInventoryId: String(a.stockInventoryId || a.stock_inventory_id || ''),
-        itemId: a.itemId || a.item_id ? String(a.itemId || a.item_id) : null,
-        lotNumber: a.lotNumber || a.lot_number || null,
-        requiredQty: Number(a.requiredQty ?? a.required_qty ?? 0),
-      }))
+      stockInventoryId: String(a.stockInventoryId || a.stock_inventory_id || ''),
+      itemId: a.itemId || a.item_id ? String(a.itemId || a.item_id) : null,
+      lotNumber: a.lotNumber || a.lot_number || null,
+      requiredQty: Number(a.requiredQty ?? a.required_qty ?? 0),
+    }))
     : [];
   const rawSourceType = String(p.planSourceType || p.plan_source_type || 'IO').toUpperCase();
   const planSourceType: PlanSourceType =
@@ -387,10 +389,10 @@ function normalizePlan(p: any): ProductionPlan {
   const rmRequirement =
     rawRmReq && typeof rawRmReq === 'object'
       ? {
-          aktual_produksi: rawRmReq.aktual_produksi ?? rawRmReq.aktualProduksi ?? '',
-          ukuran_qty: rawRmReq.ukuran_qty ?? rawRmReq.ukuranQty ?? '',
-          jumbo: rawRmReq.jumbo ?? '',
-        }
+        aktual_produksi: rawRmReq.aktual_produksi ?? rawRmReq.aktualProduksi ?? '',
+        ukuran_qty: rawRmReq.ukuran_qty ?? rawRmReq.ukuranQty ?? '',
+        jumbo: rawRmReq.jumbo ?? '',
+      }
       : { aktual_produksi: '', ukuran_qty: '', jumbo: '' };
 
   const rawItems = Array.isArray(p.items) ? p.items : [];
@@ -398,31 +400,31 @@ function normalizePlan(p: any): ProductionPlan {
     rawItems.length > 0
       ? rawItems.map((it: any, idx: number) => normalizePlanLineItem(it, idx, planSourceType))
       : [
-          {
-            no: 1,
-            plan_source_type: planSourceType,
-            incoming_order_id: p.incomingOrderId || p.incoming_order_id ? String(p.incomingOrderId || p.incoming_order_id) : null,
-            incoming_order_item_id:
-              p.incomingOrderItemId || p.incoming_order_item_id ? String(p.incomingOrderItemId || p.incoming_order_item_id) : null,
-            sample_request_id: p.sampleRequestId || p.sample_request_id ? String(p.sampleRequestId || p.sample_request_id) : null,
-            coa_inspection_id: p.coaInspectionId || p.coa_inspection_id ? String(p.coaInspectionId || p.coa_inspection_id) : null,
-            source_doc_number: p.sourceDocNumber || p.source_doc_number || p.ioNumber || p.io_number || '',
-            io_number: p.ioNumber || p.io_number || p.sourceDocNumber || p.source_doc_number || '',
-            customer_name: p.customerName || p.customer_name || '',
-            area: p.area || '',
-            item_id: p.itemId || p.item_id ? String(p.itemId || p.item_id) : null,
-            item_code: p.itemCode || p.item_code || '',
-            item_name: p.itemName || p.item_name || '',
-            order_size: p.orderSize || p.order_size || '',
-            target_qty: Number(p.targetQty ?? p.target_qty ?? 0),
-            delivery_schedule:
-              p.deliverySchedule || p.delivery_schedule ? String(p.deliverySchedule || p.delivery_schedule).split('T')[0] : '',
-            lot_number: p.lotNumber || p.lot_number || '',
-            rm_requirement: rmRequirement,
-            notes: p.notes || '',
-            spk_number: p.spkNumber || p.spk_number || null,
-          },
-        ];
+        {
+          no: 1,
+          plan_source_type: planSourceType,
+          incoming_order_id: p.incomingOrderId || p.incoming_order_id ? String(p.incomingOrderId || p.incoming_order_id) : null,
+          incoming_order_item_id:
+            p.incomingOrderItemId || p.incoming_order_item_id ? String(p.incomingOrderItemId || p.incoming_order_item_id) : null,
+          sample_request_id: p.sampleRequestId || p.sample_request_id ? String(p.sampleRequestId || p.sample_request_id) : null,
+          coa_inspection_id: p.coaInspectionId || p.coa_inspection_id ? String(p.coaInspectionId || p.coa_inspection_id) : null,
+          source_doc_number: p.sourceDocNumber || p.source_doc_number || p.ioNumber || p.io_number || '',
+          io_number: p.ioNumber || p.io_number || p.sourceDocNumber || p.source_doc_number || '',
+          customer_name: p.customerName || p.customer_name || '',
+          area: p.area || '',
+          item_id: p.itemId || p.item_id ? String(p.itemId || p.item_id) : null,
+          item_code: p.itemCode || p.item_code || '',
+          item_name: p.itemName || p.item_name || '',
+          order_size: p.orderSize || p.order_size || '',
+          target_qty: Number(p.targetQty ?? p.target_qty ?? 0),
+          delivery_schedule:
+            p.deliverySchedule || p.delivery_schedule ? String(p.deliverySchedule || p.delivery_schedule).split('T')[0] : '',
+          lot_number: p.lotNumber || p.lot_number || '',
+          rm_requirement: rmRequirement,
+          notes: p.notes || '',
+          spk_number: p.spkNumber || p.spk_number || null,
+        },
+      ];
 
   const first = items[0];
   const ioNumbers: string[] = Array.isArray(p.ioNumbers ?? p.io_numbers)
@@ -530,7 +532,7 @@ export async function listPlanSourceOptionsApi(
       status: o.status || null,
       label: String(
         o.label ||
-          `${o.sourceDocNumber || o.source_doc_number || '-'} — ${o.customerName || o.customer_name || '-'} (${o.itemName || o.item_name || '-'})`
+        `${o.sourceDocNumber || o.source_doc_number || '-'} — ${o.customerName || o.customer_name || '-'} (${o.itemName || o.item_name || '-'})`
       ),
     }));
   } catch {
@@ -791,20 +793,20 @@ function normalizeOutput(o: any): ProductionOutputRecord {
     rawItems.length > 0
       ? rawItems.map(normalizeHandoverLineItem)
       : [
-          {
-            no: 1,
-            production_plan_id: String(o.productionPlanId || o.production_plan_id || ''),
-            spk_number: o.spkNumber || o.spk_number || '',
-            item_id: o.itemId || o.item_id ? String(o.itemId || o.item_id) : null,
-            item_code: o.itemCode || o.item_code || '',
-            item_name: o.itemName || o.item_name || '',
-            lot_number: o.lotNumber || o.lot_number || '',
-            product_size: o.productSize || o.product_size || '',
-            process_1_data: p1Fallback,
-            process_2_data: p2Fallback,
-            customer_name: o.customerName || o.customer_name || '',
-          },
-        ];
+        {
+          no: 1,
+          production_plan_id: String(o.productionPlanId || o.production_plan_id || ''),
+          spk_number: o.spkNumber || o.spk_number || '',
+          item_id: o.itemId || o.item_id ? String(o.itemId || o.item_id) : null,
+          item_code: o.itemCode || o.item_code || '',
+          item_name: o.itemName || o.item_name || '',
+          lot_number: o.lotNumber || o.lot_number || '',
+          product_size: o.productSize || o.product_size || '',
+          process_1_data: p1Fallback,
+          process_2_data: p2Fallback,
+          customer_name: o.customerName || o.customer_name || '',
+        },
+      ];
 
   const first = items[0];
   const computedSpkNumbers: string[] = Array.isArray(o.spkNumbers ?? o.spk_numbers)
@@ -832,8 +834,8 @@ function normalizeOutput(o: any): ProductionOutputRecord {
       o.issueDate || o.issue_date
         ? String(o.issueDate || o.issue_date).split('T')[0]
         : o.completedAt || o.completed_at
-        ? String(o.completedAt || o.completed_at).split('T')[0]
-        : null,
+          ? String(o.completedAt || o.completed_at).split('T')[0]
+          : null,
     process1Name: o.process1Name || o.process_1_name || 'Proses I',
     process2Name: o.process2Name || o.process_2_name || 'Proses II',
     items,
@@ -1049,7 +1051,64 @@ export async function releaseHoldLockoutApi(payload: { stockInventoryId: string;
 
 // ─── Tabs 4, 5, 7: IQC / PQC / OQC (COA) ─────────────────────
 
+function normalizePqcrSample(s: any, idx: number): PQCRSampleRow {
+  return {
+    sampleNo: Number(s?.sampleNo ?? s?.sample_no ?? ((idx % 3) + 1)),
+    customerName: s?.customerName ?? s?.customer_name ?? '',
+    productNoPo: s?.productNoPo ?? s?.product_no_po ?? '',
+    sizePo: s?.sizePo ?? s?.size_po ?? '',
+    rmProductCode: s?.rmProductCode ?? s?.rm_product_code ?? '',
+    lotNumber: s?.lotNumber ?? s?.lot_number ?? '',
+    fgYellowLabelBarcode: s?.fgYellowLabelBarcode ?? s?.fg_yellow_label_barcode ?? '',
+    widthMm: s?.widthMm ?? s?.width_mm ?? '',
+    lengthM: s?.lengthM ?? s?.length_m ?? '',
+    diameterMm: s?.diameterMm ?? s?.diameter_mm ?? '',
+    color: String(s?.color || 'OK').toUpperCase(),
+    noTelescoping: String(s?.noTelescoping ?? s?.no_telescoping ?? 'OK').toUpperCase(),
+    noDirty: String(s?.noDirty ?? s?.no_dirty ?? 'OK').toUpperCase(),
+    noDent: String(s?.noDent ?? s?.no_dent ?? 'OK').toUpperCase(),
+    noHollow: String(s?.noHollow ?? s?.no_hollow ?? 'OK').toUpperCase(),
+    noWrinkle: String(s?.noWrinkle ?? s?.no_wrinkle ?? 'OK').toUpperCase(),
+    noSplice: String(s?.noSplice ?? s?.no_splice ?? 'OK').toUpperCase(),
+    listColor: String(s?.listColor ?? s?.list_color ?? 'OK').toUpperCase(),
+    packaging: String(s?.packaging || 'OK').toUpperCase(),
+    judgment: String(s?.judgment || 'OK').toUpperCase(),
+  };
+}
+
+function normalizePqcrEntries(raw: any): PQCREntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((e: any, idx: number) => ({
+    no: Number(e?.no ?? idx + 1),
+    productionPlanId: e?.productionPlanId || e?.production_plan_id ? String(e?.productionPlanId || e?.production_plan_id) : null,
+    spkNumber: e?.spkNumber ?? e?.spk_number ?? '',
+    customerName: e?.customerName ?? e?.customer_name ?? '',
+    itemId: e?.itemId || e?.item_id ? String(e?.itemId || e?.item_id) : null,
+    productNoPo: e?.productNoPo ?? e?.product_no_po ?? '',
+    sizePo: e?.sizePo ?? e?.size_po ?? '',
+    rmProductCode: e?.rmProductCode ?? e?.rm_product_code ?? '',
+    lotNumber: e?.lotNumber ?? e?.lot_number ?? '',
+    fgYellowLabelBarcode: e?.fgYellowLabelBarcode ?? e?.fg_yellow_label_barcode ?? '',
+    routeToRework: Boolean(e?.routeToRework ?? e?.route_to_rework),
+    reworkInstruction: e?.reworkInstruction ?? e?.rework_instruction ?? '',
+    samples: Array.isArray(e?.samples) ? e.samples.map(normalizePqcrSample) : [],
+  }));
+}
+
 function normalizeQcInspection(q: any): QCInspectionRecord {
+  const inspectionData = q.inspectionData && typeof q.inspectionData === 'object' ? q.inspectionData : {};
+  const rawEntries = q.pqcrEntries ?? q.pqcr_entries ?? inspectionData.pqcrEntries ?? inspectionData.pqcr_entries;
+  const pqcrEntries = normalizePqcrEntries(rawEntries);
+  const rawSpkNumbers = q.spkNumbers ?? q.spk_numbers;
+  const spkNumbers: string[] = Array.isArray(rawSpkNumbers)
+    ? rawSpkNumbers.map(String).filter(Boolean)
+    : pqcrEntries.length > 0
+      ? pqcrEntries.map((e) => String(e.spkNumber || '')).filter(Boolean)
+      : q.spkNumber
+        ? [String(q.spkNumber)]
+        : [];
+  const totalSpk = Number(q.totalSpk ?? q.total_spk ?? (pqcrEntries.length || spkNumbers.length));
+
   return {
     id: String(q.id),
     inspectionNumber: q.inspectionNumber || null,
@@ -1061,7 +1120,10 @@ function normalizeQcInspection(q: any): QCInspectionRecord {
     itemName: q.itemName || '-',
     stockInventoryId: q.stockInventoryId ? String(q.stockInventoryId) : null,
     productionPlanId: q.productionPlanId ? String(q.productionPlanId) : null,
-    spkNumber: q.spkNumber || null,
+    spkNumber: q.spkNumber || spkNumbers[0] || null,
+    pqcrEntries,
+    totalSpk,
+    spkNumbers,
     lotNumber: q.lotNumber || null,
     checkedBy: String(q.checkedBy || ''),
     inspectorName: q.inspectorName || '-',
@@ -1073,7 +1135,7 @@ function normalizeQcInspection(q: any): QCInspectionRecord {
     tdsStandard: q.tdsStandard || null,
     customerName: q.customerName || null,
     routedToRework: Boolean(q.routedToRework),
-    inspectionData: q.inspectionData && typeof q.inspectionData === 'object' ? q.inspectionData : {},
+    inspectionData,
     notes: q.notes || null,
     createdAt: q.createdAt ? String(q.createdAt).split('T')[0] : null,
   };
@@ -1082,6 +1144,8 @@ function normalizeQcInspection(q: any): QCInspectionRecord {
 export interface QCInspectionPayload {
   qcType: QCType;
   referenceType: 'RECEIPT' | 'PRODUCTION' | 'DO';
+  inspectionNumber?: string | null;
+  inspectorName?: string | null;
   stockInventoryId?: string | null;
   productionPlanId?: string | null;
   itemId?: string | null;
@@ -1089,13 +1153,14 @@ export interface QCInspectionPayload {
   tdsStandard?: string | null;
   customerName?: string | null;
   coaNumber?: string | null;
-  sampleSizeQty: number;
-  passQty: number;
-  failQty: number;
-  status: string;
+  sampleSizeQty?: number;
+  passQty?: number;
+  failQty?: number;
+  status?: string;
   routeToRework?: boolean;
   reworkInstruction?: string | null;
-  inspectionData?: Record<string, string | number>;
+  pqcrEntries?: PQCREntry[];
+  inspectionData?: Record<string, any>;
   notes?: string | null;
 }
 

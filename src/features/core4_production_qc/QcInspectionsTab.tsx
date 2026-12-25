@@ -22,16 +22,17 @@ import {
   updateQcInspectionApi,
   deleteQcInspectionApi,
   listProductionStocksApi,
-  listProductionPlansApi,
+  listSpksApi,
   uploadProductionDocument,
   printProductionHtmlReport,
   extractProductionError,
   QCInspectionPayload,
 } from '../../services/productionService';
 import { listMdmCustomersApi } from '../../services/financeService';
-import type { QCType, QCInspectionRecord } from '../../types/productionQc';
+import type { QCType, QCInspectionRecord, PQCREntry, PQCRSampleRow } from '../../types/productionQc';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
 import { useRBAC } from '../../hooks/useRBAC';
+import { useAuthStore } from '../../store/useAuthStore';
 import {
   ExcelColumn,
   ExcelSpreadsheetTable,
@@ -60,24 +61,17 @@ interface IqcRow {
 }
 
 type PqcVisualKey =
-  | 'warna'
-  | 'tidak_teleskoping'
-  | 'tidak_kotor'
-  | 'tidak_penyok'
-  | 'tidak_berongga'
-  | 'tidak_berkerut'
-  | 'tidak_sambungan'
-  | 'warna_list'
-  | 'kemasan';
+  | 'color'
+  | 'noTelescoping'
+  | 'noDirty'
+  | 'noDent'
+  | 'noHollow'
+  | 'noWrinkle'
+  | 'noSplice'
+  | 'listColor'
+  | 'packaging';
 
-interface PqcSampleRow {
-  sampleNo: number;
-  lebarMm: string;
-  panjangM: string;
-  diameterMm: string;
-  visual: Record<PqcVisualKey, OkNg>;
-  result: OkNg;
-}
+type PqcJudgmentVal = 'OK' | 'REWORK' | 'NG';
 
 type OqcChecklistKey =
   | 'chk_box'
@@ -88,16 +82,16 @@ type OqcChecklistKey =
   | 'chk_rohs'
   | 'chk_colour';
 
-const PQC_VISUAL_CHECKS: { key: PqcVisualKey; label: string; shortLabel: string }[] = [
-  { key: 'warna', label: 'Warna', shortLabel: 'Warna' },
-  { key: 'tidak_teleskoping', label: 'Tidak Teleskoping', shortLabel: 'Tdk Telesk.' },
-  { key: 'tidak_kotor', label: 'Tidak Kotor', shortLabel: 'Tdk Kotor' },
-  { key: 'tidak_penyok', label: 'Tidak Penyok', shortLabel: 'Tdk Penyok' },
-  { key: 'tidak_berongga', label: 'Tidak Berongga', shortLabel: 'Tdk Berongga' },
-  { key: 'tidak_berkerut', label: 'Tidak Berkerut', shortLabel: 'Tdk Berkerut' },
-  { key: 'tidak_sambungan', label: 'Tidak Sambungan', shortLabel: 'Tdk Samb.' },
-  { key: 'warna_list', label: 'Warna List', shortLabel: 'Warna List' },
-  { key: 'kemasan', label: 'Kemasan', shortLabel: 'Kemasan' },
+const PQC_VISUAL_CHECKS: { key: PqcVisualKey; legacyKey: string; label: string; shortLabel: string }[] = [
+  { key: 'color', legacyKey: 'warna', label: 'Warna', shortLabel: 'Warna' },
+  { key: 'noTelescoping', legacyKey: 'tidak_teleskoping', label: 'Tidak teleskoping', shortLabel: 'Tidak teleskoping' },
+  { key: 'noDirty', legacyKey: 'tidak_kotor', label: 'Tidak kotor', shortLabel: 'Tidak kotor' },
+  { key: 'noDent', legacyKey: 'tidak_penyok', label: 'Tidak Penyok', shortLabel: 'Tidak Penyok' },
+  { key: 'noHollow', legacyKey: 'tidak_berongga', label: 'Tidak berongga', shortLabel: 'Tidak berongga' },
+  { key: 'noWrinkle', legacyKey: 'tidak_berkerut', label: 'Tidak berkerut', shortLabel: 'Tidak berkerut' },
+  { key: 'noSplice', legacyKey: 'tidak_sambungan', label: 'Tidak sambungan', shortLabel: 'Tidak sambungan' },
+  { key: 'listColor', legacyKey: 'warna_list', label: 'Warna List', shortLabel: 'Warna List' },
+  { key: 'packaging', legacyKey: 'kemasan', label: 'Kemasan', shortLabel: 'Kemasan' },
 ];
 
 const OQC_CHECKLISTS: { key: OqcChecklistKey; label: string }[] = [
@@ -184,32 +178,166 @@ const createDefaultIqcRows = (): IqcRow[] => [
   },
 ];
 
-const defaultVisualMap = (): Record<PqcVisualKey, OkNg> => ({
-  warna: 'OK',
-  tidak_teleskoping: 'OK',
-  tidak_kotor: 'OK',
-  tidak_penyok: 'OK',
-  tidak_berongga: 'OK',
-  tidak_berkerut: 'OK',
-  tidak_sambungan: 'OK',
-  warna_list: 'OK',
-  kemasan: 'OK',
-});
-
-const createPqcSampleRow = (sampleNo: number): PqcSampleRow => ({
+const createPqcrSampleRow = (
+  sampleNo: number,
+  defaults?: Partial<PQCRSampleRow>
+): PQCRSampleRow => ({
   sampleNo,
-  lebarMm: '',
-  panjangM: '',
+  customerName: defaults?.customerName ?? '',
+  productNoPo: defaults?.productNoPo ?? '',
+  sizePo: defaults?.sizePo ?? '',
+  rmProductCode: defaults?.rmProductCode ?? '',
+  lotNumber: defaults?.lotNumber ?? '',
+  fgYellowLabelBarcode: defaults?.fgYellowLabelBarcode ?? '',
+  widthMm: '',
+  lengthM: '',
   diameterMm: '',
-  visual: defaultVisualMap(),
-  result: 'OK',
+  color: 'OK',
+  noTelescoping: 'OK',
+  noDirty: 'OK',
+  noDent: 'OK',
+  noHollow: 'OK',
+  noWrinkle: 'OK',
+  noSplice: 'OK',
+  listColor: 'OK',
+  packaging: 'OK',
+  judgment: 'OK',
 });
 
-const createDefaultPqcSamples = (): PqcSampleRow[] => [
-  createPqcSampleRow(1),
-  createPqcSampleRow(2),
-  createPqcSampleRow(3),
+const createPqcrSampleSet = (defaults?: Partial<PQCRSampleRow>): PQCRSampleRow[] => [
+  createPqcrSampleRow(1, defaults),
+  createPqcrSampleRow(2, defaults),
+  createPqcrSampleRow(3, defaults),
 ];
+
+const createDefaultPqcrEntry = (no = 1): PQCREntry => ({
+  no,
+  productionPlanId: null,
+  spkNumber: '',
+  customerName: '',
+  itemId: null,
+  productNoPo: '',
+  sizePo: '',
+  rmProductCode: '',
+  lotNumber: '',
+  fgYellowLabelBarcode: '',
+  routeToRework: false,
+  reworkInstruction: '',
+  samples: createPqcrSampleSet(),
+});
+
+const parsePqcrEntriesFromRecord = (row: QCInspectionRecord): PQCREntry[] => {
+  if (Array.isArray(row.pqcrEntries) && row.pqcrEntries.length > 0) {
+    return row.pqcrEntries.map((entry, eIdx) => ({
+      no: entry.no ?? eIdx + 1,
+      productionPlanId: entry.productionPlanId || null,
+      spkNumber: entry.spkNumber || '',
+      customerName: entry.customerName || '',
+      itemId: entry.itemId || null,
+      productNoPo: entry.productNoPo || '',
+      sizePo: entry.sizePo || '',
+      rmProductCode: entry.rmProductCode || '',
+      lotNumber: entry.lotNumber || '',
+      fgYellowLabelBarcode: entry.fgYellowLabelBarcode || '',
+      routeToRework: Boolean(entry.routeToRework),
+      reworkInstruction: entry.reworkInstruction || '',
+      samples:
+        Array.isArray(entry.samples) && entry.samples.length > 0
+          ? entry.samples.map((s, sIdx) => ({
+              sampleNo: Number(s.sampleNo || ((sIdx % 3) + 1)),
+              customerName: s.customerName ?? entry.customerName ?? '',
+              productNoPo: s.productNoPo ?? entry.productNoPo ?? '',
+              sizePo: s.sizePo ?? entry.sizePo ?? '',
+              rmProductCode: s.rmProductCode ?? entry.rmProductCode ?? '',
+              lotNumber: s.lotNumber ?? entry.lotNumber ?? '',
+              fgYellowLabelBarcode: s.fgYellowLabelBarcode ?? entry.fgYellowLabelBarcode ?? '',
+              widthMm: s.widthMm ?? '',
+              lengthM: s.lengthM ?? '',
+              diameterMm: s.diameterMm ?? '',
+              color: String(s.color || 'OK').toUpperCase(),
+              noTelescoping: String(s.noTelescoping || 'OK').toUpperCase(),
+              noDirty: String(s.noDirty || 'OK').toUpperCase(),
+              noDent: String(s.noDent || 'OK').toUpperCase(),
+              noHollow: String(s.noHollow || 'OK').toUpperCase(),
+              noWrinkle: String(s.noWrinkle || 'OK').toUpperCase(),
+              noSplice: String(s.noSplice || 'OK').toUpperCase(),
+              listColor: String(s.listColor || 'OK').toUpperCase(),
+              packaging: String(s.packaging || 'OK').toUpperCase(),
+              judgment: String(s.judgment || 'OK').toUpperCase(),
+            }))
+          : createPqcrSampleSet({
+              customerName: entry.customerName || '',
+              productNoPo: entry.productNoPo || '',
+              sizePo: entry.sizePo || '',
+              rmProductCode: entry.rmProductCode || '',
+              lotNumber: entry.lotNumber || '',
+              fgYellowLabelBarcode: entry.fgYellowLabelBarcode || '',
+            }),
+    }));
+  }
+
+  // Fallback for legacy single-SPK records stored in inspectionData.pqc_samples_json
+  const d = row.inspectionData || {};
+  const baseDefaults: Partial<PQCRSampleRow> = {
+    customerName: strVal(d, 'customer_name', row.customerName || ''),
+    productNoPo: strVal(d, 'product_no_po', row.itemCode || ''),
+    sizePo: strVal(d, 'size_po'),
+    rmProductCode: strVal(d, 'product_no_rm'),
+    lotNumber: row.lotNumber || '',
+    fgYellowLabelBarcode: strVal(d, 'label_kuning_fg'),
+  };
+  let samples: PQCRSampleRow[] = createPqcrSampleSet(baseDefaults);
+  const raw = d?.pqc_samples_json;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        samples = parsed.map((r: any, idx: number) => ({
+          sampleNo: Number(r?.sampleNo || ((idx % 3) + 1)),
+          customerName: baseDefaults.customerName || '',
+          productNoPo: baseDefaults.productNoPo || '',
+          sizePo: baseDefaults.sizePo || '',
+          rmProductCode: baseDefaults.rmProductCode || '',
+          lotNumber: baseDefaults.lotNumber || '',
+          fgYellowLabelBarcode: baseDefaults.fgYellowLabelBarcode || '',
+          widthMm: String(r?.lebarMm ?? ''),
+          lengthM: String(r?.panjangM ?? ''),
+          diameterMm: String(r?.diameterMm ?? ''),
+          color: r?.visual?.warna === 'NG' ? 'NG' : 'OK',
+          noTelescoping: r?.visual?.tidak_teleskoping === 'NG' ? 'NG' : 'OK',
+          noDirty: r?.visual?.tidak_kotor === 'NG' ? 'NG' : 'OK',
+          noDent: r?.visual?.tidak_penyok === 'NG' ? 'NG' : 'OK',
+          noHollow: r?.visual?.tidak_berongga === 'NG' ? 'NG' : 'OK',
+          noWrinkle: r?.visual?.tidak_berkerut === 'NG' ? 'NG' : 'OK',
+          noSplice: r?.visual?.tidak_sambungan === 'NG' ? 'NG' : 'OK',
+          listColor: r?.visual?.warna_list === 'NG' ? 'NG' : 'OK',
+          packaging: r?.visual?.kemasan === 'NG' ? 'NG' : 'OK',
+          judgment: r?.result === 'NG' ? (row.routedToRework ? 'REWORK' : 'NG') : 'OK',
+        }));
+      }
+    } catch {
+      // keep default
+    }
+  }
+
+  return [
+    {
+      no: 1,
+      productionPlanId: row.productionPlanId || null,
+      spkNumber: strVal(d, 'spk_no', row.spkNumber || ''),
+      customerName: baseDefaults.customerName || '',
+      itemId: row.itemId || null,
+      productNoPo: baseDefaults.productNoPo || '',
+      sizePo: baseDefaults.sizePo || '',
+      rmProductCode: baseDefaults.rmProductCode || '',
+      lotNumber: baseDefaults.lotNumber || '',
+      fgYellowLabelBarcode: baseDefaults.fgYellowLabelBarcode || '',
+      routeToRework: Boolean(row.routedToRework),
+      reworkInstruction: strVal(d, 'rework_instruction'),
+      samples,
+    },
+  ];
+};
 
 const defaultOqcChecklists = (): Record<OqcChecklistKey, OqcCheckVal> => ({
   chk_box: 'OK',
@@ -221,26 +349,33 @@ const defaultOqcChecklists = (): Record<OqcChecklistKey, OqcCheckVal> => ({
   chk_colour: 'OK',
 });
 
-const strVal = (data: Record<string, string | number> | undefined, key: string, fallback = '') => {
+const strVal = (data: Record<string, any> | undefined, key: string, fallback = '') => {
   const v = data?.[key];
   return v !== undefined && v !== null && String(v).trim() !== '' ? String(v) : fallback;
 };
 
-const parseIqcRows = (data?: Record<string, string | number>): IqcRow[] => {
+const parseIqcRows = (data?: Record<string, any>): IqcRow[] => {
+  const mapRow = (r: any): IqcRow => ({
+    point: String(r?.point || ''),
+    sampleSize: String(r?.sampleSize ?? r?.sample_size ?? ''),
+    spec: String(r?.spec || ''),
+    samples: Array.from({ length: 10 }, (_, i) => String(r?.samples?.[i] ?? '')),
+    okQty: String(r?.okQty ?? r?.ok_qty ?? ''),
+    ngQty: String(r?.ngQty ?? r?.ng_qty ?? ''),
+    result: r?.result === 'NG' ? 'NG' : 'OK',
+  });
+
+  const direct = data?.inspection_points ?? data?.inspectionPoints;
+  if (Array.isArray(direct) && direct.length > 0) {
+    return direct.map(mapRow);
+  }
+
   const raw = data?.iqc_rows_json;
   if (typeof raw === 'string' && raw.trim()) {
     try {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((r: any) => ({
-          point: String(r?.point || ''),
-          sampleSize: String(r?.sampleSize ?? ''),
-          spec: String(r?.spec || ''),
-          samples: Array.from({ length: 10 }, (_, i) => String(r?.samples?.[i] ?? '')),
-          okQty: String(r?.okQty ?? ''),
-          ngQty: String(r?.ngQty ?? ''),
-          result: r?.result === 'NG' ? 'NG' : 'OK',
-        }));
+        return parsed.map(mapRow);
       }
     } catch {
       // fallback to default
@@ -249,36 +384,8 @@ const parseIqcRows = (data?: Record<string, string | number>): IqcRow[] => {
   return createDefaultIqcRows();
 };
 
-const parsePqcSamples = (data?: Record<string, string | number>): PqcSampleRow[] => {
-  const raw = data?.pqc_samples_json;
-  if (typeof raw === 'string' && raw.trim()) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((r: any, idx: number) => {
-          const vis = defaultVisualMap();
-          PQC_VISUAL_CHECKS.forEach((vc) => {
-            if (r?.visual?.[vc.key] === 'NG') vis[vc.key] = 'NG';
-          });
-          return {
-            sampleNo: Number(r?.sampleNo || idx + 1),
-            lebarMm: String(r?.lebarMm ?? ''),
-            panjangM: String(r?.panjangM ?? ''),
-            diameterMm: String(r?.diameterMm ?? ''),
-            visual: vis,
-            result: r?.result === 'NG' ? 'NG' : 'OK',
-          };
-        });
-      }
-    } catch {
-      // fallback to default
-    }
-  }
-  return createDefaultPqcSamples();
-};
-
 const parseOqcChecklists = (
-  data?: Record<string, string | number>
+  data?: Record<string, any>
 ): Record<OqcChecklistKey, OqcCheckVal> => {
   const res = defaultOqcChecklists();
   OQC_CHECKLISTS.forEach(({ key }) => {
@@ -327,16 +434,8 @@ interface QcDraft {
   incomingDate: string;
   iqcRows: IqcRow[];
 
-  // PQC (RM-QC-102 Rev.6) fields
-  spkNo: string;
-  productNoPo: string;
-  sizePo: string;
-  productNoRm: string;
-  labelKuningFg: string;
-  processName: string;
-  operatorName: string;
-  machineSlitter: string;
-  pqcSamples: PqcSampleRow[];
+  // PQC (RM-QC-102 Rev.6 Sheet inproses — Multi-SPK)
+  pqcrEntries: PQCREntry[];
 
   // OQC (RM-QC-103 Rev.4) fields
   doNumber: string;
@@ -345,7 +444,7 @@ interface QcDraft {
   oqcChecks: Record<OqcChecklistKey, OqcCheckVal>;
 }
 
-const emptyDraft = (qcType: QCType): QcDraft => ({
+const emptyDraft = (qcType: QCType, defaultInspector = ''): QcDraft => ({
   stockInventoryId: '',
   productionPlanId: '',
   itemId: '',
@@ -367,7 +466,7 @@ const emptyDraft = (qcType: QCType): QcDraft => ({
   productName: '',
   productNumber: '',
   attachmentUrl: '',
-  signInspector: '',
+  signInspector: defaultInspector,
   signSupervisor: '',
   signManager: '',
 
@@ -379,15 +478,7 @@ const emptyDraft = (qcType: QCType): QcDraft => ({
   incomingDate: todayIso(),
   iqcRows: createDefaultIqcRows(),
 
-  spkNo: '',
-  productNoPo: '',
-  sizePo: '',
-  productNoRm: '',
-  labelKuningFg: '',
-  processName: 'Slitting',
-  operatorName: '',
-  machineSlitter: '',
-  pqcSamples: createDefaultPqcSamples(),
+  pqcrEntries: [createDefaultPqcrEntry(1)],
 
   doNumber: '',
   salesPerson: '',
@@ -431,15 +522,7 @@ const draftFromRecord = (row: QCInspectionRecord): QcDraft => {
     incomingDate: strVal(d, 'incoming_date', row.createdAt || ''),
     iqcRows: parseIqcRows(d),
 
-    spkNo: strVal(d, 'spk_no', row.spkNumber || ''),
-    productNoPo: strVal(d, 'product_no_po', row.itemCode || ''),
-    sizePo: strVal(d, 'size_po'),
-    productNoRm: strVal(d, 'product_no_rm'),
-    labelKuningFg: strVal(d, 'label_kuning_fg'),
-    processName: strVal(d, 'process_name'),
-    operatorName: strVal(d, 'operator_name'),
-    machineSlitter: strVal(d, 'machine_slitter'),
-    pqcSamples: parsePqcSamples(d),
+    pqcrEntries: parsePqcrEntriesFromRecord(row),
 
     doNumber: strVal(d, 'do_number'),
     salesPerson: strVal(d, 'sales_person'),
@@ -453,6 +536,8 @@ type WorksheetMode = 'list' | 'create' | 'edit' | 'detail';
 export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
   const queryClient = useQueryClient();
   const { isSuperAdmin, isExecutive, userDivision } = useRBAC();
+  const authUser = useAuthStore((s) => s.user);
+  const defaultInspectorName = authUser?.fullName || authUser?.name || authUser?.username || '';
   const canWrite =
     isSuperAdmin ||
     isExecutive ||
@@ -470,7 +555,7 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
   const [worksheetMode, setWorksheetMode] = useState<WorksheetMode>('list');
   const [selectedQc, setSelectedQc] = useState<QCInspectionRecord | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<QcDraft>(() => emptyDraft(qcType));
+  const [draft, setDraft] = useState<QcDraft>(() => emptyDraft(qcType, defaultInspectorName));
   const [uploading, setUploading] = useState(false);
   const [voidTarget, setVoidTarget] = useState<QCInspectionRecord | null>(null);
 
@@ -478,9 +563,9 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
     setWorksheetMode('list');
     setSelectedQc(null);
     setEditingId(null);
-    setDraft(emptyDraft(qcType));
+    setDraft(emptyDraft(qcType, defaultInspectorName));
     setPage(1);
-  }, [qcType]);
+  }, [qcType, defaultInspectorName]);
 
   const { data: res, isLoading } = useQuery({
     queryKey: ['qcInspections', qcType, page, search, statusFilter],
@@ -504,12 +589,12 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
   });
   const holdStocks = holdStocksRes?.data || [];
 
-  const { data: plansRes } = useQuery({
-    queryKey: ['productionPlansDropdown'],
-    queryFn: () => listProductionPlansApi({ page: 1, limit: 100 }),
+  const { data: spksRes } = useQuery({
+    queryKey: ['productionSpksForPqcr'],
+    queryFn: () => listSpksApi({ page: 1, limit: 200 }),
     enabled: qcType === 'PQC',
   });
-  const plans = plansRes?.data || [];
+  const spks = spksRes?.data || [];
 
   const { data: customers = [] } = useQuery({
     queryKey: ['mdmCustomersDropdown'],
@@ -596,7 +681,7 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
   const openCreate = () => {
     setSelectedQc(null);
     setEditingId(null);
-    setDraft(emptyDraft(qcType));
+    setDraft(emptyDraft(qcType, defaultInspectorName));
     setWorksheetMode('create');
   };
 
@@ -615,7 +700,7 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
   };
 
   const handleSave = () => {
-    const inspectionData: Record<string, string | number> = {
+    const inspectionData: Record<string, any> = {
       form_code: docMeta.formCode,
     };
 
@@ -642,19 +727,93 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
       put('packing_list_number', draft.packingListNumber);
       put('lot_size', draft.lotSize);
       put('incoming_date', draft.incomingDate);
+      inspectionData.inspection_points = draft.iqcRows.map((r, idx) => ({
+        no: idx + 1,
+        point: r.point,
+        sample_size: r.sampleSize,
+        spec: r.spec,
+        samples: r.samples,
+        ok_qty: r.okQty === '' ? 0 : Number(r.okQty) || 0,
+        ng_qty: r.ngQty === '' ? 0 : Number(r.ngQty) || 0,
+        result: r.result,
+      }));
       put('iqc_rows_json', JSON.stringify(draft.iqcRows));
     } else if (qcType === 'PQC') {
-      put('spk_no', draft.spkNo);
-      put('customer_name', draft.customerName);
-      put('product_no_po', draft.productNoPo);
-      put('size_po', draft.sizePo);
-      put('product_no_rm', draft.productNoRm);
-      put('label_kuning_fg', draft.labelKuningFg);
-      put('process_name', draft.processName);
-      put('operator_name', draft.operatorName);
-      put('machine_slitter', draft.machineSlitter);
-      put('rework_instruction', draft.reworkInstruction);
-      put('pqc_samples_json', JSON.stringify(draft.pqcSamples));
+      const entries = draft.pqcrEntries.filter(
+        (e) =>
+          (e.productionPlanId && e.productionPlanId.trim() !== '') ||
+          (e.spkNumber && e.spkNumber.trim() !== '') ||
+          e.samples.some(
+            (s) =>
+              (s.customerName && s.customerName.trim() !== '') ||
+              (s.productNoPo && s.productNoPo.trim() !== '') ||
+              (s.lotNumber && s.lotNumber.trim() !== '') ||
+              String(s.widthMm ?? '').trim() !== '' ||
+              String(s.lengthM ?? '').trim() !== '' ||
+              String(s.diameterMm ?? '').trim() !== ''
+          )
+      );
+      if (entries.length === 0) {
+        toast.error('Tambahkan minimal 1 blok SPK pada lembar PQCR');
+        return;
+      }
+      const normalizedEntries: PQCREntry[] = entries.map((entry, idx) => {
+        const hasRework = entry.samples.some((s) => String(s.judgment).toUpperCase() === 'REWORK');
+        return {
+          no: idx + 1,
+          productionPlanId: entry.productionPlanId || null,
+          spkNumber: entry.spkNumber || null,
+          customerName: entry.customerName || entry.samples[0]?.customerName || null,
+          itemId: entry.itemId || null,
+          productNoPo: entry.productNoPo || entry.samples[0]?.productNoPo || null,
+          sizePo: entry.sizePo || entry.samples[0]?.sizePo || null,
+          rmProductCode: entry.rmProductCode || entry.samples[0]?.rmProductCode || null,
+          lotNumber: entry.lotNumber || entry.samples[0]?.lotNumber || null,
+          fgYellowLabelBarcode:
+            entry.fgYellowLabelBarcode || entry.samples[0]?.fgYellowLabelBarcode || null,
+          routeToRework: hasRework,
+          reworkInstruction: hasRework ? entry.reworkInstruction || null : null,
+          samples: entry.samples.map((s, sIdx) => ({
+            sampleNo: Number(s.sampleNo || ((sIdx % 3) + 1)),
+            customerName: s.customerName || entry.customerName || null,
+            productNoPo: s.productNoPo || entry.productNoPo || null,
+            sizePo: s.sizePo || entry.sizePo || null,
+            rmProductCode: s.rmProductCode || entry.rmProductCode || null,
+            lotNumber: s.lotNumber || entry.lotNumber || null,
+            fgYellowLabelBarcode: s.fgYellowLabelBarcode || entry.fgYellowLabelBarcode || null,
+            widthMm: s.widthMm === '' ? null : s.widthMm,
+            lengthM: s.lengthM === '' ? null : s.lengthM,
+            diameterMm: s.diameterMm === '' ? null : s.diameterMm,
+            color: s.color || 'OK',
+            noTelescoping: s.noTelescoping || 'OK',
+            noDirty: s.noDirty || 'OK',
+            noDent: s.noDent || 'OK',
+            noHollow: s.noHollow || 'OK',
+            noWrinkle: s.noWrinkle || 'OK',
+            noSplice: s.noSplice || 'OK',
+            listColor: s.listColor || 'OK',
+            packaging: s.packaging || 'OK',
+            judgment: s.judgment || 'OK',
+          })),
+        };
+      });
+
+      const firstEntry = normalizedEntries[0];
+      const payload: QCInspectionPayload = {
+        qcType: 'PQC',
+        referenceType: 'PRODUCTION',
+        inspectionNumber: draft.controlNumber.trim() || null,
+        inspectorName: draft.signInspector.trim() || null,
+        productionPlanId: firstEntry?.productionPlanId || null,
+        itemId: firstEntry?.itemId || null,
+        lotNumber: firstEntry?.lotNumber || null,
+        pqcrEntries: normalizedEntries,
+        inspectionData,
+        notes: draft.notes || null,
+      };
+      if (editingId) updateMut.mutate({ id: editingId, p: payload });
+      else createMut.mutate(payload);
+      return;
     } else {
       put('doc_no', 'RM-QC-103 (Rev.04)');
       put('do_number', draft.doNumber);
@@ -667,25 +826,36 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
       });
     }
 
-    const payload: QCInspectionPayload = {
-      qcType,
-      referenceType: qcType === 'IQC' ? 'RECEIPT' : qcType === 'PQC' ? 'PRODUCTION' : 'DO',
-      stockInventoryId: qcType !== 'PQC' ? draft.stockInventoryId || null : null,
-      productionPlanId: qcType === 'PQC' ? draft.productionPlanId || null : null,
-      itemId: draft.itemId || null,
-      lotNumber: draft.lotNumber || null,
-      tdsStandard: qcType === 'IQC' ? draft.tdsStandard || null : null,
-      customerName: qcType === 'OQC' ? draft.customerName || null : null,
-      coaNumber: qcType === 'OQC' ? draft.coaNumber || null : null,
-      sampleSizeQty: Number(draft.sampleSizeQty) || 0,
-      passQty: Number(draft.passQty) || 0,
-      failQty: Number(draft.failQty) || 0,
-      status: draft.status,
-      routeToRework: qcType === 'PQC' ? draft.routeToRework || draft.status === 'REWORK' : false,
-      reworkInstruction: qcType === 'PQC' ? draft.reworkInstruction || null : null,
-      inspectionData,
-      notes: draft.notes || null,
-    };
+    const payload: QCInspectionPayload =
+      qcType === 'IQC'
+        ? {
+            qcType,
+            referenceType: 'RECEIPT',
+            stockInventoryId: draft.stockInventoryId || null,
+            itemId: draft.itemId || null,
+            lotNumber: draft.lotNumber || null,
+            inspectionData,
+            notes: draft.notes || null,
+          }
+        : {
+            qcType,
+            referenceType: qcType === 'PQC' ? 'PRODUCTION' : 'DO',
+            stockInventoryId: qcType === 'OQC' ? draft.stockInventoryId || null : null,
+            productionPlanId: qcType === 'PQC' ? draft.productionPlanId || null : null,
+            itemId: draft.itemId || null,
+            lotNumber: draft.lotNumber || null,
+            tdsStandard: null,
+            customerName: qcType === 'OQC' ? draft.customerName || null : null,
+            coaNumber: qcType === 'OQC' ? draft.coaNumber || null : null,
+            sampleSizeQty: Number(draft.sampleSizeQty) || 0,
+            passQty: Number(draft.passQty) || 0,
+            failQty: Number(draft.failQty) || 0,
+            status: draft.status,
+            routeToRework: qcType === 'PQC' ? draft.routeToRework || draft.status === 'REWORK' : false,
+            reworkInstruction: qcType === 'PQC' ? draft.reworkInstruction || null : null,
+            inspectionData,
+            notes: draft.notes || null,
+          };
 
     if (editingId) updateMut.mutate({ id: editingId, p: payload });
     else createMut.mutate(payload);
@@ -897,18 +1067,12 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
           getValue: (r) => strVal(r.inspectionData, 'incoming_date', '-'),
         },
         {
-          key: 'tdsStandard',
-          header: 'TDS Standard',
-          minWidth: 'min-w-[140px]',
-          getValue: (r) => r.tdsStandard || '-',
-        },
-        {
           key: 'iqcPointsSummary',
           header: 'Inspection Points',
           minWidth: 'min-w-[130px]',
           align: 'center',
           getValue: (r) => {
-            if (!r.inspectionData?.iqc_rows_json) return '-';
+            if (!r.inspectionData?.inspection_points && !r.inspectionData?.iqc_rows_json) return '-';
             const rows = parseIqcRows(r.inspectionData);
             const ok = rows.filter((x) => x.result === 'OK').length;
             const ng = rows.filter((x) => x.result === 'NG').length;
@@ -925,127 +1089,38 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
           key: 'controlNumber',
           header: 'PQCR No',
           mono: true,
+          minWidth: 'min-w-[150px]',
+          getValue: (r) =>
+            r.inspectionNumber || strVal(r.inspectionData, 'control_number', r.id.slice(0, 8)),
+        },
+        {
+          key: 'inspector',
+          header: 'Inspector',
           minWidth: 'min-w-[140px]',
           getValue: (r) =>
-            strVal(r.inspectionData, 'control_number', r.inspectionNumber || r.id.slice(0, 8)),
+            strVal(r.inspectionData, 'sign_inspector', r.inspectorName || '-'),
         },
         {
-          key: 'inspectionDate',
-          header: 'Inspection Date',
+          key: 'spkNumbers',
+          header: 'Daftar No. SPK',
           mono: true,
-          getValue: (r) => strVal(r.inspectionData, 'inspection_date', r.createdAt || '-'),
+          minWidth: 'min-w-[200px]',
+          getValue: (r) =>
+            (r.spkNumbers && r.spkNumbers.length > 0
+              ? r.spkNumbers.join(', ')
+              : strVal(r.inspectionData, 'spk_no', r.spkNumber || '-')),
         },
         {
-          key: 'spkNumber',
-          header: 'No. SPK',
-          mono: true,
-          minWidth: 'min-w-[130px]',
-          getValue: (r) => strVal(r.inspectionData, 'spk_no', r.spkNumber || '-'),
-        },
-        {
-          key: 'customerName',
-          header: 'Customer Name',
-          minWidth: 'min-w-[150px]',
-          getValue: (r) => strVal(r.inspectionData, 'customer_name', r.customerName || '-'),
-        },
-        {
-          key: 'productNoPo',
-          header: 'Product No (PO)',
-          mono: true,
-          minWidth: 'min-w-[140px]',
-          getValue: (r) => strVal(r.inspectionData, 'product_no_po', r.itemCode || r.itemName || '-'),
-        },
-        {
-          key: 'sizePo',
-          header: 'Size (PO)',
-          mono: true,
-          minWidth: 'min-w-[120px]',
-          getValue: (r) => strVal(r.inspectionData, 'size_po', '-'),
-        },
-        {
-          key: 'productNoRm',
-          header: 'Product No RM',
-          mono: true,
-          minWidth: 'min-w-[130px]',
-          getValue: (r) => strVal(r.inspectionData, 'product_no_rm', '-'),
-        },
-        {
-          key: 'lotNumber',
-          header: 'Lot',
-          mono: true,
-          minWidth: 'min-w-[120px]',
-          getValue: (r) => r.lotNumber || '-',
-        },
-        {
-          key: 'labelKuningFg',
-          header: 'Label Kuning FG',
-          mono: true,
-          minWidth: 'min-w-[130px]',
-          getValue: (r) => strVal(r.inspectionData, 'label_kuning_fg', '-'),
-        },
-        {
-          key: 'processName',
-          header: 'Process Name',
-          minWidth: 'min-w-[120px]',
-          getValue: (r) => strVal(r.inspectionData, 'process_name', '-'),
-        },
-        {
-          key: 'operatorName',
-          header: 'Operator',
-          minWidth: 'min-w-[120px]',
-          getValue: (r) => strVal(r.inspectionData, 'operator_name', '-'),
-        },
-        {
-          key: 'machineSlitter',
-          header: 'Machine / Slitter',
-          minWidth: 'min-w-[130px]',
-          getValue: (r) => strVal(r.inspectionData, 'machine_slitter', '-'),
-        },
-        {
-          key: 'pqcSizeSummary',
-          header: 'Size S1 (L×P×Ø)',
-          mono: true,
-          minWidth: 'min-w-[140px]',
-          getValue: (r) => {
-            if (!r.inspectionData?.pqc_samples_json) return '-';
-            const s1 = parsePqcSamples(r.inspectionData)[0];
-            if (!s1) return '-';
-            return `${s1.lebarMm || '-'}×${s1.panjangM || '-'}×${s1.diameterMm || '-'}`;
-          },
-        },
-        {
-          key: 'pqcVisualSummary',
-          header: 'Visual Check (9)',
+          key: 'totalSpk',
+          header: 'Jumlah SPK',
           align: 'center',
-          minWidth: 'min-w-[140px]',
-          getValue: (r) => {
-            if (!r.inspectionData?.pqc_samples_json) return '-';
-            const samples = parsePqcSamples(r.inspectionData);
-            const ngCount = samples.reduce(
-              (acc, s) =>
-                acc + PQC_VISUAL_CHECKS.filter((vc) => s.visual[vc.key] === 'NG').length,
-              0
-            );
-            return ngCount === 0 ? `ALL OK (${samples.length} Smp)` : `${ngCount} NG`;
-          },
-          render: (r) => {
-            if (!r.inspectionData?.pqc_samples_json) return <span className="text-slate-400">-</span>;
-            const samples = parsePqcSamples(r.inspectionData);
-            const ngCount = samples.reduce(
-              (acc, s) =>
-                acc + PQC_VISUAL_CHECKS.filter((vc) => s.visual[vc.key] === 'NG').length,
-              0
-            );
-            return ngCount === 0 ? (
-              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[11px] font-bold">
-                ✓ ALL OK ({samples.length})
-              </span>
-            ) : (
-              <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[11px] font-bold">
-                ✗ {ngCount} NG
-              </span>
-            );
-          },
+          mono: true,
+          getValue: (r) => r.totalSpk ?? (r.spkNumbers?.length || 1),
+          render: (r) => (
+            <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 text-xs font-bold">
+              {r.totalSpk ?? (r.spkNumbers?.length || 1)} SPK
+            </span>
+          ),
         },
         {
           key: 'routedToRework',
@@ -1166,27 +1241,142 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
       }));
     };
 
-    const updatePqcSample = (idx: number, patch: Partial<PqcSampleRow>) => {
+    const addPqcrEntry = () => {
       setDraft((prev) => ({
         ...prev,
-        pqcSamples: prev.pqcSamples.map((row, i) => (i === idx ? { ...row, ...patch } : row)),
+        pqcrEntries: [...prev.pqcrEntries, createDefaultPqcrEntry(prev.pqcrEntries.length + 1)],
       }));
     };
 
-    const togglePqcVisual = (rowIdx: number, key: PqcVisualKey) => {
+    const removePqcrEntry = (entryIdx: number) => {
       setDraft((prev) => ({
         ...prev,
-        pqcSamples: prev.pqcSamples.map((row, i) => {
-          if (i !== rowIdx) return row;
-          const nextVisual = {
-            ...row.visual,
-            [key]: row.visual[key] === 'OK' ? ('NG' as OkNg) : ('OK' as OkNg),
-          };
-          const anyNg = PQC_VISUAL_CHECKS.some((vc) => nextVisual[vc.key] === 'NG');
+        pqcrEntries: prev.pqcrEntries
+          .filter((_, i) => i !== entryIdx)
+          .map((e, ni) => ({ ...e, no: ni + 1 })),
+      }));
+    };
+
+    const selectSpkForPqcrEntry = (entryIdx: number, spkId: string) => {
+      const spk = spks.find((x) => x.id === spkId);
+      setDraft((prev) => ({
+        ...prev,
+        pqcrEntries: prev.pqcrEntries.map((entry, idx) => {
+          if (idx !== entryIdx) return entry;
+          if (!spk) {
+            return { ...entry, productionPlanId: null, spkNumber: '' };
+          }
+          const rmCode =
+            spk.spkProcessStages?.process_1?.sections?.bahan_baku?.[0]?.kode_barang ||
+            spk.itemCode ||
+            '';
+          const nextCustomer = spk.customerName || '';
+          const nextProductNo = spk.itemCode || spk.itemName || '';
+          const nextSize = spk.orderSize || '';
+          const nextLot = spk.lotNumber || '';
           return {
-            ...row,
-            visual: nextVisual,
-            result: anyNg ? 'NG' : 'OK',
+            ...entry,
+            productionPlanId: spk.id,
+            spkNumber: spk.spkNumber || '',
+            customerName: nextCustomer,
+            itemId: spk.itemId || null,
+            productNoPo: nextProductNo,
+            sizePo: nextSize,
+            rmProductCode: rmCode,
+            lotNumber: nextLot,
+            samples: entry.samples.map((s) => ({
+              ...s,
+              customerName: !s.customerName || s.customerName === entry.customerName ? nextCustomer : s.customerName,
+              productNoPo: !s.productNoPo || s.productNoPo === entry.productNoPo ? nextProductNo : s.productNoPo,
+              sizePo: !s.sizePo || s.sizePo === entry.sizePo ? nextSize : s.sizePo,
+              rmProductCode: !s.rmProductCode || s.rmProductCode === entry.rmProductCode ? rmCode : s.rmProductCode,
+              lotNumber: !s.lotNumber || s.lotNumber === entry.lotNumber ? nextLot : s.lotNumber,
+            })),
+          };
+        }),
+      }));
+    };
+
+    const updatePqcrEntryField = (entryIdx: number, patch: Partial<PQCREntry>) => {
+      setDraft((prev) => ({
+        ...prev,
+        pqcrEntries: prev.pqcrEntries.map((e, i) => (i === entryIdx ? { ...e, ...patch } : e)),
+      }));
+    };
+
+    const addPqcrSampleSet = (entryIdx: number) => {
+      setDraft((prev) => ({
+        ...prev,
+        pqcrEntries: prev.pqcrEntries.map((entry, idx) => {
+          if (idx !== entryIdx) return entry;
+          const defaults: Partial<PQCRSampleRow> = {
+            customerName: entry.customerName || '',
+            productNoPo: entry.productNoPo || '',
+            sizePo: entry.sizePo || '',
+            rmProductCode: entry.rmProductCode || '',
+            lotNumber: entry.lotNumber || '',
+            fgYellowLabelBarcode: entry.fgYellowLabelBarcode || '',
+          };
+          return {
+            ...entry,
+            samples: [...entry.samples, ...createPqcrSampleSet(defaults)],
+          };
+        }),
+      }));
+    };
+
+    const removeLastPqcrSampleSet = (entryIdx: number) => {
+      setDraft((prev) => ({
+        ...prev,
+        pqcrEntries: prev.pqcrEntries.map((entry, idx) => {
+          if (idx !== entryIdx || entry.samples.length <= 3) return entry;
+          return {
+            ...entry,
+            samples: entry.samples.slice(0, Math.max(3, entry.samples.length - 3)),
+          };
+        }),
+      }));
+    };
+
+    const updatePqcrSample = (
+      entryIdx: number,
+      sampleIdx: number,
+      patch: Partial<PQCRSampleRow>
+    ) => {
+      setDraft((prev) => ({
+        ...prev,
+        pqcrEntries: prev.pqcrEntries.map((entry, eIdx) =>
+          eIdx !== entryIdx
+            ? entry
+            : {
+                ...entry,
+                samples: entry.samples.map((s, sIdx) =>
+                  sIdx === sampleIdx ? { ...s, ...patch } : s
+                ),
+              }
+        ),
+      }));
+    };
+
+    const togglePqcrVisual = (entryIdx: number, sampleIdx: number, key: PqcVisualKey) => {
+      setDraft((prev) => ({
+        ...prev,
+        pqcrEntries: prev.pqcrEntries.map((entry, eIdx) => {
+          if (eIdx !== entryIdx) return entry;
+          return {
+            ...entry,
+            samples: entry.samples.map((s, sIdx) => {
+              if (sIdx !== sampleIdx) return s;
+              const nextVal: OkNg = s[key] === 'OK' ? 'NG' : 'OK';
+              const updated: PQCRSampleRow = { ...s, [key]: nextVal };
+              const anyNg = PQC_VISUAL_CHECKS.some((vc) => updated[vc.key] === 'NG');
+              if (anyNg && updated.judgment === 'OK') {
+                updated.judgment = 'NG';
+              } else if (!anyNg && updated.judgment === 'NG') {
+                updated.judgment = 'OK';
+              }
+              return updated;
+            }),
           };
         }),
       }));
@@ -1564,95 +1754,6 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                           )}
                         </td>
                       </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>TDS Standard</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={EXCEL_CELL.readValue}>
-                              {viewDraft.tdsStandard || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="Referensi Standar TDS..."
-                              value={viewDraft.tdsStandard}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, tdsStandard: e.target.value })
-                              }
-                              className={EXCEL_CELL.input}
-                            />
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>Judgement</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={EXCEL_CELL.readValue}>
-                              {renderBadge(selectedQc?.status || 'HOLD')}
-                            </div>
-                          ) : (
-                            <select
-                              value={viewDraft.status}
-                              onChange={(e) => setDraft({ ...viewDraft, status: e.target.value })}
-                              className={`${EXCEL_CELL.input} font-bold`}
-                            >
-                              <option value="PASSED">PASSED</option>
-                              <option value="FAILED">FAILED</option>
-                              <option value="HOLD">HOLD</option>
-                            </select>
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Sample / Pass / Fail</td>
-                        <td className={EXCEL_CELL.value} colSpan={3}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              Sample: <strong>{selectedQc?.sampleSizeQty}</strong> • Pass:{' '}
-                              <strong className="text-emerald-700">{selectedQc?.passQty}</strong> •
-                              Fail: <strong className="text-rose-600">{selectedQc?.failQty}</strong>
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-3 divide-x divide-slate-300">
-                              <label className="flex items-center px-3 gap-2">
-                                <span className="text-xs font-bold text-slate-500">Sample:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={viewDraft.sampleSizeQty}
-                                  onChange={(e) =>
-                                    setDraft({ ...viewDraft, sampleSizeQty: Number(e.target.value) })
-                                  }
-                                  className="w-full py-2 text-sm font-mono text-right focus:outline-none"
-                                />
-                              </label>
-                              <label className="flex items-center px-3 gap-2">
-                                <span className="text-xs font-bold text-emerald-700">Pass:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={viewDraft.passQty}
-                                  onChange={(e) =>
-                                    setDraft({ ...viewDraft, passQty: Number(e.target.value) })
-                                  }
-                                  className="w-full py-2 text-sm font-mono text-right font-bold text-emerald-700 focus:outline-none"
-                                />
-                              </label>
-                              <label className="flex items-center px-3 gap-2">
-                                <span className="text-xs font-bold text-rose-600">Fail:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={viewDraft.failQty}
-                                  onChange={(e) =>
-                                    setDraft({ ...viewDraft, failQty: Number(e.target.value) })
-                                  }
-                                  className="w-full py-2 text-sm font-mono text-right font-bold text-rose-600 focus:outline-none"
-                                />
-                              </label>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
                     </tbody>
                   </table>
                 </div>
@@ -1867,460 +1968,201 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
             </>
           )}
 
-          {/* ═══════════════ 2. PQC: RM-QC-102 - PQCR (Rev.6-071125) ═══════════════ */}
-          {qcType === 'PQC' && (
-            <>
-              <div>
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-                  A. Header Dokumen — {docMeta.formCode}
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse">
-                    <tbody>
-                      <tr>
-                        <td className={`${EXCEL_CELL.label} w-44`}>PQCR No / Control No</td>
-                        <td className={EXCEL_CELL.value}>
+          {/* ═══════════════ 2. PQC: RM-QC-102 - PQCR (Rev.6-071125) Sheet inproses (Multi-SPK) ═══════════════ */}
+          {qcType === 'PQC' && (() => {
+            const allSamples = viewDraft.pqcrEntries.flatMap((e) => e.samples);
+            const okSamples = allSamples.filter((s) => String(s.judgment).toUpperCase() === 'OK').length;
+            const reworkSamples = allSamples.filter((s) => String(s.judgment).toUpperCase() === 'REWORK').length;
+            const ngSamples = allSamples.filter((s) => String(s.judgment).toUpperCase() === 'NG').length;
+
+            return (
+              <div className="space-y-4">
+                {/* Exact Excel Sheet `inproses` Header (Rows 1-2: Logo + Title + PQCR No & Inspector ONLY) */}
+                <div className="border-2 border-slate-400 rounded-lg overflow-hidden bg-white">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-400">
+                    <div className="lg:col-span-2 px-4 py-3 flex flex-col items-center justify-center bg-slate-50 text-center">
+                      <div className="text-xs font-extrabold tracking-wider text-blue-900">
+                        PT. ST. MORITA
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        RM-QC-102 Rev.6
+                      </div>
+                    </div>
+                    <div className="lg:col-span-6 px-4 py-3 flex flex-col items-center justify-center text-center">
+                      <div className="text-lg font-extrabold tracking-wide text-slate-900 uppercase">
+                        INPROCESS QUALITY CONTROL REPORT
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        Sheet <span className="font-mono font-bold">inproses</span> • Multi-SPK Inspection Matrix
+                      </div>
+                    </div>
+                    <div className="lg:col-span-4 divide-y divide-slate-400">
+                      <div className="grid grid-cols-12 items-center">
+                        <div className="col-span-4 px-3 py-2 bg-slate-100 text-xs font-bold text-slate-700 border-r border-slate-300">
+                          PQCR No
+                        </div>
+                        <div className="col-span-8">
                           {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono font-bold`}>
+                            <div className="px-3 py-2 text-sm font-mono font-bold text-slate-900">
                               {viewDraft.controlNumber || selectedQc?.inspectionNumber || '-'}
                             </div>
                           ) : (
                             <input
                               type="text"
-                              placeholder="PQCR-XXXX (auto jika kosong)"
+                              placeholder="Kosongkan untuk auto (PQCR/YYYYMM/...)"
                               value={viewDraft.controlNumber}
                               onChange={(e) =>
                                 setDraft({ ...viewDraft, controlNumber: e.target.value })
                               }
-                              className={`${EXCEL_CELL.input} font-mono`}
+                              className="w-full px-3 py-2 text-sm font-mono focus:outline-none focus:bg-blue-50/50"
                             />
                           )}
-                        </td>
-                        <td className={`${EXCEL_CELL.label} w-44`}>Inspection Date</td>
-                        <td className={EXCEL_CELL.value}>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-12 items-center">
+                        <div className="col-span-4 px-3 py-2 bg-slate-100 text-xs font-bold text-slate-700 border-r border-slate-300">
+                          Inspector
+                        </div>
+                        <div className="col-span-8">
                           {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              {viewDraft.inspectionDate || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="date"
-                              value={viewDraft.inspectionDate}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, inspectionDate: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>No. SPK</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono font-semibold`}>
-                              {viewDraft.spkNo || selectedQc?.spkNumber || '-'}
-                            </div>
-                          ) : (
-                            <select
-                              value={viewDraft.productionPlanId}
-                              onChange={(e) => {
-                                const pl = plans.find((x) => x.id === e.target.value);
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  productionPlanId: e.target.value,
-                                  itemId: pl?.itemId || prev.itemId,
-                                  spkNo: pl?.spkNumber || prev.spkNo,
-                                  productNoPo: pl?.itemCode || pl?.itemName || prev.productNoPo,
-                                  machineSlitter: pl?.machineLine || prev.machineSlitter,
-                                  operatorName: pl?.operatorName || prev.operatorName,
-                                }));
-                              }}
-                              className={EXCEL_CELL.input}
-                            >
-                              <option value="">-- Pilih SPK Produksi --</option>
-                              {plans.map((pl) => (
-                                <option key={pl.id} value={pl.id}>
-                                  {pl.spkNumber} — {pl.itemName}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>Customer Name</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={EXCEL_CELL.readValue}>
-                              {viewDraft.customerName || '-'}
+                            <div className="px-3 py-2 text-sm font-semibold text-slate-900">
+                              {viewDraft.signInspector || selectedQc?.inspectorName || '-'}
                             </div>
                           ) : (
                             <input
                               type="text"
-                              list="qc-mdm-customers-list"
-                              placeholder="Nama Customer..."
-                              value={viewDraft.customerName}
+                              placeholder="Nama Inspector..."
+                              value={viewDraft.signInspector}
                               onChange={(e) =>
-                                setDraft({ ...viewDraft, customerName: e.target.value })
+                                setDraft({ ...viewDraft, signInspector: e.target.value })
                               }
-                              className={EXCEL_CELL.input}
+                              className="w-full px-3 py-2 text-sm font-medium focus:outline-none focus:bg-blue-50/50"
                             />
                           )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Product No (PO)</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              {viewDraft.productNoPo || selectedQc?.itemCode || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="Product No sesuai PO..."
-                              value={viewDraft.productNoPo}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, productNoPo: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>Size (PO)</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              {viewDraft.sizePo || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="cth: 12mm x 50m"
-                              value={viewDraft.sizePo}
-                              onChange={(e) => setDraft({ ...viewDraft, sizePo: e.target.value })}
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Product No Bahan Baku</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              {viewDraft.productNoRm || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="Kode Bahan Baku (Jumbo Roll)..."
-                              value={viewDraft.productNoRm}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, productNoRm: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>Lot</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div
-                              className={`${EXCEL_CELL.readValue} font-mono font-bold text-blue-700`}
-                            >
-                              {viewDraft.lotNumber || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="No. LOT"
-                              value={viewDraft.lotNumber}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, lotNumber: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Label Kuning FG (Barcode)</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              {viewDraft.labelKuningFg || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="Scan / isi kode Label Kuning FG..."
-                              value={viewDraft.labelKuningFg}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, labelKuningFg: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>Process Name</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={EXCEL_CELL.readValue}>
-                              {viewDraft.processName || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="Slitting / Rewinding / Die Cut..."
-                              value={viewDraft.processName}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, processName: e.target.value })
-                              }
-                              className={EXCEL_CELL.input}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Operator</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={EXCEL_CELL.readValue}>
-                              {viewDraft.operatorName || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="Nama Operator..."
-                              value={viewDraft.operatorName}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, operatorName: e.target.value })
-                              }
-                              className={EXCEL_CELL.input}
-                            />
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>Machine / Slitter</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              {viewDraft.machineSlitter || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="Mesin / Slitter No..."
-                              value={viewDraft.machineSlitter}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, machineSlitter: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Judgment</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={EXCEL_CELL.readValue}>
-                              {renderBadge(selectedQc?.status || 'HOLD')}
-                            </div>
-                          ) : (
-                            <select
-                              value={viewDraft.status}
-                              onChange={(e) => {
-                                const st = e.target.value;
-                                setDraft({
-                                  ...viewDraft,
-                                  status: st,
-                                  routeToRework: st === 'REWORK' ? true : viewDraft.routeToRework,
-                                });
-                              }}
-                              className={`${EXCEL_CELL.input} font-bold`}
-                            >
-                              <option value="PASSED">PASSED</option>
-                              <option value="REWORK">REWORK</option>
-                              <option value="FAILED">FAILED</option>
-                              <option value="HOLD">HOLD</option>
-                            </select>
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>Routing Rework (4.5.2)</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={EXCEL_CELL.readValue}>
-                              {selectedQc?.routedToRework ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-xs font-bold">
-                                  <RotateCcw className="w-3.5 h-3.5" /> Dikirim ke Rework
-                                </span>
-                              ) : (
-                                'Tidak'
-                              )}
-                            </div>
-                          ) : (
-                            <label className="flex items-center gap-2 px-3 py-2.5 text-sm font-bold text-indigo-700 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={viewDraft.routeToRework}
-                                onChange={(e) =>
-                                  setDraft({ ...viewDraft, routeToRework: e.target.checked })
-                                }
-                              />
-                              <span>Auto-route ke Rework/Repair (4.5.2)</span>
-                            </label>
-                          )}
-                        </td>
-                      </tr>
-                      {!isReadOnly && (
-                        <tr>
-                          <td className={EXCEL_CELL.label}>Instruksi Rework</td>
-                          <td className={EXCEL_CELL.value} colSpan={3}>
-                            <input
-                              type="text"
-                              placeholder="Instruksi Rework/Repair (jika Judgment REWORK / NG)..."
-                              value={viewDraft.reworkInstruction}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, reworkInstruction: e.target.value })
-                              }
-                              className={EXCEL_CELL.input}
-                            />
-                          </td>
-                        </tr>
-                      )}
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Sample / Pass / Fail</td>
-                        <td className={EXCEL_CELL.value} colSpan={3}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              Sample: <strong>{selectedQc?.sampleSizeQty}</strong> • Pass:{' '}
-                              <strong className="text-emerald-700">{selectedQc?.passQty}</strong> •
-                              Fail: <strong className="text-rose-600">{selectedQc?.failQty}</strong>
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-3 divide-x divide-slate-300">
-                              <label className="flex items-center px-3 gap-2">
-                                <span className="text-xs font-bold text-slate-500">Sample:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={viewDraft.sampleSizeQty}
-                                  onChange={(e) =>
-                                    setDraft({ ...viewDraft, sampleSizeQty: Number(e.target.value) })
-                                  }
-                                  className="w-full py-2 text-sm font-mono text-right focus:outline-none"
-                                />
-                              </label>
-                              <label className="flex items-center px-3 gap-2">
-                                <span className="text-xs font-bold text-emerald-700">Pass:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={viewDraft.passQty}
-                                  onChange={(e) =>
-                                    setDraft({ ...viewDraft, passQty: Number(e.target.value) })
-                                  }
-                                  className="w-full py-2 text-sm font-mono text-right font-bold text-emerald-700 focus:outline-none"
-                                />
-                              </label>
-                              <label className="flex items-center px-3 gap-2">
-                                <span className="text-xs font-bold text-rose-600">Fail:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={viewDraft.failQty}
-                                  onChange={(e) =>
-                                    setDraft({ ...viewDraft, failQty: Number(e.target.value) })
-                                  }
-                                  className="w-full py-2 text-sm font-mono text-right font-bold text-rose-600 focus:outline-none"
-                                />
-                              </label>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
 
-              {/* PQC Rev.6 Inspection Grid */}
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    B. Rev.6 Inspection Grid — Size &amp; 9 Visual Checks (Klik sel untuk toggle ✓ OK / ✗ NG)
+                {/* Toolbar Multi-SPK + Live Auto-Summary */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 font-bold">
+                      {viewDraft.pqcrEntries.length} SPK
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
+                      Total {allSamples.length} Sample:
+                      <strong className="text-emerald-700 ml-1">{okSamples} OK</strong>
+                      {reworkSamples > 0 && (
+                        <strong className="text-indigo-700 ml-1.5">• {reworkSamples} REWORK</strong>
+                      )}
+                      {ngSamples > 0 && (
+                        <strong className="text-rose-600 ml-1.5">• {ngSamples} NG</strong>
+                      )}
+                    </span>
+                    <span className="text-slate-500">
+                      Status akhir &amp; tiket Rework (4.5.2) dihitung otomatis oleh sistem dari Judgment tiap sample.
+                    </span>
                   </div>
                   {!isReadOnly && (
                     <button
                       type="button"
-                      onClick={() =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          pqcSamples: [
-                            ...prev.pqcSamples,
-                            createPqcSampleRow(prev.pqcSamples.length + 1),
-                          ],
-                        }))
-                      }
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                      onClick={addPqcrEntry}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-xs cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5" /> Tambah Sample
+                      <Plus className="w-4 h-4" /> Tambah SPK
                     </button>
                   )}
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-xs">
+                {/* 21-Column Exact Excel Matrix (A..U, Header #6D9EEB) */}
+                <div className="overflow-x-auto border border-slate-400 rounded-lg shadow-2xs">
+                  <table className="w-full border-collapse text-sm">
                     <thead>
-                      <tr className="bg-slate-200/80 text-[11px] font-bold text-slate-700 uppercase">
+                      <tr className="bg-[#6D9EEB] text-slate-900 text-xs font-bold">
                         <th
                           rowSpan={2}
-                          className="border border-slate-300 px-2 py-2 text-center w-16"
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[220px]"
+                        >
+                          No SPK
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[160px]"
+                        >
+                          Customer Name
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[140px]"
+                        >
+                          Product No (PO)
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[125px]"
+                        >
+                          Size (PO)
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[155px]"
+                        >
+                          Product No Bahan Baku
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[120px]"
+                        >
+                          Lot
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[165px]"
+                        >
+                          Label Kuning FG (Barcode)
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2 py-2 text-center w-16"
                         >
                           Sample No.
                         </th>
                         <th
                           colSpan={3}
-                          className="border border-slate-300 px-2 py-1.5 text-center bg-blue-50 text-blue-800"
+                          className="border border-slate-500 px-2 py-1.5 text-center"
                         >
-                          Size Measurement
+                          Size
                         </th>
                         <th
                           colSpan={9}
-                          className="border border-slate-300 px-2 py-1.5 text-center bg-emerald-50 text-emerald-800"
+                          className="border border-slate-500 px-2 py-1.5 text-center"
                         >
-                          Visual Check (✓ OK / ✗ NG)
+                          Visual check
                         </th>
                         <th
                           rowSpan={2}
-                          className="border border-slate-300 px-2 py-2 text-center w-20"
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[115px]"
                         >
-                          Result
+                          Judgment
                         </th>
-                        {!isReadOnly && (
-                          <th
-                            rowSpan={2}
-                            className="border border-slate-300 px-2 py-2 text-center w-12"
-                          >
-                            Del
-                          </th>
-                        )}
                       </tr>
-                      <tr className="bg-slate-100 text-[11px] font-bold text-slate-700">
-                        <th className="border border-slate-300 px-2 py-1.5 text-center min-w-[82px]">
+                      <tr className="bg-[#6D9EEB]/90 text-slate-900 text-xs font-bold">
+                        <th className="border border-slate-500 px-2 py-1.5 text-center min-w-[88px]">
                           Lebar (mm)
                         </th>
-                        <th className="border border-slate-300 px-2 py-1.5 text-center min-w-[82px]">
+                        <th className="border border-slate-500 px-2 py-1.5 text-center min-w-[88px]">
                           Panjang (m)
                         </th>
-                        <th className="border border-slate-300 px-2 py-1.5 text-center min-w-[90px]">
+                        <th className="border border-slate-500 px-2 py-1.5 text-center min-w-[96px]">
                           Diameter (mm)
                         </th>
                         {PQC_VISUAL_CHECKS.map((vc) => (
                           <th
                             key={vc.key}
                             title={vc.label}
-                            className="border border-slate-300 px-1.5 py-1.5 text-center min-w-[76px]"
+                            className="border border-slate-500 px-2 py-1.5 text-center min-w-[86px]"
                           >
                             {vc.shortLabel}
                           </th>
@@ -2328,132 +2170,390 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                       </tr>
                     </thead>
                     <tbody>
-                      {viewDraft.pqcSamples.map((row, idx) => (
-                        <tr key={idx} className="hover:bg-blue-50/20">
-                          <td className="border border-slate-300 px-2 py-1.5 text-center font-mono font-bold text-slate-700 bg-slate-50">
-                            {row.sampleNo}
-                          </td>
-                          <td className="border border-slate-300 p-0 bg-white">
-                            {isReadOnly ? (
-                              <div className="px-2 py-1.5 text-center font-mono">
-                                {row.lebarMm || '-'}
-                              </div>
-                            ) : (
-                              <input
-                                type="text"
-                                placeholder="mm"
-                                value={row.lebarMm}
-                                onChange={(e) => updatePqcSample(idx, { lebarMm: e.target.value })}
-                                className="w-full px-2 py-1.5 text-xs font-mono text-center focus:outline-none focus:bg-blue-50/60"
-                              />
-                            )}
-                          </td>
-                          <td className="border border-slate-300 p-0 bg-white">
-                            {isReadOnly ? (
-                              <div className="px-2 py-1.5 text-center font-mono">
-                                {row.panjangM || '-'}
-                              </div>
-                            ) : (
-                              <input
-                                type="text"
-                                placeholder="m"
-                                value={row.panjangM}
-                                onChange={(e) => updatePqcSample(idx, { panjangM: e.target.value })}
-                                className="w-full px-2 py-1.5 text-xs font-mono text-center focus:outline-none focus:bg-blue-50/60"
-                              />
-                            )}
-                          </td>
-                          <td className="border border-slate-300 p-0 bg-white">
-                            {isReadOnly ? (
-                              <div className="px-2 py-1.5 text-center font-mono">
-                                {row.diameterMm || '-'}
-                              </div>
-                            ) : (
-                              <input
-                                type="text"
-                                placeholder="mm"
-                                value={row.diameterMm}
-                                onChange={(e) =>
-                                  updatePqcSample(idx, { diameterMm: e.target.value })
-                                }
-                                className="w-full px-2 py-1.5 text-xs font-mono text-center focus:outline-none focus:bg-blue-50/60"
-                              />
-                            )}
-                          </td>
-                          {PQC_VISUAL_CHECKS.map((vc) => {
-                            const val = row.visual[vc.key];
-                            return (
-                              <td
-                                key={vc.key}
-                                className="border border-slate-300 p-1 text-center bg-white"
-                              >
-                                {isReadOnly ? (
-                                  renderCheckPill(val)
-                                ) : (
-                                  <button
-                                    type="button"
-                                    title={`${vc.label}: klik untuk ubah OK/NG`}
-                                    onClick={() => togglePqcVisual(idx, vc.key)}
-                                    className={`w-full py-1 rounded text-[11px] font-bold cursor-pointer transition-colors ${
-                                      val === 'OK'
-                                        ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                                        : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
-                                    }`}
-                                  >
-                                    {val === 'OK' ? '✓ OK' : '✗ NG'}
-                                  </button>
-                                )}
-                              </td>
-                            );
-                          })}
-                          <td className="border border-slate-300 p-1 text-center bg-white">
-                            {isReadOnly ? (
-                              renderCheckPill(row.result)
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updatePqcSample(idx, {
-                                    result: row.result === 'OK' ? 'NG' : 'OK',
-                                  })
-                                }
-                                className={`w-full py-1 rounded text-xs font-bold cursor-pointer ${
-                                  row.result === 'OK'
-                                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                    : 'bg-rose-600 text-white hover:bg-rose-700'
-                                }`}
-                              >
-                                {row.result}
-                              </button>
-                            )}
-                          </td>
-                          {!isReadOnly && (
-                            <td className="border border-slate-300 px-1 py-1 text-center bg-white">
-                              <button
-                                type="button"
-                                disabled={viewDraft.pqcSamples.length <= 1}
-                                onClick={() =>
-                                  setDraft((prev) => ({
-                                    ...prev,
-                                    pqcSamples: prev.pqcSamples
-                                      .filter((_, i) => i !== idx)
-                                      .map((s, ni) => ({ ...s, sampleNo: ni + 1 })),
-                                  }))
-                                }
-                                className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer disabled:opacity-30"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          )}
-                        </tr>
-                      ))}
+                      {viewDraft.pqcrEntries.map((entry, eIdx) => {
+                        const entryHasRework = entry.samples.some(
+                          (s) => String(s.judgment).toUpperCase() === 'REWORK'
+                        );
+                        return (
+                          <React.Fragment key={eIdx}>
+                            {entry.samples.map((smp, sIdx) => {
+                              const isFirstRowOfSpk = sIdx === 0;
+                              const isNewSetBoundary = sIdx > 0 && sIdx % 3 === 0;
+                              const judgmentVal = String(smp.judgment || 'OK').toUpperCase() as PqcJudgmentVal;
+
+                              return (
+                                <tr
+                                  key={`${eIdx}-${sIdx}`}
+                                  className={`hover:bg-blue-50/30 ${
+                                    isFirstRowOfSpk && eIdx > 0
+                                      ? 'border-t-2 border-t-slate-600'
+                                      : isNewSetBoundary
+                                      ? 'border-t-2 border-t-slate-300'
+                                      : ''
+                                  }`}
+                                >
+                                  {/* Column A: No SPK (vertically merged across all sample rows of this SPK block) */}
+                                  {isFirstRowOfSpk && (
+                                    <td
+                                      rowSpan={entry.samples.length}
+                                      className="border border-slate-400 p-2 align-top bg-slate-50/80"
+                                    >
+                                      <div className="space-y-2">
+                                        <div className="flex items-center justify-between gap-1">
+                                          <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
+                                            SPK #{eIdx + 1}
+                                          </span>
+                                          {!isReadOnly && viewDraft.pqcrEntries.length > 1 && (
+                                            <button
+                                              type="button"
+                                              onClick={() => removePqcrEntry(eIdx)}
+                                              title="Hapus blok SPK ini"
+                                              className="p-1 rounded text-rose-600 hover:bg-rose-100 cursor-pointer"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        {isReadOnly ? (
+                                          <div className="font-mono font-bold text-slate-900 text-sm">
+                                            {entry.spkNumber || '-'}
+                                          </div>
+                                        ) : (
+                                          <select
+                                            value={entry.productionPlanId || ''}
+                                            onChange={(e) =>
+                                              selectSpkForPqcrEntry(eIdx, e.target.value)
+                                            }
+                                            className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-sm font-mono font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                          >
+                                            <option value="">-- Pilih No SPK --</option>
+                                            {spks.map((spk) => (
+                                              <option key={spk.id} value={spk.id}>
+                                                {spk.spkNumber} — {spk.customerName || spk.itemName || '-'}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        )}
+
+                                        {!isReadOnly && (
+                                          <div className="flex flex-wrap gap-1 pt-1">
+                                            <button
+                                              type="button"
+                                              onClick={() => addPqcrSampleSet(eIdx)}
+                                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs font-bold cursor-pointer"
+                                            >
+                                              <Plus className="w-3 h-3" /> Set Sample (1–3)
+                                            </button>
+                                            {entry.samples.length > 3 && (
+                                              <button
+                                                type="button"
+                                                onClick={() => removeLastPqcrSampleSet(eIdx)}
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold cursor-pointer"
+                                              >
+                                                -3 Baris
+                                              </button>
+                                            )}
+                                          </div>
+                                        )}
+
+                                        {entryHasRework && (
+                                          <div className="mt-2 p-2 rounded bg-indigo-50 border border-indigo-200 space-y-1">
+                                            <div className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-800">
+                                              <RotateCcw className="w-3 h-3" /> Auto-tiket Rework (4.5.2)
+                                            </div>
+                                            {isReadOnly ? (
+                                              entry.reworkInstruction && (
+                                                <div className="text-xs text-indigo-900">
+                                                  {entry.reworkInstruction}
+                                                </div>
+                                              )
+                                            ) : (
+                                              <input
+                                                type="text"
+                                                placeholder="Instruksi Rework (opsional)..."
+                                                value={entry.reworkInstruction || ''}
+                                                onChange={(e) =>
+                                                  updatePqcrEntryField(eIdx, {
+                                                    reworkInstruction: e.target.value,
+                                                  })
+                                                }
+                                                className="w-full px-2 py-1 rounded border border-indigo-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                              />
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </td>
+                                  )}
+
+                                  {/* Column B: Customer Name */}
+                                  <td className="border border-slate-300 p-0 bg-white">
+                                    {isReadOnly ? (
+                                      <div className="px-2.5 py-2 text-sm">
+                                        {smp.customerName || '-'}
+                                      </div>
+                                    ) : (
+                                      <input
+                                        type="text"
+                                        list="qc-mdm-customers-list"
+                                        placeholder="Customer..."
+                                        value={smp.customerName || ''}
+                                        onChange={(e) =>
+                                          updatePqcrSample(eIdx, sIdx, {
+                                            customerName: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2.5 py-2 text-sm focus:outline-none focus:bg-blue-50/60"
+                                      />
+                                    )}
+                                  </td>
+
+                                  {/* Column C: Product No (PO) */}
+                                  <td className="border border-slate-300 p-0 bg-white">
+                                    {isReadOnly ? (
+                                      <div className="px-2.5 py-2 text-sm font-mono">
+                                        {smp.productNoPo || '-'}
+                                      </div>
+                                    ) : (
+                                      <input
+                                        type="text"
+                                        placeholder="Product No PO"
+                                        value={smp.productNoPo || ''}
+                                        onChange={(e) =>
+                                          updatePqcrSample(eIdx, sIdx, {
+                                            productNoPo: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2.5 py-2 text-sm font-mono focus:outline-none focus:bg-blue-50/60"
+                                      />
+                                    )}
+                                  </td>
+
+                                  {/* Column D: Size (PO) */}
+                                  <td className="border border-slate-300 p-0 bg-white">
+                                    {isReadOnly ? (
+                                      <div className="px-2.5 py-2 text-sm font-mono">
+                                        {smp.sizePo || '-'}
+                                      </div>
+                                    ) : (
+                                      <input
+                                        type="text"
+                                        placeholder="cth: 12mm x 50m"
+                                        value={smp.sizePo || ''}
+                                        onChange={(e) =>
+                                          updatePqcrSample(eIdx, sIdx, {
+                                            sizePo: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2.5 py-2 text-sm font-mono focus:outline-none focus:bg-blue-50/60"
+                                      />
+                                    )}
+                                  </td>
+
+                                  {/* Column E: Product No Bahan Baku */}
+                                  <td className="border border-slate-300 p-0 bg-white">
+                                    {isReadOnly ? (
+                                      <div className="px-2.5 py-2 text-sm font-mono">
+                                        {smp.rmProductCode || '-'}
+                                      </div>
+                                    ) : (
+                                      <input
+                                        type="text"
+                                        placeholder="Kode Bahan Baku"
+                                        value={smp.rmProductCode || ''}
+                                        onChange={(e) =>
+                                          updatePqcrSample(eIdx, sIdx, {
+                                            rmProductCode: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2.5 py-2 text-sm font-mono focus:outline-none focus:bg-blue-50/60"
+                                      />
+                                    )}
+                                  </td>
+
+                                  {/* Column F: Lot */}
+                                  <td className="border border-slate-300 p-0 bg-white">
+                                    {isReadOnly ? (
+                                      <div className="px-2.5 py-2 text-sm font-mono font-semibold text-blue-700">
+                                        {smp.lotNumber || '-'}
+                                      </div>
+                                    ) : (
+                                      <input
+                                        type="text"
+                                        placeholder="No. Lot"
+                                        value={smp.lotNumber || ''}
+                                        onChange={(e) =>
+                                          updatePqcrSample(eIdx, sIdx, {
+                                            lotNumber: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2.5 py-2 text-sm font-mono focus:outline-none focus:bg-blue-50/60"
+                                      />
+                                    )}
+                                  </td>
+
+                                  {/* Column G: Label Kuning FG (Barcode) */}
+                                  <td className="border border-slate-300 p-0 bg-white">
+                                    {isReadOnly ? (
+                                      <div className="px-2.5 py-2 text-sm font-mono">
+                                        {smp.fgYellowLabelBarcode || '-'}
+                                      </div>
+                                    ) : (
+                                      <input
+                                        type="text"
+                                        placeholder="Barcode Label Kuning"
+                                        value={smp.fgYellowLabelBarcode || ''}
+                                        onChange={(e) =>
+                                          updatePqcrSample(eIdx, sIdx, {
+                                            fgYellowLabelBarcode: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2.5 py-2 text-sm font-mono focus:outline-none focus:bg-blue-50/60"
+                                      />
+                                    )}
+                                  </td>
+
+                                  {/* Column H: Sample No. (1, 2, 3) */}
+                                  <td className="border border-slate-300 px-2 py-2 text-center font-mono font-bold text-slate-800 bg-slate-50">
+                                    {smp.sampleNo}
+                                  </td>
+
+                                  {/* Columns I, J, K: Size (Lebar mm, Panjang m, Diameter mm) */}
+                                  <td className="border border-slate-300 p-0 bg-white">
+                                    {isReadOnly ? (
+                                      <div className="px-2 py-2 text-center font-mono text-sm">
+                                        {smp.widthMm ?? '-'}
+                                      </div>
+                                    ) : (
+                                      <input
+                                        type="text"
+                                        placeholder="mm"
+                                        value={smp.widthMm ?? ''}
+                                        onChange={(e) =>
+                                          updatePqcrSample(eIdx, sIdx, {
+                                            widthMm: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2 py-2 text-sm font-mono text-center focus:outline-none focus:bg-blue-50/60"
+                                      />
+                                    )}
+                                  </td>
+                                  <td className="border border-slate-300 p-0 bg-white">
+                                    {isReadOnly ? (
+                                      <div className="px-2 py-2 text-center font-mono text-sm">
+                                        {smp.lengthM ?? '-'}
+                                      </div>
+                                    ) : (
+                                      <input
+                                        type="text"
+                                        placeholder="m"
+                                        value={smp.lengthM ?? ''}
+                                        onChange={(e) =>
+                                          updatePqcrSample(eIdx, sIdx, {
+                                            lengthM: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2 py-2 text-sm font-mono text-center focus:outline-none focus:bg-blue-50/60"
+                                      />
+                                    )}
+                                  </td>
+                                  <td className="border border-slate-300 p-0 bg-white">
+                                    {isReadOnly ? (
+                                      <div className="px-2 py-2 text-center font-mono text-sm">
+                                        {smp.diameterMm ?? '-'}
+                                      </div>
+                                    ) : (
+                                      <input
+                                        type="text"
+                                        placeholder="mm"
+                                        value={smp.diameterMm ?? ''}
+                                        onChange={(e) =>
+                                          updatePqcrSample(eIdx, sIdx, {
+                                            diameterMm: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2 py-2 text-sm font-mono text-center focus:outline-none focus:bg-blue-50/60"
+                                      />
+                                    )}
+                                  </td>
+
+                                  {/* Columns L..T: 9 Visual Checks */}
+                                  {PQC_VISUAL_CHECKS.map((vc) => {
+                                    const val = String(smp[vc.key] || 'OK').toUpperCase();
+                                    return (
+                                      <td
+                                        key={vc.key}
+                                        className="border border-slate-300 p-1 text-center bg-white"
+                                      >
+                                        {isReadOnly ? (
+                                          renderCheckPill(val)
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            title={`${vc.label}: klik untuk ubah OK/NG`}
+                                            onClick={() => togglePqcrVisual(eIdx, sIdx, vc.key)}
+                                            className={`w-full py-1.5 rounded text-xs font-bold cursor-pointer transition-colors ${
+                                              val === 'OK'
+                                                ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                                : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
+                                            }`}
+                                          >
+                                            {val === 'OK' ? '✓ OK' : '✗ NG'}
+                                          </button>
+                                        )}
+                                      </td>
+                                    );
+                                  })}
+
+                                  {/* Column U: Judgment (OK | REWORK | NG) */}
+                                  <td className="border border-slate-300 p-1 text-center bg-white">
+                                    {isReadOnly ? (
+                                      <span
+                                        className={`inline-block px-2.5 py-1 rounded text-xs font-bold ${
+                                          judgmentVal === 'OK'
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : judgmentVal === 'REWORK'
+                                            ? 'bg-indigo-100 text-indigo-800'
+                                            : 'bg-rose-100 text-rose-800'
+                                        }`}
+                                      >
+                                        {judgmentVal}
+                                      </span>
+                                    ) : (
+                                      <select
+                                        value={judgmentVal}
+                                        onChange={(e) =>
+                                          updatePqcrSample(eIdx, sIdx, {
+                                            judgment: e.target.value as PqcJudgmentVal,
+                                          })
+                                        }
+                                        className={`w-full px-2 py-1.5 rounded text-xs font-bold cursor-pointer border focus:outline-none ${
+                                          judgmentVal === 'OK'
+                                            ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                            : judgmentVal === 'REWORK'
+                                            ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                                            : 'bg-rose-50 border-rose-300 text-rose-800'
+                                        }`}
+                                      >
+                                        <option value="OK">OK</option>
+                                        <option value="REWORK">REWORK</option>
+                                        <option value="NG">NG</option>
+                                      </select>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </React.Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               </div>
-            </>
-          )}
+            );
+          })()}
 
           {/* ═══════════════ 3. OQC: RM-QC-103 - OQCR (Rev.4-071022) ═══════════════ */}
           {qcType === 'OQC' && (
@@ -2908,6 +3008,7 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                       </td>
                     </tr>
                   )}
+                  {qcType !== 'PQC' && (
                   <tr>
                     <td className={`${EXCEL_CELL.label} w-36`}>Inspector</td>
                     <td className={EXCEL_CELL.value}>
@@ -2960,6 +3061,7 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                       )}
                     </td>
                   </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -3064,21 +3166,27 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-100/80 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
-                  <th className="px-4 py-3 border-r border-slate-200">Control No &amp; Tgl</th>
                   <th className="px-4 py-3 border-r border-slate-200">
-                    Produk, {qcType === 'PQC' ? 'SPK' : 'Batch'} &amp; LOT
+                    {qcType === 'PQC' ? 'PQCR No & Inspector' : 'Control No & Tgl'}
+                  </th>
+                  <th className="px-4 py-3 border-r border-slate-200">
+                    {qcType === 'PQC'
+                      ? 'Daftar No. SPK'
+                      : 'Produk, Batch & LOT'}
                   </th>
                   <th className="px-4 py-3 border-r border-slate-200">
                     {qcType === 'IQC'
-                      ? 'Supplier & Standar TDS'
+                      ? 'Supplier & Dokumen'
                       : qcType === 'OQC'
                       ? 'Customer, DO & No. COA'
-                      : 'Mesin, Proses & Rework'}
+                      : 'Ringkasan SPK & Rework'}
                   </th>
                   <th className="px-4 py-3 border-r border-slate-200 text-center">
-                    Sample / Pass / Fail
+                    {qcType === 'PQC' ? 'Total Sample (OK / Fail)' : 'Sample / Pass / Fail'}
                   </th>
-                  <th className="px-4 py-3 border-r border-slate-200 text-center">Judgement</th>
+                  <th className="px-4 py-3 border-r border-slate-200 text-center">
+                    {qcType === 'PQC' ? 'Status' : 'Judgement'}
+                  </th>
                   <th className="px-4 py-3 text-right">Aksi</th>
                 </tr>
               </thead>
@@ -3120,15 +3228,33 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                           </div>
                         </td>
                         <td className="px-4 py-3 border-r border-slate-100">
-                          <div className="font-semibold text-slate-800">
-                            {strVal(d, 'product_name', row.itemName || '-')}
-                          </div>
-                          <div className="text-xs font-mono text-blue-700">
-                            {qcType === 'PQC' && (strVal(d, 'spk_no', row.spkNumber || ''))
-                              ? `${strVal(d, 'spk_no', row.spkNumber || '')} • `
-                              : ''}
-                            LOT: {row.lotNumber || '-'}
-                          </div>
+                          {qcType === 'PQC' ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 text-xs font-bold">
+                                {row.totalSpk ?? (row.spkNumbers?.length || 1)} SPK
+                              </span>
+                              {(row.spkNumbers && row.spkNumbers.length > 0
+                                ? row.spkNumbers
+                                : [strVal(d, 'spk_no', row.spkNumber || '-')]
+                              ).map((spkNo, sIdx) => (
+                                <span
+                                  key={`${row.id}-spk-${sIdx}`}
+                                  className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-xs font-semibold"
+                                >
+                                  {spkNo}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <>
+                              <div className="font-semibold text-slate-800">
+                                {strVal(d, 'product_name', row.itemName || '-')}
+                              </div>
+                              <div className="text-xs font-mono text-blue-700">
+                                LOT: {row.lotNumber || '-'}
+                              </div>
+                            </>
+                          )}
                         </td>
                         <td className="px-4 py-3 border-r border-slate-100">
                           {qcType === 'IQC' && (
@@ -3136,8 +3262,13 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                               <div className="font-medium text-slate-800">
                                 {strVal(d, 'supplier_name', '-')}
                               </div>
-                              <div className="text-xs text-slate-500">
-                                TDS: {row.tdsStandard || '-'}
+                              <div className="text-xs text-slate-500 font-mono">
+                                {[
+                                  strVal(d, 'purchase_number') ? `PO: ${strVal(d, 'purchase_number')}` : '',
+                                  strVal(d, 'log_number') ? `LOG: ${strVal(d, 'log_number')}` : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' • ') || '-'}
                               </div>
                             </div>
                           )}
@@ -3153,25 +3284,21 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                             </div>
                           )}
                           {qcType === 'PQC' && (
-                            <div className="space-y-0.5">
-                              <div className="text-xs font-medium text-slate-700">
-                                {strVal(d, 'process_name', '-')} •{' '}
-                                <span className="font-mono">
-                                  {strVal(d, 'machine_slitter', '-')}
+                            <div className="space-y-1">
+                              <div className="text-xs text-slate-600">
+                                {row.pqcrEntries && row.pqcrEntries.length > 0
+                                  ? row.pqcrEntries
+                                      .map((e) => e.customerName)
+                                      .filter(Boolean)
+                                      .slice(0, 3)
+                                      .join(', ') || '-'
+                                  : row.customerName || '-'}
+                              </div>
+                              {row.routedToRework && (
+                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-xs font-bold">
+                                  <RotateCcw className="w-3 h-3" /> → Rework
                                 </span>
-                              </div>
-                              <div className="flex items-center gap-1.5">
-                                {row.routedToRework && (
-                                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-xs font-bold">
-                                    <RotateCcw className="w-3 h-3" /> → Rework
-                                  </span>
-                                )}
-                                {strVal(d, 'operator_name') && (
-                                  <span className="text-xs text-slate-500">
-                                    Op: {strVal(d, 'operator_name')}
-                                  </span>
-                                )}
-                              </div>
+                              )}
                             </div>
                           )}
                         </td>
