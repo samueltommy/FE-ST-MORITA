@@ -18,6 +18,7 @@ import type {
   ProductDevelopment,
   PQCREntry,
   PQCRSampleRow,
+  OQCREntry,
   QCInspectionRecord,
   QCType,
   ReworkOrder,
@@ -1095,6 +1096,30 @@ function normalizePqcrEntries(raw: any): PQCREntry[] {
   }));
 }
 
+function normalizeOqcrEntries(raw: any): OQCREntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((e: any, idx: number) => ({
+    no: Number(e?.no ?? idx + 1),
+    doNumber: e?.doNumber ?? e?.do_number ?? '',
+    customerName: e?.customerName ?? e?.customer_name ?? '',
+    salesPersonName: e?.salesPersonName ?? e?.sales_person_name ?? '',
+    stockInventoryId: e?.stockInventoryId || e?.stock_inventory_id ? String(e?.stockInventoryId || e?.stock_inventory_id) : null,
+    itemId: e?.itemId || e?.item_id ? String(e?.itemId || e?.item_id) : null,
+    productCode: e?.productCode ?? e?.product_code ?? '',
+    productName: e?.productName ?? e?.product_name ?? '',
+    lotNumber: e?.lotNumber ?? e?.lot_number ?? '',
+    quantity: Number(e?.quantity ?? 0),
+    box: String(e?.box || 'OK').toUpperCase(),
+    goods: String(e?.goods || 'OK').toUpperCase(),
+    packing: String(e?.packing || 'OK').toUpperCase(),
+    label: String(e?.label || 'OK').toUpperCase(),
+    qcPass: String(e?.qcPass ?? e?.qc_pass ?? 'OK').toUpperCase(),
+    rohs: String(e?.rohs || 'OK').toUpperCase(),
+    colour: String(e?.colour || 'OK').toUpperCase(),
+    judgement: String(e?.judgement || 'OK').toUpperCase(),
+  }));
+}
+
 function normalizeQcInspection(q: any): QCInspectionRecord {
   const inspectionData = q.inspectionData && typeof q.inspectionData === 'object' ? q.inspectionData : {};
   const rawEntries = q.pqcrEntries ?? q.pqcr_entries ?? inspectionData.pqcrEntries ?? inspectionData.pqcr_entries;
@@ -1108,6 +1133,25 @@ function normalizeQcInspection(q: any): QCInspectionRecord {
         ? [String(q.spkNumber)]
         : [];
   const totalSpk = Number(q.totalSpk ?? q.total_spk ?? (pqcrEntries.length || spkNumbers.length));
+
+  const rawOqcr = q.oqcrEntries ?? q.oqcr_entries ?? inspectionData.oqcrEntries ?? inspectionData.oqcr_entries;
+  const oqcrEntries = normalizeOqcrEntries(rawOqcr);
+  const rawDoNumbers = q.doNumbers ?? q.do_numbers;
+  const doNumbers: string[] = Array.isArray(rawDoNumbers)
+    ? rawDoNumbers.map(String).filter(Boolean)
+    : oqcrEntries.length > 0
+      ? Array.from(new Set(oqcrEntries.map((e) => String(e.doNumber || '')).filter(Boolean)))
+      : inspectionData.do_number || inspectionData.doNumber
+        ? [String(inspectionData.do_number || inspectionData.doNumber)]
+        : [];
+  const totalRows = Number(q.totalRows ?? q.total_rows ?? (oqcrEntries.length || 1));
+  const totalQuantity = Number(
+    q.totalQuantity ??
+      q.total_quantity ??
+      (oqcrEntries.length > 0
+        ? oqcrEntries.reduce((acc, r) => acc + (Number(r.quantity) || 0), 0)
+        : Number(inspectionData.quantity || 0))
+  );
 
   return {
     id: String(q.id),
@@ -1124,6 +1168,10 @@ function normalizeQcInspection(q: any): QCInspectionRecord {
     pqcrEntries,
     totalSpk,
     spkNumbers,
+    oqcrEntries,
+    totalRows,
+    doNumbers,
+    totalQuantity,
     lotNumber: q.lotNumber || null,
     checkedBy: String(q.checkedBy || ''),
     inspectorName: q.inspectorName || '-',
@@ -1145,7 +1193,10 @@ export interface QCInspectionPayload {
   qcType: QCType;
   referenceType: 'RECEIPT' | 'PRODUCTION' | 'DO';
   inspectionNumber?: string | null;
+  inspectionDate?: string | null;
   inspectorName?: string | null;
+  supervisorName?: string | null;
+  managerName?: string | null;
   stockInventoryId?: string | null;
   productionPlanId?: string | null;
   itemId?: string | null;
@@ -1160,6 +1211,7 @@ export interface QCInspectionPayload {
   routeToRework?: boolean;
   reworkInstruction?: string | null;
   pqcrEntries?: PQCREntry[];
+  oqcrEntries?: OQCREntry[];
   inspectionData?: Record<string, any>;
   notes?: string | null;
 }

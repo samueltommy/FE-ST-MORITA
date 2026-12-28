@@ -337,6 +337,27 @@ export interface PQCREntry {
   samples: PQCRSampleRow[];
 }
 
+export interface OQCREntry {
+  no?: number;
+  doNumber?: string | null;
+  customerName?: string | null;
+  salesPersonName?: string | null;
+  stockInventoryId?: string | null;
+  itemId?: string | null;
+  productCode?: string | null;
+  productName?: string | null;
+  lotNumber?: string | null;
+  quantity: number;
+  box: 'OK' | 'NG' | string;
+  goods: 'OK' | 'NG' | string;
+  packing: 'OK' | 'NG' | string;
+  label: 'OK' | 'NG' | string;
+  qcPass: 'OK' | 'NG' | string;
+  rohs: 'OK' | 'NG' | string;
+  colour: 'OK' | 'NG' | string;
+  judgement?: 'OK' | 'NG' | 'HOLD' | string;
+}
+
 export interface QCInspectionRecord {
   id: string;
   inspectionNumber?: string | null;
@@ -352,6 +373,10 @@ export interface QCInspectionRecord {
   pqcrEntries?: PQCREntry[];
   totalSpk?: number;
   spkNumbers?: string[];
+  oqcrEntries?: OQCREntry[];
+  totalRows?: number;
+  doNumbers?: string[];
+  totalQuantity?: number;
   lotNumber?: string | null;
   checkedBy: string;
   inspectorName?: string | null;

@@ -29,7 +29,8 @@ import {
   QCInspectionPayload,
 } from '../../services/productionService';
 import { listMdmCustomersApi } from '../../services/financeService';
-import type { QCType, QCInspectionRecord, PQCREntry, PQCRSampleRow } from '../../types/productionQc';
+import { listDeliveryOrdersApi } from '../../services/logisticsService';
+import type { QCType, QCInspectionRecord, PQCREntry, PQCRSampleRow, OQCREntry } from '../../types/productionQc';
 import { ConfirmActionModal } from '../core1_hrd/ConfirmActionModal';
 import { useRBAC } from '../../hooks/useRBAC';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -73,14 +74,8 @@ type PqcVisualKey =
 
 type PqcJudgmentVal = 'OK' | 'REWORK' | 'NG';
 
-type OqcChecklistKey =
-  | 'chk_box'
-  | 'chk_goods'
-  | 'chk_packing'
-  | 'chk_label'
-  | 'chk_qc_pass'
-  | 'chk_rohs'
-  | 'chk_colour';
+type OqcChecklistKey = 'box' | 'goods' | 'packing' | 'label' | 'qcPass' | 'rohs' | 'colour';
+type OqcJudgementVal = 'OK' | 'NG' | 'HOLD';
 
 const PQC_VISUAL_CHECKS: { key: PqcVisualKey; legacyKey: string; label: string; shortLabel: string }[] = [
   { key: 'color', legacyKey: 'warna', label: 'Warna', shortLabel: 'Warna' },
@@ -94,14 +89,14 @@ const PQC_VISUAL_CHECKS: { key: PqcVisualKey; legacyKey: string; label: string; 
   { key: 'packaging', legacyKey: 'kemasan', label: 'Kemasan', shortLabel: 'Kemasan' },
 ];
 
-const OQC_CHECKLISTS: { key: OqcChecklistKey; label: string }[] = [
-  { key: 'chk_box', label: 'Box' },
-  { key: 'chk_goods', label: 'Goods' },
-  { key: 'chk_packing', label: 'Packing' },
-  { key: 'chk_label', label: 'Label' },
-  { key: 'chk_qc_pass', label: 'QC Pass' },
-  { key: 'chk_rohs', label: 'RoHS' },
-  { key: 'chk_colour', label: 'Colour' },
+const OQC_CHECKLISTS: { key: OqcChecklistKey; legacyKey: string; label: string }[] = [
+  { key: 'box', legacyKey: 'chk_box', label: 'Box' },
+  { key: 'goods', legacyKey: 'chk_goods', label: 'Goods' },
+  { key: 'packing', legacyKey: 'chk_packing', label: 'Packing' },
+  { key: 'label', legacyKey: 'chk_label', label: 'Label' },
+  { key: 'qcPass', legacyKey: 'chk_qc_pass', label: 'QC Pass' },
+  { key: 'rohs', legacyKey: 'chk_rohs', label: 'RoHS' },
+  { key: 'colour', legacyKey: 'chk_colour', label: 'Colour' },
 ];
 
 const DOC_META: Record<
@@ -339,15 +334,81 @@ const parsePqcrEntriesFromRecord = (row: QCInspectionRecord): PQCREntry[] => {
   ];
 };
 
-const defaultOqcChecklists = (): Record<OqcChecklistKey, OqcCheckVal> => ({
-  chk_box: 'OK',
-  chk_goods: 'OK',
-  chk_packing: 'OK',
-  chk_label: 'OK',
-  chk_qc_pass: 'OK',
-  chk_rohs: 'OK',
-  chk_colour: 'OK',
+const createDefaultOqcrEntry = (no = 1): OQCREntry => ({
+  no,
+  doNumber: '',
+  customerName: '',
+  salesPersonName: '',
+  stockInventoryId: null,
+  itemId: null,
+  productCode: '',
+  productName: '',
+  lotNumber: '',
+  quantity: 0,
+  box: 'OK',
+  goods: 'OK',
+  packing: 'OK',
+  label: 'OK',
+  qcPass: 'OK',
+  rohs: 'OK',
+  colour: 'OK',
+  judgement: 'OK',
 });
+
+const parseOqcrEntriesFromRecord = (row: QCInspectionRecord): OQCREntry[] => {
+  if (Array.isArray(row.oqcrEntries) && row.oqcrEntries.length > 0) {
+    return row.oqcrEntries.map((e, idx) => ({
+      no: e.no ?? idx + 1,
+      doNumber: e.doNumber || '',
+      customerName: e.customerName || '',
+      salesPersonName: e.salesPersonName || '',
+      stockInventoryId: e.stockInventoryId || null,
+      itemId: e.itemId || null,
+      productCode: e.productCode || '',
+      productName: e.productName || '',
+      lotNumber: e.lotNumber || '',
+      quantity: Number(e.quantity ?? 0),
+      box: String(e.box || 'OK').toUpperCase(),
+      goods: String(e.goods || 'OK').toUpperCase(),
+      packing: String(e.packing || 'OK').toUpperCase(),
+      label: String(e.label || 'OK').toUpperCase(),
+      qcPass: String(e.qcPass || 'OK').toUpperCase(),
+      rohs: String(e.rohs || 'OK').toUpperCase(),
+      colour: String(e.colour || 'OK').toUpperCase(),
+      judgement: String(e.judgement || 'OK').toUpperCase(),
+    }));
+  }
+
+  // Fallback for legacy single-row OQC records
+  const d = row.inspectionData || {};
+  const getChk = (key: OqcChecklistKey, legacyKey: string): OkNg => {
+    const v = String(d?.oqcr_checklist?.[key] ?? d?.[key] ?? d?.[legacyKey] ?? 'OK').toUpperCase();
+    return v === 'NG' ? 'NG' : 'OK';
+  };
+  const qtyNum = Number(String(d?.quantity ?? '').replace(/[^\d.]/g, '')) || Number(row.sampleSizeQty || 0);
+  return [
+    {
+      no: 1,
+      doNumber: strVal(d, 'do_number'),
+      customerName: row.customerName || strVal(d, 'customer_name'),
+      salesPersonName: strVal(d, 'sales_person'),
+      stockInventoryId: row.stockInventoryId || null,
+      itemId: row.itemId || null,
+      productCode: strVal(d, 'product_number', row.itemCode || ''),
+      productName: strVal(d, 'product_name', row.itemName || ''),
+      lotNumber: row.lotNumber || '',
+      quantity: qtyNum,
+      box: getChk('box', 'chk_box'),
+      goods: getChk('goods', 'chk_goods'),
+      packing: getChk('packing', 'chk_packing'),
+      label: getChk('label', 'chk_label'),
+      qcPass: getChk('qcPass', 'chk_qc_pass'),
+      rohs: getChk('rohs', 'chk_rohs'),
+      colour: getChk('colour', 'chk_colour'),
+      judgement: row.status === 'FAILED' ? 'NG' : row.status === 'HOLD' ? 'HOLD' : 'OK',
+    },
+  ];
+};
 
 const strVal = (data: Record<string, any> | undefined, key: string, fallback = '') => {
   const v = data?.[key];
@@ -382,19 +443,6 @@ const parseIqcRows = (data?: Record<string, any>): IqcRow[] => {
     }
   }
   return createDefaultIqcRows();
-};
-
-const parseOqcChecklists = (
-  data?: Record<string, any>
-): Record<OqcChecklistKey, OqcCheckVal> => {
-  const res = defaultOqcChecklists();
-  OQC_CHECKLISTS.forEach(({ key }) => {
-    const v = String(data?.[key] || '').toUpperCase();
-    if (v === 'OK' || v === 'NG' || v === 'N/A') {
-      res[key] = v as OqcCheckVal;
-    }
-  });
-  return res;
 };
 
 interface QcDraft {
@@ -437,11 +485,8 @@ interface QcDraft {
   // PQC (RM-QC-102 Rev.6 Sheet inproses — Multi-SPK)
   pqcrEntries: PQCREntry[];
 
-  // OQC (RM-QC-103 Rev.4) fields
-  doNumber: string;
-  salesPerson: string;
-  quantity: string;
-  oqcChecks: Record<OqcChecklistKey, OqcCheckVal>;
+  // OQC (RM-QC-103 Rev.4 Sheet R4 — Multi-Baris DO/Produk/Lot)
+  oqcrEntries: OQCREntry[];
 }
 
 const emptyDraft = (qcType: QCType, defaultInspector = ''): QcDraft => ({
@@ -467,8 +512,8 @@ const emptyDraft = (qcType: QCType, defaultInspector = ''): QcDraft => ({
   productNumber: '',
   attachmentUrl: '',
   signInspector: defaultInspector,
-  signSupervisor: '',
-  signManager: '',
+  signSupervisor: qcType === 'OQC' ? 'Londas' : '',
+  signManager: qcType === 'OQC' ? 'Samuel' : '',
 
   supplierName: '',
   purchaseNumber: '',
@@ -480,10 +525,7 @@ const emptyDraft = (qcType: QCType, defaultInspector = ''): QcDraft => ({
 
   pqcrEntries: [createDefaultPqcrEntry(1)],
 
-  doNumber: '',
-  salesPerson: '',
-  quantity: '',
-  oqcChecks: defaultOqcChecklists(),
+  oqcrEntries: [createDefaultOqcrEntry(1)],
 });
 
 const draftFromRecord = (row: QCInspectionRecord): QcDraft => {
@@ -511,8 +553,8 @@ const draftFromRecord = (row: QCInspectionRecord): QcDraft => {
     productNumber: strVal(d, 'product_number', row.itemCode || ''),
     attachmentUrl: strVal(d, 'attachment_url'),
     signInspector: strVal(d, 'sign_inspector', row.inspectorName && row.inspectorName !== '-' ? row.inspectorName : ''),
-    signSupervisor: strVal(d, 'sign_supervisor'),
-    signManager: strVal(d, 'sign_manager'),
+    signSupervisor: strVal(d, 'sign_supervisor', row.qcType === 'OQC' ? 'Londas' : ''),
+    signManager: strVal(d, 'sign_manager', row.qcType === 'OQC' ? 'Samuel' : ''),
 
     supplierName: strVal(d, 'supplier_name'),
     purchaseNumber: strVal(d, 'purchase_number'),
@@ -524,10 +566,7 @@ const draftFromRecord = (row: QCInspectionRecord): QcDraft => {
 
     pqcrEntries: parsePqcrEntriesFromRecord(row),
 
-    doNumber: strVal(d, 'do_number'),
-    salesPerson: strVal(d, 'sales_person'),
-    quantity: strVal(d, 'quantity'),
-    oqcChecks: parseOqcChecklists(d),
+    oqcrEntries: parseOqcrEntriesFromRecord(row),
   };
 };
 
@@ -601,6 +640,13 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
     queryFn: listMdmCustomersApi,
     enabled: qcType === 'OQC' || qcType === 'PQC',
   });
+
+  const { data: deliveryOrdersRes } = useQuery({
+    queryKey: ['logisticsDeliveryOrdersForOqcr'],
+    queryFn: () => listDeliveryOrdersApi({ page: 1, limit: 100 }),
+    enabled: qcType === 'OQC',
+  });
+  const deliveryOrders = deliveryOrdersRes?.data || [];
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['qcInspections'] });
@@ -815,47 +861,75 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
       else createMut.mutate(payload);
       return;
     } else {
+      const validRows = draft.oqcrEntries.filter(
+        (r) =>
+          (r.doNumber && r.doNumber.trim() !== '') ||
+          (r.customerName && r.customerName.trim() !== '') ||
+          (r.productCode && r.productCode.trim() !== '') ||
+          (r.productName && r.productName.trim() !== '') ||
+          (r.lotNumber && r.lotNumber.trim() !== '') ||
+          Boolean(r.stockInventoryId) ||
+          Number(r.quantity) > 0
+      );
+      if (validRows.length === 0) {
+        toast.error('Tambahkan minimal 1 baris DO / Produk pada lembar OQCR');
+        return;
+      }
+
+      const normalizedEntries: OQCREntry[] = validRows.map((r, idx) => ({
+        no: idx + 1,
+        doNumber: r.doNumber?.trim() || null,
+        customerName: r.customerName?.trim() || null,
+        salesPersonName: r.salesPersonName?.trim() || null,
+        stockInventoryId: r.stockInventoryId || null,
+        itemId: r.itemId || null,
+        productCode: r.productCode?.trim() || null,
+        productName: r.productName?.trim() || null,
+        lotNumber: r.lotNumber?.trim() || null,
+        quantity: Number(r.quantity) || 0,
+        box: r.box || 'OK',
+        goods: r.goods || 'OK',
+        packing: r.packing || 'OK',
+        label: r.label || 'OK',
+        qcPass: r.qcPass || 'OK',
+        rohs: r.rohs || 'OK',
+        colour: r.colour || 'OK',
+        judgement: r.judgement || 'OK',
+      }));
+
       put('doc_no', 'RM-QC-103 (Rev.04)');
-      put('do_number', draft.doNumber);
-      put('sales_person', draft.salesPerson);
-      put('product_number', draft.productNumber);
-      put('product_name', draft.productName);
-      put('quantity', draft.quantity);
-      OQC_CHECKLISTS.forEach(({ key }) => {
-        inspectionData[key] = draft.oqcChecks[key];
-      });
+      const firstRow = normalizedEntries[0];
+      const payload: QCInspectionPayload = {
+        qcType: 'OQC',
+        referenceType: 'DO',
+        inspectionNumber: draft.controlNumber.trim() || null,
+        inspectionDate: draft.inspectionDate || null,
+        inspectorName: draft.signInspector.trim() || null,
+        supervisorName: draft.signSupervisor.trim() || null,
+        managerName: draft.signManager.trim() || null,
+        stockInventoryId: firstRow?.stockInventoryId || null,
+        itemId: firstRow?.itemId || null,
+        lotNumber: firstRow?.lotNumber || null,
+        customerName: firstRow?.customerName || null,
+        coaNumber: draft.coaNumber.trim() || null,
+        oqcrEntries: normalizedEntries,
+        inspectionData,
+        notes: draft.notes || null,
+      };
+      if (editingId) updateMut.mutate({ id: editingId, p: payload });
+      else createMut.mutate(payload);
+      return;
     }
 
-    const payload: QCInspectionPayload =
-      qcType === 'IQC'
-        ? {
-            qcType,
-            referenceType: 'RECEIPT',
-            stockInventoryId: draft.stockInventoryId || null,
-            itemId: draft.itemId || null,
-            lotNumber: draft.lotNumber || null,
-            inspectionData,
-            notes: draft.notes || null,
-          }
-        : {
-            qcType,
-            referenceType: qcType === 'PQC' ? 'PRODUCTION' : 'DO',
-            stockInventoryId: qcType === 'OQC' ? draft.stockInventoryId || null : null,
-            productionPlanId: qcType === 'PQC' ? draft.productionPlanId || null : null,
-            itemId: draft.itemId || null,
-            lotNumber: draft.lotNumber || null,
-            tdsStandard: null,
-            customerName: qcType === 'OQC' ? draft.customerName || null : null,
-            coaNumber: qcType === 'OQC' ? draft.coaNumber || null : null,
-            sampleSizeQty: Number(draft.sampleSizeQty) || 0,
-            passQty: Number(draft.passQty) || 0,
-            failQty: Number(draft.failQty) || 0,
-            status: draft.status,
-            routeToRework: qcType === 'PQC' ? draft.routeToRework || draft.status === 'REWORK' : false,
-            reworkInstruction: qcType === 'PQC' ? draft.reworkInstruction || null : null,
-            inspectionData,
-            notes: draft.notes || null,
-          };
+    const payload: QCInspectionPayload = {
+      qcType,
+      referenceType: 'RECEIPT',
+      stockInventoryId: draft.stockInventoryId || null,
+      itemId: draft.itemId || null,
+      lotNumber: draft.lotNumber || null,
+      inspectionData,
+      notes: draft.notes || null,
+    };
 
     if (editingId) updateMut.mutate({ id: editingId, p: payload });
     else createMut.mutate(payload);
@@ -1132,22 +1206,15 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
       ];
     }
 
-    // OQC (RM-QC-103 Rev.4)
+    // OQC (RM-QC-103 Rev.4 Sheet R4 — Multi-Baris DO/Produk/Lot)
     return [
       {
         key: 'controlNumber',
         header: 'Control No (OQCR)',
         mono: true,
-        minWidth: 'min-w-[140px]',
+        minWidth: 'min-w-[150px]',
         getValue: (r) =>
-          strVal(r.inspectionData, 'control_number', r.inspectionNumber || r.id.slice(0, 8)),
-      },
-      {
-        key: 'coaNumber',
-        header: 'No. COA',
-        mono: true,
-        minWidth: 'min-w-[140px]',
-        getValue: (r) => r.coaNumber || '-',
+          r.inspectionNumber || strVal(r.inspectionData, 'control_number', r.id.slice(0, 8)),
       },
       {
         key: 'inspectionDate',
@@ -1156,64 +1223,50 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
         getValue: (r) => strVal(r.inspectionData, 'inspection_date', r.createdAt || '-'),
       },
       {
-        key: 'doNumber',
-        header: 'NO. DO',
+        key: 'doNumbers',
+        header: 'Daftar NO. DO',
         mono: true,
-        minWidth: 'min-w-[130px]',
-        getValue: (r) => strVal(r.inspectionData, 'do_number', '-'),
+        minWidth: 'min-w-[180px]',
+        getValue: (r) =>
+          r.doNumbers && r.doNumbers.length > 0
+            ? r.doNumbers.join(', ')
+            : strVal(r.inspectionData, 'do_number', '-'),
+      },
+      {
+        key: 'totalRows',
+        header: 'Baris',
+        align: 'center',
+        mono: true,
+        getValue: (r) => r.totalRows ?? (r.oqcrEntries?.length || 1),
+        render: (r) => (
+          <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 text-xs font-bold">
+            {r.totalRows ?? (r.oqcrEntries?.length || 1)} baris
+          </span>
+        ),
       },
       {
         key: 'customerName',
         header: 'Customer',
         minWidth: 'min-w-[160px]',
-        getValue: (r) => r.customerName || '-',
+        getValue: (r) =>
+          r.oqcrEntries && r.oqcrEntries.length > 0
+            ? Array.from(new Set(r.oqcrEntries.map((e) => e.customerName).filter(Boolean))).join(', ') || '-'
+            : r.customerName || '-',
       },
       {
-        key: 'salesPerson',
-        header: 'Sales Person',
-        minWidth: 'min-w-[130px]',
-        getValue: (r) => strVal(r.inspectionData, 'sales_person', '-'),
-      },
-      {
-        key: 'productCode',
-        header: 'Product Code',
-        mono: true,
-        minWidth: 'min-w-[120px]',
-        getValue: (r) => strVal(r.inspectionData, 'product_number', r.itemCode || '-'),
-      },
-      {
-        key: 'productName',
-        header: 'Product',
-        minWidth: 'min-w-[180px]',
-        getValue: (r) => strVal(r.inspectionData, 'product_name', r.itemName || '-'),
-      },
-      {
-        key: 'lotNumber',
-        header: 'Lot',
-        mono: true,
-        minWidth: 'min-w-[120px]',
-        getValue: (r) => r.lotNumber || '-',
-      },
-      {
-        key: 'quantity',
-        header: 'Quantity',
+        key: 'totalQuantity',
+        header: 'Total Qty',
         align: 'right',
         mono: true,
-        getValue: (r) => strVal(r.inspectionData, 'quantity', '-'),
+        getValue: (r) => r.totalQuantity ?? Number(strVal(r.inspectionData, 'quantity', '0') || 0),
       },
-      ...OQC_CHECKLISTS.map(
-        (chk): ExcelColumn<QCInspectionRecord> => ({
-          key: chk.key,
-          header: chk.label,
-          align: 'center',
-          minWidth: 'min-w-[82px]',
-          getValue: (r) => strVal(r.inspectionData, chk.key, '-'),
-          render: (r) => {
-            const val = strVal(r.inspectionData, chk.key, '');
-            return val ? renderCheckPill(val) : <span className="text-slate-400">-</span>;
-          },
-        })
-      ),
+      {
+        key: 'coaNumber',
+        header: 'No. COA',
+        mono: true,
+        minWidth: 'min-w-[150px]',
+        getValue: (r) => r.coaNumber || '-',
+      },
       ...commonQtyAndStatus,
     ];
   }, [qcType, totals]);
@@ -1382,12 +1435,91 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
       }));
     };
 
-    const cycleOqcCheck = (key: OqcChecklistKey) => {
-      setDraft((prev) => {
-        const curr = prev.oqcChecks[key];
-        const next: OqcCheckVal = curr === 'OK' ? 'NG' : curr === 'NG' ? 'N/A' : 'OK';
-        return { ...prev, oqcChecks: { ...prev.oqcChecks, [key]: next } };
+    const addOqcrRow = () => {
+      setDraft((prev) => ({
+        ...prev,
+        oqcrEntries: [...prev.oqcrEntries, createDefaultOqcrEntry(prev.oqcrEntries.length + 1)],
+      }));
+    };
+
+    const removeOqcrRow = (rowIdx: number) => {
+      setDraft((prev) => ({
+        ...prev,
+        oqcrEntries: prev.oqcrEntries
+          .filter((_, i) => i !== rowIdx)
+          .map((r, ni) => ({ ...r, no: ni + 1 })),
+      }));
+    };
+
+    const updateOqcrRow = (rowIdx: number, patch: Partial<OQCREntry>) => {
+      setDraft((prev) => ({
+        ...prev,
+        oqcrEntries: prev.oqcrEntries.map((r, i) => (i === rowIdx ? { ...r, ...patch } : r)),
+      }));
+    };
+
+    const selectDoForOqcrRow = (rowIdx: number, doNumberVal: string) => {
+      const matched = deliveryOrders.find((d) => d.doNumber === doNumberVal);
+      updateOqcrRow(rowIdx, {
+        doNumber: doNumberVal,
+        ...(matched
+          ? {
+              customerName: matched.customerName || undefined,
+              salesPersonName: matched.salesPerson || undefined,
+            }
+          : {}),
       });
+    };
+
+    const selectBatchForOqcrRow = (rowIdx: number, stockId: string) => {
+      const st = holdStocks.find((x) => x.id === stockId);
+      if (!st) {
+        updateOqcrRow(rowIdx, { stockInventoryId: null });
+        return;
+      }
+      updateOqcrRow(rowIdx, {
+        stockInventoryId: st.id,
+        itemId: st.itemId || null,
+        productCode: st.itemCode || '',
+        productName: st.itemName || '',
+        lotNumber: st.lotNumber || '',
+        quantity: Number(st.qty) || 0,
+      });
+    };
+
+    const toggleOqcrChecklist = (rowIdx: number, key: OqcChecklistKey) => {
+      setDraft((prev) => ({
+        ...prev,
+        oqcrEntries: prev.oqcrEntries.map((row, idx) => {
+          if (idx !== rowIdx) return row;
+          const nextVal: OkNg = String(row[key] || 'OK').toUpperCase() === 'OK' ? 'NG' : 'OK';
+          const updated: OQCREntry = { ...row, [key]: nextVal };
+          const anyNg = OQC_CHECKLISTS.some((chk) => String(updated[chk.key] || 'OK').toUpperCase() === 'NG');
+          if (anyNg) {
+            updated.judgement = 'NG';
+          } else if (String(updated.judgement).toUpperCase() === 'NG') {
+            updated.judgement = 'OK';
+          }
+          return updated;
+        }),
+      }));
+    };
+
+    const setAllOqcrChecklistsOk = () => {
+      setDraft((prev) => ({
+        ...prev,
+        oqcrEntries: prev.oqcrEntries.map((row) => ({
+          ...row,
+          box: 'OK',
+          goods: 'OK',
+          packing: 'OK',
+          label: 'OK',
+          qcPass: 'OK',
+          rohs: 'OK',
+          colour: 'OK',
+          judgement: 'OK',
+        })),
+      }));
     };
 
     return (
@@ -1419,17 +1551,44 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
           actions={
             isReadOnly && selectedQc ? (
               <>
-                <button
-                  type="button"
-                  onClick={() =>
-                    printProductionHtmlReport(printPathFor(selectedQc.id)).catch((e) =>
-                      toast.error(e?.message || 'Gagal mencetak dokumen QC')
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" /> Cetak {qcType === 'OQC' ? 'COA' : 'LKP'}
-                </button>
+                {qcType === 'OQC' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        printProductionHtmlReport(`/qc/inspections/${selectedQc.id}/print-report`).catch(
+                          (e) => toast.error(e?.message || 'Gagal mencetak dokumen OQCR')
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      <Printer className="w-4 h-4" /> Cetak OQCR
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        printProductionHtmlReport(`/qc/inspections/${selectedQc.id}/print-coa`).catch(
+                          (e) => toast.error(e?.message || 'Gagal mencetak dokumen COA')
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold cursor-pointer"
+                    >
+                      <Printer className="w-4 h-4" /> Cetak COA
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printProductionHtmlReport(printPathFor(selectedQc.id)).catch((e) =>
+                        toast.error(e?.message || 'Gagal mencetak dokumen QC')
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" /> Cetak {qcType === 'IQC' ? 'IQCR' : 'PQCR'}
+                  </button>
+                )}
                 {canWrite && (
                   <button
                     type="button"
@@ -1474,11 +1633,20 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
             )
           }
         >
-          {/* Customer datalist for OQC & PQC */}
+          {/* Customer & DO datalists for OQC & PQC */}
           {(qcType === 'OQC' || qcType === 'PQC') && (
             <datalist id="qc-mdm-customers-list">
               {customers.map((c) => (
                 <option key={c.id} value={c.name} />
+              ))}
+            </datalist>
+          )}
+          {qcType === 'OQC' && (
+            <datalist id="qc-delivery-orders-list">
+              {deliveryOrders.map((doRec) => (
+                <option key={doRec.id} value={doRec.doNumber}>
+                  {doRec.doNumber} — {doRec.customerName || '-'}
+                </option>
               ))}
             </datalist>
           )}
@@ -2555,350 +2723,257 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
             );
           })()}
 
-          {/* ═══════════════ 3. OQC: RM-QC-103 - OQCR (Rev.4-071022) ═══════════════ */}
-          {qcType === 'OQC' && (
-            <>
-              <div>
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-                  A. Header Dokumen — {docMeta.formCode}
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse">
-                    <tbody>
-                      <tr>
-                        <td className={`${EXCEL_CELL.label} w-44`}>Batch HOLD (FG)</td>
-                        <td className={EXCEL_CELL.value} colSpan={3}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-semibold`}>
-                              {selectedQc?.itemName || viewDraft.productName || '-'}{' '}
-                              {selectedQc?.lotNumber ? `(LOT: ${selectedQc.lotNumber})` : ''}
-                            </div>
-                          ) : (
-                            <select
-                              value={viewDraft.stockInventoryId}
-                              onChange={(e) => {
-                                const st = holdStocks.find((x) => x.id === e.target.value);
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  stockInventoryId: e.target.value,
-                                  itemId: st?.itemId || prev.itemId,
-                                  lotNumber: st?.lotNumber || prev.lotNumber,
-                                  productName: st?.itemName || prev.productName,
-                                  productNumber: st?.itemCode || prev.productNumber,
-                                  quantity: st ? `${st.qty} ${st.unit || ''}`.trim() : prev.quantity,
-                                }));
-                              }}
-                              className={EXCEL_CELL.input}
-                            >
-                              <option value="">-- Pilih Batch HOLD Finished Goods (FG) --</option>
-                              {holdStocks.map((st) => (
-                                <option key={st.id} value={st.id}>
-                                  [{st.lotNumber}] {st.itemCode ? `${st.itemCode} - ` : ''}
-                                  {st.itemName} (Qty: {st.qty} {st.unit || ''})
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={`${EXCEL_CELL.label} w-44`}>Control Number (OQCR)</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono font-bold`}>
-                              {viewDraft.controlNumber || selectedQc?.inspectionNumber || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="OQCR-XXXX (auto jika kosong)"
-                              value={viewDraft.controlNumber}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, controlNumber: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                        <td className={`${EXCEL_CELL.label} w-44`}>No. COA</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div
-                              className={`${EXCEL_CELL.readValue} font-mono font-bold text-emerald-700`}
-                            >
-                              {viewDraft.coaNumber || selectedQc?.coaNumber || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="No. COA (auto jika kosong)"
-                              value={viewDraft.coaNumber}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, coaNumber: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Date</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              {viewDraft.inspectionDate || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="date"
-                              value={viewDraft.inspectionDate}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, inspectionDate: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>NO. DO</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              {viewDraft.doNumber || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="No. Delivery Order..."
-                              value={viewDraft.doNumber}
-                              onChange={(e) => setDraft({ ...viewDraft, doNumber: e.target.value })}
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Customer</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-semibold`}>
-                              {viewDraft.customerName || selectedQc?.customerName || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              list="qc-mdm-customers-list"
-                              placeholder="Pilih / ketik Customer..."
-                              value={viewDraft.customerName}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, customerName: e.target.value })
-                              }
-                              className={EXCEL_CELL.input}
-                            />
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>Sales Person</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={EXCEL_CELL.readValue}>
-                              {viewDraft.salesPerson || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="Nama Sales..."
-                              value={viewDraft.salesPerson}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, salesPerson: e.target.value })
-                              }
-                              className={EXCEL_CELL.input}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Product Code</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              {viewDraft.productNumber || selectedQc?.itemCode || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="Kode Produk..."
-                              value={viewDraft.productNumber}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, productNumber: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>Product</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-semibold`}>
-                              {viewDraft.productName || selectedQc?.itemName || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="Nama Produk..."
-                              value={viewDraft.productName}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, productName: e.target.value })
-                              }
-                              className={EXCEL_CELL.input}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Lot</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div
-                              className={`${EXCEL_CELL.readValue} font-mono font-bold text-blue-700`}
-                            >
-                              {viewDraft.lotNumber || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="No. LOT"
-                              value={viewDraft.lotNumber}
-                              onChange={(e) =>
-                                setDraft({ ...viewDraft, lotNumber: e.target.value })
-                              }
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                        <td className={EXCEL_CELL.label}>Quantity</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              {viewDraft.quantity || '-'}
-                            </div>
-                          ) : (
-                            <input
-                              type="text"
-                              placeholder="cth: 100 Roll / 10 Box"
-                              value={viewDraft.quantity}
-                              onChange={(e) => setDraft({ ...viewDraft, quantity: e.target.value })}
-                              className={`${EXCEL_CELL.input} font-mono`}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>No. Dokumen</td>
-                        <td className={EXCEL_CELL.value}>
-                          <div className={`${EXCEL_CELL.readValue} font-mono font-bold text-slate-600`}>
-                            RM-QC-103 (Rev.04)
-                          </div>
-                        </td>
-                        <td className={EXCEL_CELL.label}>Judgement</td>
-                        <td className={EXCEL_CELL.value}>
-                          {isReadOnly ? (
-                            <div className={EXCEL_CELL.readValue}>
-                              {renderBadge(selectedQc?.status || 'HOLD')}
-                            </div>
-                          ) : (
-                            <select
-                              value={viewDraft.status}
-                              onChange={(e) => setDraft({ ...viewDraft, status: e.target.value })}
-                              className={`${EXCEL_CELL.input} font-bold`}
-                            >
-                              <option value="PASSED">PASSED</option>
-                              <option value="FAILED">FAILED</option>
-                              <option value="HOLD">HOLD</option>
-                            </select>
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className={EXCEL_CELL.label}>Sample / Pass / Fail</td>
-                        <td className={EXCEL_CELL.value} colSpan={3}>
-                          {isReadOnly ? (
-                            <div className={`${EXCEL_CELL.readValue} font-mono`}>
-                              Sample: <strong>{selectedQc?.sampleSizeQty}</strong> • Pass:{' '}
-                              <strong className="text-emerald-700">{selectedQc?.passQty}</strong> •
-                              Fail: <strong className="text-rose-600">{selectedQc?.failQty}</strong>
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-3 divide-x divide-slate-300">
-                              <label className="flex items-center px-3 gap-2">
-                                <span className="text-xs font-bold text-slate-500">Sample:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={viewDraft.sampleSizeQty}
-                                  onChange={(e) =>
-                                    setDraft({ ...viewDraft, sampleSizeQty: Number(e.target.value) })
-                                  }
-                                  className="w-full py-2 text-sm font-mono text-right focus:outline-none"
-                                />
-                              </label>
-                              <label className="flex items-center px-3 gap-2">
-                                <span className="text-xs font-bold text-emerald-700">Pass:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={viewDraft.passQty}
-                                  onChange={(e) =>
-                                    setDraft({ ...viewDraft, passQty: Number(e.target.value) })
-                                  }
-                                  className="w-full py-2 text-sm font-mono text-right font-bold text-emerald-700 focus:outline-none"
-                                />
-                              </label>
-                              <label className="flex items-center px-3 gap-2">
-                                <span className="text-xs font-bold text-rose-600">Fail:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={viewDraft.failQty}
-                                  onChange={(e) =>
-                                    setDraft({ ...viewDraft, failQty: Number(e.target.value) })
-                                  }
-                                  className="w-full py-2 text-sm font-mono text-right font-bold text-rose-600 focus:outline-none"
-                                />
-                              </label>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+          {/* ═══════════════ 3. OQC: RM-QC-103 - OQCR (Rev.4-071022) Sheet R4 Multi-Baris ═══════════════ */}
+          {qcType === 'OQC' && (() => {
+            const totalQty = viewDraft.oqcrEntries.reduce(
+              (acc, r) => acc + (Number(r.quantity) || 0),
+              0
+            );
+            const okRows = viewDraft.oqcrEntries.filter(
+              (r) => String(r.judgement).toUpperCase() === 'OK'
+            ).length;
+            const holdRows = viewDraft.oqcrEntries.filter(
+              (r) => String(r.judgement).toUpperCase() === 'HOLD'
+            ).length;
+            const ngRows = viewDraft.oqcrEntries.filter(
+              (r) => String(r.judgement).toUpperCase() === 'NG'
+            ).length;
 
-              {/* 7 Official OQCR Checklists */}
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    B. 7 Official OQCR Checklists (Klik sel untuk ubah OK / NG / N/A)
+            return (
+              <div className="space-y-4">
+                {/* Exact Excel Sheet `R4` Header Banner (Rows 1-4: Logo + Title + ISO Metadata) */}
+                <div className="border-2 border-slate-400 rounded-lg overflow-hidden bg-white">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-400">
+                    <div className="lg:col-span-2 px-4 py-3 flex flex-col items-center justify-center bg-slate-50 text-center">
+                      <div className="text-xs font-extrabold tracking-wider text-blue-900">
+                        PT. ST. MORITA
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Industries
+                      </div>
+                    </div>
+                    <div className="lg:col-span-6 px-4 py-3 flex flex-col items-center justify-center text-center">
+                      <div className="text-lg font-extrabold tracking-wide text-slate-900 uppercase">
+                        FORM QUALITY CONTROL OUTGOING
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        Sheet <span className="font-mono font-bold">R4</span> • Multi-DO / Produk / Lot &amp; Penerbitan COA
+                      </div>
+                    </div>
+                    <div className="lg:col-span-4 divide-y divide-slate-300 text-xs">
+                      <div className="grid grid-cols-12">
+                        <div className="col-span-6 px-3 py-1.5 bg-slate-100 font-semibold text-slate-700 border-r border-slate-300">
+                          No. Dokumen :
+                        </div>
+                        <div className="col-span-6 px-3 py-1.5 font-mono font-bold text-slate-900">
+                          RM-QC-103
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-12">
+                        <div className="col-span-6 px-3 py-1.5 bg-slate-100 font-semibold text-slate-700 border-r border-slate-300">
+                          Tanggal Terbit :
+                        </div>
+                        <div className="col-span-6 px-3 py-1.5 font-medium text-slate-800">
+                          2 Januari 2012
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-12">
+                        <div className="col-span-6 px-3 py-1.5 bg-slate-100 font-semibold text-slate-700 border-r border-slate-300">
+                          Tanggal Revisi :
+                        </div>
+                        <div className="col-span-6 px-3 py-1.5 font-medium text-slate-800">
+                          7 Oktober 2022
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-12">
+                        <div className="col-span-6 px-3 py-1.5 bg-slate-100 font-semibold text-slate-700 border-r border-slate-300">
+                          Edisi/No. Revisi :
+                        </div>
+                        <div className="col-span-6 px-3 py-1.5 font-mono font-bold text-slate-900">
+                          04
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Row 5: Control Number, Date, No. COA */}
+                  <div className="border-t-2 border-slate-400 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-300 bg-slate-50/60">
+                    <div className="flex items-center">
+                      <span className="px-3 py-2 text-xs font-bold text-slate-700 bg-slate-100 border-r border-slate-300 whitespace-nowrap">
+                        Control Number :
+                      </span>
+                      {isReadOnly ? (
+                        <div className="px-3 py-2 text-sm font-mono font-bold text-slate-900">
+                          {viewDraft.controlNumber || selectedQc?.inspectionNumber || '-'}
+                        </div>
+                      ) : (
+                        <input
+                          type="text"
+                          placeholder="Auto (OQCR/...) jika kosong"
+                          value={viewDraft.controlNumber}
+                          onChange={(e) =>
+                            setDraft({ ...viewDraft, controlNumber: e.target.value })
+                          }
+                          className="w-full px-3 py-2 text-sm font-mono bg-white focus:outline-none focus:bg-blue-50/50"
+                        />
+                      )}
+                    </div>
+                    <div className="flex items-center">
+                      <span className="px-3 py-2 text-xs font-bold text-slate-700 bg-slate-100 border-r border-slate-300 whitespace-nowrap">
+                        Date :
+                      </span>
+                      {isReadOnly ? (
+                        <div className="px-3 py-2 text-sm font-mono text-slate-900">
+                          {viewDraft.inspectionDate || '-'}
+                        </div>
+                      ) : (
+                        <input
+                          type="date"
+                          value={viewDraft.inspectionDate}
+                          onChange={(e) =>
+                            setDraft({ ...viewDraft, inspectionDate: e.target.value })
+                          }
+                          className="w-full px-3 py-2 text-sm font-mono bg-white focus:outline-none focus:bg-blue-50/50"
+                        />
+                      )}
+                    </div>
+                    <div className="flex items-center">
+                      <span className="px-3 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 border-r border-slate-300 whitespace-nowrap">
+                        No. COA :
+                      </span>
+                      {isReadOnly ? (
+                        <div className="px-3 py-2 text-sm font-mono font-bold text-emerald-700">
+                          {viewDraft.coaNumber || selectedQc?.coaNumber || '-'}
+                        </div>
+                      ) : (
+                        <input
+                          type="text"
+                          placeholder="Auto COA/YYYYMM/... saat semua OK"
+                          value={viewDraft.coaNumber}
+                          onChange={(e) => setDraft({ ...viewDraft, coaNumber: e.target.value })}
+                          className="w-full px-3 py-2 text-sm font-mono bg-white focus:outline-none focus:bg-emerald-50/40"
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Toolbar Multi-Baris + Live Auto-Summary */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 font-bold">
+                      {viewDraft.oqcrEntries.length} Baris
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
+                      Total Qty: <strong className="font-mono">{totalQty.toLocaleString('id-ID')}</strong>
+                      <strong className="text-emerald-700 ml-2">{okRows} OK</strong>
+                      {holdRows > 0 && (
+                        <strong className="text-amber-700 ml-1.5">• {holdRows} HOLD</strong>
+                      )}
+                      {ngRows > 0 && (
+                        <strong className="text-rose-600 ml-1.5">• {ngRows} NG</strong>
+                      )}
+                    </span>
+                    <span className="text-slate-500">
+                      Batch FG pada baris berstatus <strong>OK</strong> otomatis dirilis dari HOLD → AVAILABLE.
+                    </span>
                   </div>
                   {!isReadOnly && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraft((prev) => ({ ...prev, oqcChecks: defaultOqcChecklists() }))
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold cursor-pointer"
-                    >
-                      <Check className="w-3.5 h-3.5" /> Set Semua OK
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={setAllOqcrChecklistsOk}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" /> Set Semua Checklist OK
+                      </button>
+                      <button
+                        type="button"
+                        onClick={addOqcrRow}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-xs cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" /> Tambah Baris DO / Produk
+                      </button>
+                    </div>
                   )}
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse">
+
+                {/* 16-Column Exact Sheet R4 Matrix (Header #D0CECE) */}
+                <div className="overflow-x-auto border border-slate-400 rounded-lg shadow-2xs">
+                  <table className="w-full border-collapse text-sm">
                     <thead>
-                      <tr className="bg-slate-100 text-xs font-bold text-slate-700 uppercase">
+                      <tr className="bg-[#D0CECE] text-slate-900 text-xs font-bold">
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2 py-2 text-center w-11"
+                        >
+                          No
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[145px]"
+                        >
+                          NO. DO
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[160px]"
+                        >
+                          Costumer
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[130px]"
+                        >
+                          Sales Person
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[130px]"
+                        >
+                          Product Code
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[170px]"
+                        >
+                          Product
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[200px]"
+                        >
+                          Lot (Batch FG)
+                        </th>
+                        <th
+                          colSpan={8}
+                          className="border border-slate-500 px-2 py-1.5 text-center"
+                        >
+                          Checklist
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="border border-slate-500 px-2.5 py-2 text-center min-w-[105px]"
+                        >
+                          Judgement
+                        </th>
+                        {!isReadOnly && (
+                          <th
+                            rowSpan={2}
+                            className="border border-slate-500 px-2 py-2 text-center w-12"
+                          >
+                            Del
+                          </th>
+                        )}
+                      </tr>
+                      <tr className="bg-[#D0CECE]/85 text-slate-900 text-xs font-bold">
+                        <th className="border border-slate-500 px-2 py-1.5 text-center min-w-[90px]">
+                          Quantity
+                        </th>
                         {OQC_CHECKLISTS.map((chk) => (
                           <th
                             key={chk.key}
-                            className="border border-slate-300 px-3 py-2.5 text-center"
+                            className="border border-slate-500 px-2 py-1.5 text-center min-w-[76px]"
                           >
                             {chk.label}
                           </th>
@@ -2906,41 +2981,229 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                       </tr>
                     </thead>
                     <tbody>
-                      <tr>
-                        {OQC_CHECKLISTS.map((chk) => {
-                          const val = viewDraft.oqcChecks[chk.key];
-                          return (
-                            <td
-                              key={chk.key}
-                              className="border border-slate-300 p-2 text-center bg-white"
-                            >
+                      {viewDraft.oqcrEntries.map((row, idx) => {
+                        const judg = String(row.judgement || 'OK').toUpperCase() as OqcJudgementVal;
+                        return (
+                          <tr key={idx} className="hover:bg-blue-50/30">
+                            <td className="border border-slate-300 px-2 py-2 text-center font-mono font-bold text-slate-700 bg-slate-50">
+                              {idx + 1}
+                            </td>
+                            <td className="border border-slate-300 p-0 bg-white">
                               {isReadOnly ? (
-                                renderCheckPill(val)
+                                <div className="px-2.5 py-2 text-sm font-mono font-semibold">
+                                  {row.doNumber || '-'}
+                                </div>
                               ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => cycleOqcCheck(chk.key)}
-                                  className={`w-full py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                                    val === 'OK'
-                                      ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border border-emerald-300'
-                                      : val === 'NG'
-                                      ? 'bg-rose-100 text-rose-800 hover:bg-rose-200 border border-rose-300'
-                                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-300'
-                                  }`}
-                                >
-                                  {val === 'OK' ? '✓ OK' : val === 'NG' ? '✗ NG' : 'N/A'}
-                                </button>
+                                <input
+                                  type="text"
+                                  list="qc-delivery-orders-list"
+                                  placeholder="No. DO..."
+                                  value={row.doNumber || ''}
+                                  onChange={(e) => selectDoForOqcrRow(idx, e.target.value)}
+                                  className="w-full px-2.5 py-2 text-sm font-mono focus:outline-none focus:bg-blue-50/60"
+                                />
                               )}
                             </td>
-                          );
-                        })}
-                      </tr>
+                            <td className="border border-slate-300 p-0 bg-white">
+                              {isReadOnly ? (
+                                <div className="px-2.5 py-2 text-sm font-medium">
+                                  {row.customerName || '-'}
+                                </div>
+                              ) : (
+                                <input
+                                  type="text"
+                                  list="qc-mdm-customers-list"
+                                  placeholder="Customer..."
+                                  value={row.customerName || ''}
+                                  onChange={(e) =>
+                                    updateOqcrRow(idx, { customerName: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-2 text-sm focus:outline-none focus:bg-blue-50/60"
+                                />
+                              )}
+                            </td>
+                            <td className="border border-slate-300 p-0 bg-white">
+                              {isReadOnly ? (
+                                <div className="px-2.5 py-2 text-sm">
+                                  {row.salesPersonName || '-'}
+                                </div>
+                              ) : (
+                                <input
+                                  type="text"
+                                  placeholder="Sales..."
+                                  value={row.salesPersonName || ''}
+                                  onChange={(e) =>
+                                    updateOqcrRow(idx, { salesPersonName: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-2 text-sm focus:outline-none focus:bg-blue-50/60"
+                                />
+                              )}
+                            </td>
+                            <td className="border border-slate-300 p-0 bg-white">
+                              {isReadOnly ? (
+                                <div className="px-2.5 py-2 text-sm font-mono">
+                                  {row.productCode || '-'}
+                                </div>
+                              ) : (
+                                <input
+                                  type="text"
+                                  placeholder="Kode Produk"
+                                  value={row.productCode || ''}
+                                  onChange={(e) =>
+                                    updateOqcrRow(idx, { productCode: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-2 text-sm font-mono focus:outline-none focus:bg-blue-50/60"
+                                />
+                              )}
+                            </td>
+                            <td className="border border-slate-300 p-0 bg-white">
+                              {isReadOnly ? (
+                                <div className="px-2.5 py-2 text-sm font-semibold">
+                                  {row.productName || '-'}
+                                </div>
+                              ) : (
+                                <input
+                                  type="text"
+                                  placeholder="Nama Produk..."
+                                  value={row.productName || ''}
+                                  onChange={(e) =>
+                                    updateOqcrRow(idx, { productName: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-2 text-sm focus:outline-none focus:bg-blue-50/60"
+                                />
+                              )}
+                            </td>
+                            <td className="border border-slate-300 p-1.5 bg-white">
+                              {isReadOnly ? (
+                                <div className="px-1.5 py-1 text-sm font-mono font-bold text-blue-700">
+                                  {row.lotNumber || '-'}
+                                </div>
+                              ) : (
+                                <div className="space-y-1">
+                                  <select
+                                    value={row.stockInventoryId || ''}
+                                    onChange={(e) => selectBatchForOqcrRow(idx, e.target.value)}
+                                    className="w-full px-2 py-1 rounded border border-slate-300 bg-slate-50 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                  >
+                                    <option value="">-- Pilih Batch FG HOLD (opsional) --</option>
+                                    {holdStocks.map((st) => (
+                                      <option key={st.id} value={st.id}>
+                                        [{st.lotNumber}] {st.itemCode || st.itemName} ({st.qty})
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="text"
+                                    placeholder="No. Lot..."
+                                    value={row.lotNumber || ''}
+                                    onChange={(e) =>
+                                      updateOqcrRow(idx, { lotNumber: e.target.value })
+                                    }
+                                    className="w-full px-2 py-1 rounded border border-slate-200 text-sm font-mono focus:outline-none focus:bg-blue-50/60"
+                                  />
+                                </div>
+                              )}
+                            </td>
+                            <td className="border border-slate-300 p-0 bg-white">
+                              {isReadOnly ? (
+                                <div className="px-2 py-2 text-right font-mono font-semibold text-sm">
+                                  {Number(row.quantity || 0).toLocaleString('id-ID')}
+                                </div>
+                              ) : (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={row.quantity}
+                                  onChange={(e) =>
+                                    updateOqcrRow(idx, { quantity: Number(e.target.value) || 0 })
+                                  }
+                                  className="w-full px-2 py-2 text-sm font-mono text-right focus:outline-none focus:bg-blue-50/60"
+                                />
+                              )}
+                            </td>
+                            {OQC_CHECKLISTS.map((chk) => {
+                              const val = String(row[chk.key] || 'OK').toUpperCase();
+                              return (
+                                <td
+                                  key={chk.key}
+                                  className="border border-slate-300 p-1 text-center bg-white"
+                                >
+                                  {isReadOnly ? (
+                                    renderCheckPill(val)
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      title={`${chk.label}: klik untuk ubah OK/NG`}
+                                      onClick={() => toggleOqcrChecklist(idx, chk.key)}
+                                      className={`w-full py-1.5 rounded text-xs font-bold cursor-pointer transition-colors ${
+                                        val === 'OK'
+                                          ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                          : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
+                                      }`}
+                                    >
+                                      {val === 'OK' ? '✓ OK' : '✕ NG'}
+                                    </button>
+                                  )}
+                                </td>
+                              );
+                            })}
+                            <td className="border border-slate-300 p-1 text-center bg-white">
+                              {isReadOnly ? (
+                                <span
+                                  className={`inline-block px-2.5 py-1 rounded text-xs font-bold ${
+                                    judg === 'OK'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : judg === 'HOLD'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-rose-100 text-rose-800'
+                                  }`}
+                                >
+                                  {judg}
+                                </span>
+                              ) : (
+                                <select
+                                  value={judg}
+                                  onChange={(e) =>
+                                    updateOqcrRow(idx, {
+                                      judgement: e.target.value as OqcJudgementVal,
+                                    })
+                                  }
+                                  className={`w-full px-2 py-1.5 rounded text-xs font-bold cursor-pointer border focus:outline-none ${
+                                    judg === 'OK'
+                                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                      : judg === 'HOLD'
+                                      ? 'bg-amber-50 border-amber-300 text-amber-800'
+                                      : 'bg-rose-50 border-rose-300 text-rose-800'
+                                  }`}
+                                >
+                                  <option value="OK">OK</option>
+                                  <option value="HOLD">HOLD</option>
+                                  <option value="NG">NG</option>
+                                </select>
+                              )}
+                            </td>
+                            {!isReadOnly && (
+                              <td className="border border-slate-300 px-1 py-1 text-center bg-white">
+                                <button
+                                  type="button"
+                                  disabled={viewDraft.oqcrEntries.length <= 1}
+                                  onClick={() => removeOqcrRow(idx)}
+                                  title="Hapus baris ini"
+                                  className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer disabled:opacity-30"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               </div>
-            </>
-          )}
+            );
+          })()}
 
           {/* ═══════════════ SHARED FOOTER: REMARK, ATTACHMENT & SIGN-OFF ═══════════════ */}
           <div>
@@ -3167,25 +3430,31 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
               <thead>
                 <tr className="bg-slate-100/80 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
                   <th className="px-4 py-3 border-r border-slate-200">
-                    {qcType === 'PQC' ? 'PQCR No & Inspector' : 'Control No & Tgl'}
+                    {qcType === 'PQC' ? 'PQCR No & Inspector' : 'Control No & Date'}
                   </th>
                   <th className="px-4 py-3 border-r border-slate-200">
                     {qcType === 'PQC'
                       ? 'Daftar No. SPK'
+                      : qcType === 'OQC'
+                      ? 'Daftar NO. DO'
                       : 'Produk, Batch & LOT'}
                   </th>
                   <th className="px-4 py-3 border-r border-slate-200">
                     {qcType === 'IQC'
                       ? 'Supplier & Dokumen'
                       : qcType === 'OQC'
-                      ? 'Customer, DO & No. COA'
+                      ? 'Customer, Total Qty & No. COA'
                       : 'Ringkasan SPK & Rework'}
                   </th>
                   <th className="px-4 py-3 border-r border-slate-200 text-center">
-                    {qcType === 'PQC' ? 'Total Sample (OK / Fail)' : 'Sample / Pass / Fail'}
+                    {qcType === 'PQC'
+                      ? 'Total Sample (OK / Fail)'
+                      : qcType === 'OQC'
+                      ? 'Baris (OK / Fail)'
+                      : 'Sample / Pass / Fail'}
                   </th>
                   <th className="px-4 py-3 border-r border-slate-200 text-center">
-                    {qcType === 'PQC' ? 'Status' : 'Judgement'}
+                    {qcType === 'IQC' ? 'Judgement' : 'Status'}
                   </th>
                   <th className="px-4 py-3 text-right">Aksi</th>
                 </tr>
@@ -3245,6 +3514,23 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                                 </span>
                               ))}
                             </div>
+                          ) : qcType === 'OQC' ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700 text-xs font-bold">
+                                {row.totalRows ?? (row.oqcrEntries?.length || 1)} baris
+                              </span>
+                              {(row.doNumbers && row.doNumbers.length > 0
+                                ? row.doNumbers
+                                : [strVal(d, 'do_number', '-')]
+                              ).map((doNo, dIdx) => (
+                                <span
+                                  key={`${row.id}-do-${dIdx}`}
+                                  className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-xs font-semibold"
+                                >
+                                  {doNo}
+                                </span>
+                              ))}
+                            </div>
                           ) : (
                             <>
                               <div className="font-semibold text-slate-800">
@@ -3273,13 +3559,25 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                             </div>
                           )}
                           {qcType === 'OQC' && (
-                            <div>
+                            <div className="space-y-0.5">
                               <div className="font-medium text-slate-800">
-                                {row.customerName || '-'}
+                                {row.oqcrEntries && row.oqcrEntries.length > 0
+                                  ? Array.from(
+                                      new Set(row.oqcrEntries.map((e) => e.customerName).filter(Boolean))
+                                    )
+                                      .slice(0, 3)
+                                      .join(', ') || '-'
+                                  : row.customerName || '-'}
                               </div>
-                              <div className="text-xs font-mono text-emerald-700 font-bold">
-                                {row.coaNumber || '-'}
-                                {strVal(d, 'do_number') ? ` • DO: ${strVal(d, 'do_number')}` : ''}
+                              <div className="text-xs font-mono flex flex-wrap items-center gap-2">
+                                <span className="text-slate-600">
+                                  Qty: <strong>{(row.totalQuantity ?? 0).toLocaleString('id-ID')}</strong>
+                                </span>
+                                {row.coaNumber && (
+                                  <span className="text-emerald-700 font-bold">
+                                    • {row.coaNumber}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           )}
@@ -3323,19 +3621,50 @@ export const QcInspectionsTab: React.FC<Props> = ({ qcType }) => {
                             >
                               <Eye className="w-4 h-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                printProductionHtmlReport(printPathFor(row.id)).catch((e) =>
-                                  toast.error(e?.message || 'Gagal mencetak dokumen QC')
-                                )
-                              }
-                              title={qcType === 'OQC' ? 'Cetak COA' : 'Cetak LKP'}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              <span>{qcType === 'OQC' ? 'COA' : 'LKP'}</span>
-                            </button>
+                            {qcType === 'OQC' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    printProductionHtmlReport(`/qc/inspections/${row.id}/print-report`).catch(
+                                      (e) => toast.error(e?.message || 'Gagal mencetak OQCR')
+                                    )
+                                  }
+                                  title="Cetak OQCR (RM-QC-103 R4)"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                  <span>OQCR</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    printProductionHtmlReport(`/qc/inspections/${row.id}/print-coa`).catch(
+                                      (e) => toast.error(e?.message || 'Gagal mencetak COA')
+                                    )
+                                  }
+                                  title="Cetak COA"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold cursor-pointer"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                  <span>COA</span>
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  printProductionHtmlReport(printPathFor(row.id)).catch((e) =>
+                                    toast.error(e?.message || 'Gagal mencetak dokumen QC')
+                                  )
+                                }
+                                title={qcType === 'IQC' ? 'Cetak IQCR' : 'Cetak PQCR'}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>{qcType === 'IQC' ? 'IQCR' : 'PQCR'}</span>
+                              </button>
+                            )}
                             {canWrite && (
                               <button
                                 type="button"
