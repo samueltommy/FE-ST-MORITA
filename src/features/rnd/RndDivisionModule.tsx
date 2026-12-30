@@ -1,148 +1,247 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  Sparkles,
-  FileCheck2,
-  BookOpen,
+  Layers,
+  PackageCheck,
   Send,
-  Plus,
-  ArrowRight,
-  ExternalLink,
   FlaskConical,
+  ClipboardList,
+  Database,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { useAppStore, appStore } from '../../store/useAppStore';
 import { ModulePageHeader, PageOptionItem } from '../../components/layout/ModulePageHeader';
 import { ModuleFeatureHub, ModuleFeatureHubItem } from '../../components/layout/ModuleFeatureHub';
 import { ModuleViewFooter } from '../../components/layout/ModuleViewFooter';
+import { getRndDashboardSummaryApi } from '../../services/rndService';
+import { RawMaterialsTab } from './RawMaterialsTab';
+import { FinishProductsTab } from './FinishProductsTab';
+import { SampleProcurementTab } from './SampleProcurementTab';
+import { SampleMonitoringTab } from './SampleMonitoringTab';
+import { ProductDevelopmentTab } from './ProductDevelopmentTab';
+import { RndTaxonomyTab } from './RndTaxonomyModal';
+
+type RndTabId =
+  | 'raw_materials'
+  | 'finish_products'
+  | 'sample_procurements'
+  | 'sample_monitorings'
+  | 'product_developments'
+  | 'taxonomy';
+
+const TAB_META: Record<RndTabId, { title: string; description: string }> = {
+  raw_materials: {
+    title: '2.4 Modul Raw Material (01 RAW MATERIAL — 1A s/d 1G)',
+    description: 'Pendaftaran bahan baku 1:1 R&D - Catagory Product.xlsx (1A Category, 1B Product Category, 1C Name, 1D No, 1E Desc, 1F Size RM & Supporting Release/Foam, 1G 11 Parameter Spesifikasi + TDS/MSDS).',
+  },
+  finish_products: {
+    title: '2.5 Modul Finish Product (02 FINISH GOOD — 2A..2D + Unit & Brand)',
+    description: 'Pendefinisian barang jadi siap jual (2A Product Category, 2B Product Name, 2C Product No RM induk yang otomatis mewarisi 11 spek teknis, 2D Size Finish Good, Unit & Brand).',
+  },
+  sample_procurements: {
+    title: '3.3 Pengadaan & Permintaan Harga Sampel (Kolaborasi R&D ↔ Purchasing)',
+    description: 'Pengajuan sampel Baru/Eksisting ke vendor luar, input penawaran harga/MOQ/lead time & quotation oleh Purchasing, hingga konfirmasi tiba yang otomatis memicu tiket uji 3.4.',
+  },
+  sample_monitorings: {
+    title: '3.4 Pemantauan Sampel (Histori Pengujian Sampel Supplier)',
+    description: 'Pelacakan Kode Supplier, Kode Produk, Qty Datang/Keluar + sisa otomatis, MOQ, Harga, Hasil Uji Lab, Parameter Uji, User Penguji, Export Excel & Cetak Laporan Uji.',
+  },
+  product_developments: {
+    title: '4.2 Pengembangan Produk Baru (Form PD Sheet — RM-PD-101)',
+    description: 'Pengajuan Permohonan Produk Baru 1:1 RM-PD-101 (4.2.1 Marketing & R&D), pembaruan dokumen spesifikasi & trial, hingga Approval Sampel Akhir Hal. 2 oleh R&D (4.2.2) + Cetak.',
+  },
+  taxonomy: {
+    title: 'Master Taksonomi Produk R&D (Sheet Database — 1A, 1B/2A & 1G)',
+    description: 'Kelola 144+ entri master lookup R&D (Category, 68 Product Category, Backing, Adhesive, Tape Color, Application & Temperature) dengan penambahan dinamis (add/new).',
+  },
+};
+
+function normalizeRndTab(subFeature: string | null | undefined): RndTabId {
+  switch (subFeature) {
+    case 'raw_materials':
+    case 'raw_material':
+    case 'rm':
+      return 'raw_materials';
+    case 'finish_products':
+    case 'finish_good':
+    case 'fg':
+      return 'finish_products';
+    case 'sample_procurements':
+    case 'sample_requests':
+    case 'procurement':
+      return 'sample_procurements';
+    case 'sample_monitorings':
+    case 'monitoring':
+    case 'rnd_trials':
+      return 'sample_monitorings';
+    case 'product_developments':
+    case 'product_dev':
+    case 'pd_sheet':
+    case 'rm_pd_101':
+      return 'product_developments';
+    case 'taxonomy':
+    case 'database':
+      return 'taxonomy';
+    default:
+      return 'raw_materials';
+  }
+}
 
 export const RndDivisionModule: React.FC = () => {
   const activeSubFeature = useAppStore((state) => state.activeSubFeature?.rnd);
-  const items = useAppStore((state) => state.items);
 
-  const [trials, setTrials] = useState([
-    {
-      id: 'TR-2026-001',
-      formulaCode: 'FORM-ADH-A701',
-      name: 'Formula Acrylic Solvent Resistant v2',
-      targetSubstrate: 'BoPP Film 40 Micron',
-      viscosityCps: '3,800 cPs',
-      peelAdhesion: '18.5 N/25mm',
-      status: 'APPROVED_FOR_BOM',
-      creator: 'Dr. Hendra Wijaya',
-      date: '2026-11-01',
-    },
-    {
-      id: 'TR-2026-002',
-      formulaCode: 'FORM-TAPE-HT88',
-      name: 'High Temperature Masking Adhesive 150C',
-      targetSubstrate: 'Crepe Paper 60 Micron',
-      viscosityCps: '4,200 cPs',
-      peelAdhesion: '14.2 N/25mm',
-      status: 'IN_TESTING',
-      creator: 'R&D Lab Tech 1',
-      date: '2026-11-08',
-    },
-  ]);
-
-  const [sampleRequests] = useState([
-    {
-      id: 'SMP-2026-101',
-      customerName: 'PT Packaging Nusantara Gemilang',
-      contactEmail: 'purchasing@nusantarapack.co.id',
-      requestedItem: 'Double Sided Tissue Tape (Trial Formula A701)',
-      qty: '5 Roll Sample (12mm x 50m)',
-      status: 'DISPATCHED',
-      date: '2026-11-05',
-    },
-    {
-      id: 'SMP-2026-102',
-      customerName: 'CV Sinar Mandiri Automotive',
-      contactEmail: 'rnd@sinarmandiri.com',
-      requestedItem: 'High Temp Crepe Masking Tape HT88',
-      qty: '3 Roll Sample (24mm x 25m)',
-      status: 'PENDING_LAB',
-      date: '2026-11-09',
-    },
-  ]);
+  const { data: summary } = useQuery({
+    queryKey: ['rndDashboardSummary'],
+    queryFn: getRndDashboardSummaryApi,
+    staleTime: 60_000,
+    retry: false,
+  });
 
   const options: PageOptionItem[] = [
     {
-      id: 'rnd_trials',
-      label: 'R&D Trial Formula',
-      subtitle: 'Formulasi formula uji lab',
-      icon: FlaskConical,
-      badge: `${trials.length} Formula`,
+      id: 'raw_materials',
+      label: '2.4 Raw Material',
+      subtitle: '01 RM (1A s/d 1G)',
+      icon: Layers,
+      badge: summary ? `${summary.rawMaterials.total} RM` : undefined,
     },
     {
-      id: 'convert_bom',
-      label: 'Konversi Formula ke Master BOM',
-      subtitle: 'Rilis resep produksi ke PPIC',
-      icon: FileCheck2,
+      id: 'finish_products',
+      label: '2.5 Finish Product',
+      subtitle: '02 FG (2A..2D + Unit/Brand)',
+      icon: PackageCheck,
+      badge: summary ? `${summary.finishProducts.total} FG` : undefined,
     },
     {
-      id: 'e_catalog',
-      label: 'Publikasi E-Katalog',
-      subtitle: 'Katalog digital resmi',
-      icon: BookOpen,
-      badge: `${items.length} Produk`,
-    },
-    {
-      id: 'sample_requests',
-      label: 'Permintaan Sampel',
-      subtitle: 'Permohonan sampel prospek',
+      id: 'sample_procurements',
+      label: '3.3 Pengadaan Sampel',
+      subtitle: 'RFQ Vendor R&D ↔ PRC',
       icon: Send,
-      badge: `${sampleRequests.length} Permintaan`,
+      badge:
+        summary && summary.sampleProcurements.pendingPurchasing > 0
+          ? `${summary.sampleProcurements.pendingPurchasing} RFQ`
+          : undefined,
+    },
+    {
+      id: 'sample_monitorings',
+      label: '3.4 Pemantauan Sampel',
+      subtitle: 'Uji Lab & Mutasi Sampel',
+      icon: FlaskConical,
+      badge:
+        summary && summary.sampleMonitorings.pendingOrTesting > 0
+          ? `${summary.sampleMonitorings.pendingOrTesting} Uji`
+          : undefined,
+    },
+    {
+      id: 'product_developments',
+      label: '4.2 Pengembangan Produk',
+      subtitle: 'PD Sheet RM-PD-101',
+      icon: ClipboardList,
+      badge:
+        summary && summary.productDevelopments.active > 0
+          ? `${summary.productDevelopments.active} Aktif`
+          : summary
+          ? `${summary.productDevelopments.total}`
+          : undefined,
+    },
+    {
+      id: 'taxonomy',
+      label: 'Master Taksonomi',
+      subtitle: 'Sheet Database (add/new)',
+      icon: Database,
+      badge: summary ? `${summary.taxonomyTotalEntries}` : undefined,
     },
   ];
 
   if (!activeSubFeature) {
     const hubItems: ModuleFeatureHubItem[] = [
       {
-        id: 'rnd_trials',
-        label: 'R&D Trial Formula',
-        subtitle: `Pengujian komposisi formula baru, uji adhesi & viskositas (${trials.length} Formula)`,
-        icon: FlaskConical,
-        iconColor: 'text-teal-600',
-        badge: `${trials.length} Formula`,
-        badgeColor: 'bg-teal-100 text-teal-800 border-teal-200',
-        onClick: () => appStore.setActiveSubFeature('rnd', 'rnd_trials'),
-      },
-      {
-        id: 'convert_bom',
-        label: 'Konversi Formula ke Master BOM',
-        subtitle: 'Validasi kelayakan formula trial dan rilis Bill of Materials ke lini produksi PPIC',
-        icon: FileCheck2,
-        iconColor: 'text-emerald-600',
-        badge: 'BOM Conversion',
-        badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-        onClick: () => appStore.setActiveSubFeature('rnd', 'convert_bom'),
-      },
-      {
-        id: 'e_catalog',
-        label: 'Publikasi E-Katalog',
-        subtitle: `Spesifikasi teknis produk jadi & publikasi e-katalog pita perekat industri (${items.length} Item)`,
-        icon: BookOpen,
-        iconColor: 'text-blue-600',
-        badge: `${items.length} Katalog`,
-        badgeColor: 'bg-blue-100 text-blue-800 border-blue-200',
-        onClick: () => appStore.setActiveSubFeature('rnd', 'e_catalog'),
-      },
-      {
-        id: 'sample_requests',
-        label: 'Permintaan Sampel',
-        subtitle: `Pelacakan permohonan sampel uji pelanggan baru & status dispatch lab (${sampleRequests.length} Permintaan)`,
-        icon: Send,
+        id: 'raw_materials',
+        label: '2.4 Modul Raw Material (01 RAW MATERIAL — 1A..1G)',
+        subtitle: `Pendaftaran bahan baku 1:1 Excel R&D (1A Category s/d 1G 11 Parameter Spesifikasi + TDS/MSDS)${
+          summary ? ` (${summary.rawMaterials.total} RM • ${summary.rawMaterials.withRndSpecs} punya spek R&D)` : ''
+        }`,
+        icon: Layers,
         iconColor: 'text-amber-600',
-        badge: `${sampleRequests.length} Permintaan`,
+        badge: summary ? `${summary.rawMaterials.total} RM` : '2.4',
         badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
-        onClick: () => appStore.setActiveSubFeature('rnd', 'sample_requests'),
+        onClick: () => appStore.setActiveSubFeature('rnd', 'raw_materials'),
+      },
+      {
+        id: 'finish_products',
+        label: '2.5 Modul Finish Product (02 FINISH GOOD — 2A..2D)',
+        subtitle: `Pendefinisian barang jadi (2A..2D + Unit & Brand) yang otomatis mewarisi 11 spek teknis dari induk RM${
+          summary ? ` (${summary.finishProducts.total} FG • ${summary.finishProducts.linkedToRm} tertaut RM)` : ''
+        }`,
+        icon: PackageCheck,
+        iconColor: 'text-emerald-600',
+        badge: summary ? `${summary.finishProducts.total} FG` : '2.5',
+        badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+        onClick: () => appStore.setActiveSubFeature('rnd', 'finish_products'),
+      },
+      {
+        id: 'sample_procurements',
+        label: '3.3 Pengadaan & Permintaan Harga Sampel (R&D ↔ Purchasing)',
+        subtitle: `Pengajuan sampel Baru/Eksisting ke vendor luar, input penawaran harga/MOQ/quotation & auto-trigger uji 3.4${
+          summary ? ` (${summary.sampleProcurements.total} pengajuan • ${summary.sampleProcurements.pendingPurchasing} proses PRC)` : ''
+        }`,
+        icon: Send,
+        iconColor: 'text-sky-600',
+        badge:
+          summary && summary.sampleProcurements.pendingPurchasing > 0
+            ? `${summary.sampleProcurements.pendingPurchasing} Pending`
+            : '3.3',
+        badgeColor: 'bg-sky-100 text-sky-800 border-sky-200',
+        onClick: () => appStore.setActiveSubFeature('rnd', 'sample_procurements'),
+      },
+      {
+        id: 'sample_monitorings',
+        label: '3.4 Pemantauan Sampel (Histori Uji Sampel Supplier)',
+        subtitle: `Pelacakan Kode Supplier, Kode Produk, Qty Datang/Keluar, MOQ, Harga, Hasil Uji Lab & User Penguji${
+          summary ? ` (${summary.sampleMonitorings.total} sampel • ${summary.sampleMonitorings.pendingOrTesting} belum selesai • ${summary.sampleMonitorings.passed} PASS)` : ''
+        }`,
+        icon: FlaskConical,
+        iconColor: 'text-purple-600',
+        badge:
+          summary && summary.sampleMonitorings.pendingOrTesting > 0
+            ? `${summary.sampleMonitorings.pendingOrTesting} Uji`
+            : '3.4',
+        badgeColor: 'bg-purple-100 text-purple-800 border-purple-200',
+        onClick: () => appStore.setActiveSubFeature('rnd', 'sample_monitorings'),
+      },
+      {
+        id: 'product_developments',
+        label: '4.2 Pengembangan Produk Baru (Form PD Sheet — RM-PD-101)',
+        subtitle: `Form Permohonan Produk Baru 1:1 RM-PD-101 (4.2.1 Marketing ↔ 4.2.2 R&D), update dokumen spesifikasi, Approval Sampel Akhir Hal. 2 & Cetak${
+          summary ? ` (${summary.productDevelopments.total} proyek • ${summary.productDevelopments.active} aktif • ${summary.productDevelopments.approved} approved)` : ''
+        }`,
+        icon: ClipboardList,
+        iconColor: 'text-indigo-600',
+        badge:
+          summary && summary.productDevelopments.active > 0
+            ? `${summary.productDevelopments.active} Aktif`
+            : '4.2',
+        badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+        onClick: () => appStore.setActiveSubFeature('rnd', 'product_developments'),
+      },
+      {
+        id: 'taxonomy',
+        label: 'Master Taksonomi Produk R&D (Sheet Database)',
+        subtitle: `Kelola 9 grup lookup (1A Category, 1B Product Category, Backing, Adhesive, Color, Application, Temp) — mendukung add/new${
+          summary ? ` (${summary.taxonomyTotalEntries} entri aktif)` : ''
+        }`,
+        icon: Database,
+        iconColor: 'text-teal-600',
+        badge: summary ? `${summary.taxonomyTotalEntries} Entri` : 'Database',
+        badgeColor: 'bg-teal-100 text-teal-800 border-teal-200',
+        onClick: () => appStore.setActiveSubFeature('rnd', 'taxonomy'),
       },
     ];
 
     return (
       <ModuleFeatureHub
         moduleCode="RND"
-        moduleName="DIVISI RESEARCH & DEVELOPMENT (RND)"
-        moduleDescription="R&D Trial Formula, Konversi Formula ke Master BOM, Publikasi E-Katalog, dan Permintaan Sampel."
+        moduleName="DIVISI RESEARCH & DEVELOPMENT (R&D)"
+        moduleDescription="Pusat pengelolaan Raw Material 01 (2.4), Finish Product 02 (2.5), Pengadaan & RFQ Sampel Vendor R&D ↔ Purchasing (3.3), Pemantauan & Pengujian Sampel Supplier (3.4), serta Master Taksonomi Produk R&D."
         headerBgColor="bg-teal-700"
         items={hubItems}
         onBackToHome={() => appStore.setActiveModule('home')}
@@ -150,161 +249,34 @@ export const RndDivisionModule: React.FC = () => {
     );
   }
 
-  const currentTab = activeSubFeature;
+  const currentTab = normalizeRndTab(activeSubFeature);
+  const meta = TAB_META[currentTab];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <ModulePageHeader
         moduleCode="RND"
-        title="Divisi Research & Development (RND)"
-        description="Trial Formula Adhesif, Konversi BOM PPIC, E-Katalog Produk, & Permintaan Sampel"
+        title={meta.title}
+        description={meta.description}
         badgeColor="bg-teal-50 text-teal-800 border-teal-200"
         options={options}
         activeOption={currentTab}
         onSelectOption={(opt) => appStore.setActiveSubFeature('rnd', opt)}
         onBackToMenu={() => appStore.setActiveSubFeature('rnd', null)}
-        menuName="RND"
+        menuName="R&D"
       />
 
-      {/* 1. Trial Formula */}
-      {currentTab === 'rnd_trials' && (
-        <div className="p-6 rounded-3xl bg-white border-2 border-slate-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div>
-              <h3 className="text-lg font-black text-slate-900">R&D Trial Formula</h3>
-              <p className="text-xs text-slate-500">Daftar formulasi uji laboratorium, substrat, viskositas & peel adhesion</p>
-            </div>
-            <button
-              onClick={() => alert('Fitur Tambah Trial Formula')}
-              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" /> Form Trial Baru
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {trials.map((tr) => (
-              <div key={tr.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-black text-teal-700 text-xs">{tr.id} • {tr.formulaCode}</span>
-                  <span className={`px-2 py-0.5 rounded-md text-xs font-bold ${tr.status === 'APPROVED_FOR_BOM' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                    }`}>
-                    {tr.status}
-                  </span>
-                </div>
-                <div className="font-bold text-slate-900 text-sm">{tr.name}</div>
-                <div className="text-xs text-slate-600">Substrat: {tr.targetSubstrate}</div>
-                <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-slate-200">
-                  <div>Viskositas: <strong>{tr.viscosityCps}</strong></div>
-                  <div>Peel Adhesion: <strong>{tr.peelAdhesion}</strong></div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 2. Convert to BOM */}
-      {currentTab === 'convert_bom' && (
-        <div className="p-6 rounded-3xl bg-white border-2 border-slate-200 shadow-sm space-y-4">
-          <div className="pb-3 border-b border-slate-100">
-            <h3 className="text-lg font-black text-slate-900">Konversi Formula ke Master BOM</h3>
-            <p className="text-xs text-slate-500">Konversi formula uji yang lolos evaluasi menjadi resep produksi PPIC</p>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-teal-50/60 border border-teal-200 text-xs text-teal-900 space-y-2">
-            <div className="font-bold">Alur Konversi Formula R&D ke Bill of Materials:</div>
-            <p>Formula yang telah melalui uji lab dan dinyatakan lolos (APPROVED_FOR_BOM) dapat langsung dikonversikan ke master resep produksi (BOM) dengan satu klik untuk digunakan oleh tim PPIC & Produksi.</p>
-          </div>
-
-          <div className="space-y-3">
-            {trials.map((tr) => (
-              <div key={tr.id} className="p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div className="font-bold text-slate-900 text-sm">{tr.name} ({tr.formulaCode})</div>
-                  <div className="text-xs text-slate-500 font-mono">Trial ID: {tr.id} • Dibuat oleh: {tr.creator} ({tr.date})</div>
-                </div>
-                <button
-                  disabled={tr.status !== 'APPROVED_FOR_BOM'}
-                  onClick={() => alert(`Berhasil mengonversi ${tr.formulaCode} ke Master BOM Produksi PPIC!`)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${tr.status === 'APPROVED_FOR_BOM'
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
-                      : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                    }`}
-                >
-                  <FileCheck2 className="w-4 h-4" /> Konversi ke BOM
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 3. E-Katalog */}
-      {currentTab === 'e_catalog' && (
-        <div className="p-6 rounded-3xl bg-white border-2 border-slate-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div>
-              <h3 className="text-lg font-black text-slate-900">Publikasi E-Katalog Produk</h3>
-              <p className="text-xs text-slate-500">Daftar produk jadi & spesifikasi teknis yang tampil di e-katalog</p>
-            </div>
-            <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-bold">
-              {items.length} Item Tayang
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {items.map((it) => (
-              <div key={it.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                <span className="font-mono text-xs font-bold text-blue-700">{it.code}</span>
-                <div className="font-bold text-slate-900 text-sm">{it.name}</div>
-                <div className="text-xs text-slate-500">Kategori: {it.category}</div>
-                <div className="text-xs text-slate-600 pt-2 border-t border-slate-100 flex items-center justify-between">
-                  <span>Satuan: {it.unit}</span>
-                  <span className="font-bold text-emerald-700">Rp {it.sellingPrice?.toLocaleString('id-ID')}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 4. Sample Requests */}
-      {currentTab === 'sample_requests' && (
-        <div className="p-6 rounded-3xl bg-white border-2 border-slate-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div>
-              <h3 className="text-lg font-black text-slate-900">Permintaan Sampel (Sample Requests)</h3>
-              <p className="text-xs text-slate-500">Daftar permohonan sampel pelanggan baru & status pengiriman laboratorium</p>
-            </div>
-            <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
-              {sampleRequests.length} Permintaan
-            </span>
-          </div>
-
-          <div className="space-y-3">
-            {sampleRequests.map((s) => (
-              <div key={s.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-bold text-slate-800 text-xs">{s.id}</span>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-                    {s.status}
-                  </span>
-                </div>
-                <div className="font-bold text-slate-900 text-sm">{s.customerName} ({s.contactEmail})</div>
-                <div className="text-xs text-slate-700">Item Sampel: <strong>{s.requestedItem}</strong></div>
-                <div className="text-xs text-slate-500">Jumlah: {s.qty} • Tanggal: {s.date}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {currentTab === 'raw_materials' && <RawMaterialsTab />}
+      {currentTab === 'finish_products' && <FinishProductsTab />}
+      {currentTab === 'sample_procurements' && <SampleProcurementTab />}
+      {currentTab === 'sample_monitorings' && <SampleMonitoringTab />}
+      {currentTab === 'product_developments' && <ProductDevelopmentTab />}
+      {currentTab === 'taxonomy' && <RndTaxonomyTab />}
 
       <ModuleViewFooter
         onBack={() => appStore.setActiveSubFeature('rnd', null)}
-        backLabel="KEMBALI KE MENU RND"
+        backLabel="KEMBALI KE MENU R&D"
       />
     </div>
   );
 };
-

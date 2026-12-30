@@ -122,10 +122,12 @@ const MODULE_CHILDREN: Record<string, ModuleChildItem[]> = {
     { id: 'complaints_rma', label: 'RMA & Credit/Debit Note', icon: AlertCircle, endpoint: '/finance/rma' },
   ],
   rnd: [
-    { id: 'rnd_trials', label: 'R&D Trial Formula', icon: FlaskConical, endpoint: '/rnd/trials' },
-    { id: 'convert_bom', label: 'Konversi Formula ke Master BOM', icon: FileCheck2, endpoint: '/rnd/trials/{id}/convert-to-bom' },
-    { id: 'e_catalog', label: 'Publikasi E-Katalog', icon: BookOpen, endpoint: '/marketing/catalog' },
-    { id: 'sample_requests', label: 'Permintaan Sampel', icon: Send, endpoint: '/public/request-sample' },
+    { id: 'raw_materials', label: '2.4 Raw Material (1A–1G)', icon: Boxes, endpoint: '/rnd/raw-materials' },
+    { id: 'finish_products', label: '2.5 Finish Product (2A–2D)', icon: FileCheck2, endpoint: '/rnd/finish-products' },
+    { id: 'sample_procurements', label: '3.3 Pengadaan & RFQ Sampel', icon: Send, endpoint: '/rnd/sample-procurements' },
+    { id: 'sample_monitorings', label: '3.4 Pemantauan & Uji Sampel', icon: FlaskConical, endpoint: '/rnd/sample-monitorings' },
+    { id: 'product_developments', label: '4.2 Pengembangan Produk (RM-PD-101)', icon: ClipboardCheck, endpoint: '/rnd/product-developments' },
+    { id: 'taxonomy', label: 'Master Taksonomi Produk', icon: BookOpen, endpoint: '/rnd/taxonomy' },
   ],
   hrd: [
     { id: 'user_management', label: 'User Management', icon: ShieldCheck, endpoint: '/user-management' },
@@ -180,8 +182,8 @@ const CONTENT = {
       purchasingSub: 'PR, PO, Exim Docs, Supplier',
       finance: 'Finance',
       financeSub: 'Cost Control, Invoice 13 Rumus, AR',
-      rnd: 'RND',
-      rndSub: 'Trial Formula, BOM, E-Katalog, Sampel',
+      rnd: 'R&D',
+      rndSub: 'Raw Material, Finish Product, Sampel',
       hrd: 'HRD',
       hrdSub: 'Data Karyawan, Cuti/Izin, Presensi',
     },
@@ -438,8 +440,8 @@ export const Sidebar: React.FC = () => {
                         onClick={() => handleSelectModule(m.id)}
                         title={`${m.label} (${m.shortcut})`}
                         className={`text-left rounded-xl flex items-center transition-all cursor-pointer relative group ${isSidebarCollapsed
-                            ? 'w-10 h-10 mx-auto justify-center p-0'
-                            : 'w-full px-2.5 py-2 justify-between'
+                          ? 'w-10 h-10 mx-auto justify-center p-0'
+                          : 'w-full px-2.5 py-2 justify-between'
                           } ${isActive
                             ? isSidebarCollapsed
                               ? ''
@@ -450,10 +452,10 @@ export const Sidebar: React.FC = () => {
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div
                             className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 ${isActive
-                                ? isSidebarCollapsed
-                                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-                                  : 'bg-white/20 text-white'
-                                : 'bg-slate-100 text-slate-600 group-hover:text-blue-600'
+                              ? isSidebarCollapsed
+                                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
+                                : 'bg-white/20 text-white'
+                              : 'bg-slate-100 text-slate-600 group-hover:text-blue-600'
                               }`}
                           >
                             <Icon className="w-4 h-4" />
@@ -524,8 +526,8 @@ export const Sidebar: React.FC = () => {
                                   type="button"
                                   onClick={() => handleSelectChild(m.id, child.id)}
                                   className={`w-full text-left px-2 py-1.5 rounded-lg flex items-center justify-between text-xs transition-all cursor-pointer ${isChildActive
-                                      ? 'bg-blue-100 text-blue-900 font-extrabold shadow-2xs'
-                                      : 'text-slate-600 hover:text-blue-700 hover:bg-slate-100 font-medium'
+                                    ? 'bg-blue-100 text-blue-900 font-extrabold shadow-2xs'
+                                    : 'text-slate-600 hover:text-blue-700 hover:bg-slate-100 font-medium'
                                     }`}
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
